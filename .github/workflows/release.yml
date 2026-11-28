@@ -62,7 +62,7 @@ jobs:
 
   gate:
     needs: version
-    uses: paxel/gates/.github/workflows/release-gate.yml@385f7ac316aef261a56e46bfc1e3553fa2efaccd # v1.4.0
+    uses: paxel/gates/.github/workflows/release-gate.yml@dbf6f6086174ef97fe465d3ffee31bf3985f5b81 # v1.4.1
     permissions:
       contents: read
       security-events: read
@@ -136,7 +136,7 @@ jobs:
 
   provenance:
     needs: build
-    uses: paxel/gates/.github/workflows/provenance.yml@385f7ac316aef261a56e46bfc1e3553fa2efaccd # v1.4.0
+    uses: paxel/gates/.github/workflows/provenance.yml@dbf6f6086174ef97fe465d3ffee31bf3985f5b81 # v1.4.1
     permissions:
       contents: read
       id-token: write
@@ -252,7 +252,7 @@ jobs:
 
       # Everything below addresses the pushed image by digest, never by a mutable tag.
       - name: Generate the image SBOM (CycloneDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
           registry-username: ${{ github.actor }}
@@ -263,7 +263,7 @@ jobs:
           upload-release-assets: false
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Attach the image SBOM as a cosign attestation
         env:
