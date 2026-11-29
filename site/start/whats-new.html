@@ -1,80 +1,21 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.17 to 2.18.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.18 to 2.19.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
 <p class="lede">
-  2.18.0 tells why a version exists and where it goes: the git branch of a build, a patch proposal
-  on maintenance branches, free moves for Consumers, versioned require sets, and Product releases
-  from the Helm pipeline. This page is the short version of the
+  2.19.0 brings the libraries the service is built from up to their newest releases. Nothing
+  changes in what the service does. This page is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
 <p>
-  Nothing stops a working setup. Two things behave differently for those who use Products: a
-  pasted <code>Chart.yaml</code> with a <code>version</code> also creates a release, and only the
-  highest chart version sets the Product's members; the admin paste answers the release beside the
-  member lists (<code>{chart_version, outcome, members}</code>) instead of the bare member lists. A
-  script that reads that answer needs the new shape. The database migrations run at start, forward
-  only, as always.
+  Nothing stops a working setup. The database migrations run at start, forward only, as always.
 </p>
 
 <h2>For operators</h2>
-<ul>
-  <li>
-    <a href="../operator/administration.html#branch-names">Branch Names</a> on the General tab: the
-    company's branch naming patterns, which read where a branch merges to and which branches are
-    maintenance branches, with a test field.
-  </li>
-  <li>
-    <a href="../operator/administration.html#week-start">First Day of the Week</a> on the General
-    tab: the day the weeks of the statistics start, Monday until it is set.
-  </li>
-  <li>
-    The statistics page bands every second week on its daily charts, draws each domain of the sankey
-    "Dependencies between domains" in its graph colour, and filters the Catalog by whether a system
-    has a catalog push (<a href="../developer/web-ui.html#reports">Reports</a>).
-  </li>
-  <li>
-    A Product Maintainer pushes the umbrella chart from the Helm pipeline with a full API token, and
-    each chart version becomes a release with a sheet, a CSV export and a compare
-    (<a href="../developer/web-ui.html#product-releases">Product releases</a>,
-    <a href="../operator/roles.html">Roles</a>).
-  </li>
-</ul>
+<p>Nothing new to see or to set in 2.19.0.</p>
 
 <h2>For Producers and Consumers</h2>
-<ul>
-  <li>
-    A provide carries the git branch of its build (<code>git_branch</code>, and
-    <code>git_target_branch</code> on a pull or merge request build); the version row shows it as
-    <code>feature/master/login → master</code>
-    (<a href="../developer/ci-integration.html">CI integration</a>).
-  </li>
-  <li>
-    A refused provide from a release, bugfix or hotfix branch, or with a stream tag, is proposed a
-    patch in its own minor: <code>2.6.0</code> gives <code>2.6.1</code>, not <code>2.24.0</code>
-    (<a href="../developer/api-lifecycle.html#maintenance-branches">maintenance branches</a>).
-  </li>
-  <li>
-    A require names a free move in the header <code>X-Sanshain-Upgrade</code>: the newest version
-    that serves every endpoint the Consumer requires of its Pin in the same shape. The Consumer page
-    shows the newer versions per Pin
-    (<a href="../developer/api-lifecycle.html#free-moves">free moves</a>).
-  </li>
-  <li>
-    Requires send <code>requires_hash</code>, and each new hash from a trunk or tag require gets the
-    Consumer's next require-set version
-    (<a href="../developer/sanshain-yaml.html#require-set-versions">require-set versions</a>). The
-    Consumer page shows them in a strip, the Producer page a strip of who pins each version.
-  </li>
-  <li>
-    The Producer page lists per version the endpoints it added, changed, removed or newly deprecated
-    against the highest GA below it.
-  </li>
-  <li>
-    Services before 2.18.0 refuse the new fields (<code>422</code> on a provide or a bundle,
-    <code>400</code> on <code>GET /require</code>).
-  </li>
-</ul>
+<p>Nothing new in 2.19.0: the API, the clients and their files stay as they are.</p>
 
 <h2>Security</h2>
-<p>No security changes in 2.18.0.</p>
+<p>No security changes in 2.19.0.</p>

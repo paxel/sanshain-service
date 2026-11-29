@@ -6,18 +6,6 @@
   writing anything, and why re-runs never fight.
 </p>
 
-<div class="callout">
-  <p class="eyebrow">What changed in 2.18.0</p>
-  <ul>
-    <li>
-      A provide carries the git branch of its build (<code>git_branch</code>, and <code>git_target_branch</code> on a pull or merge request build) in its origin; a version keeps the branch it was born on.
-    </li>
-    <li>
-      Services before 2.18.0 answer <code>422</code> to a provide that carries these fields.
-    </li>
-  </ul>
-</div>
-
 <h2>API tokens</h2>
 <p>
   Pipelines use <a href="../start/glossary.html#api-token">API tokens</a>, never passwords. A token
