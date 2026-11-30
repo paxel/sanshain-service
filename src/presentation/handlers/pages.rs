@@ -28,26 +28,6 @@ pub async fn index_page() -> Result<Response, AppError> {
     .into_response())
 }
 
-#[derive(Template)]
-#[template(path = "dashboard.html")]
-struct DashboardTemplate {
-    pub username: String,
-}
-
-pub async fn dashboard_page(
-    axum::Extension(user): axum::Extension<crate::domain::models::User>,
-) -> Result<Response, AppError> {
-    let template = DashboardTemplate {
-        username: user.username,
-    };
-    Ok(Html(
-        template
-            .render()
-            .map_err(|e| AppError::Internal(e.to_string()))?,
-    )
-    .into_response())
-}
-
 pub async fn health() -> &'static str {
     "OK"
 }

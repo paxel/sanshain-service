@@ -59,7 +59,6 @@ const AUTHED_PAGES = [
   "/reports.html",
   "/audit.html",
   "/observability.html",
-  "/dashboard",
 ];
 
 /** @param {import("@playwright/test").Page} page */
@@ -142,8 +141,8 @@ test("the public landing page data-action handlers resolve", async ({ page }) =>
   );
   expect(inline, `landing still has inline handlers:\n${inline.join("\n")}`).toEqual([]);
 
-  // The landing page (and /dashboard) switched CSS delivery from the Tailwind
-  // play-CDN to the committed static app.css; nothing else asserts they are
+  // The landing page switched CSS delivery from the Tailwind
+  // play-CDN to the committed static app.css; nothing else asserts it is
   // styled. Confirm a Tailwind utility actually applied — text-4xl is ~36px,
   // well above the browser-default h2 (~24px) — so a missing class in the
   // build (e.g. templates dropped from the content globs) can't ship an

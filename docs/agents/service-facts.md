@@ -371,7 +371,7 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   (structure view), `src/backstage.rs`, `src/helm.rs` (Product `Chart.yaml`).
 - Frontend: static pages `static/*.html` + `static/js/` (vanilla, classic scripts, CSP: no inline
   JS); header/nav/footer from `static/js/site-chrome.js`; Tailwind built to `static/css/app.css`
-  (committed). Askama templates `templates/` (landing, dashboard).
+  (committed). Askama templates `templates/` (landing).
 - Tests: Rust in `tests/*.rs` (Postgres via testcontainers), UI Playwright in `tests/ui/` (import
   `test` from `tests/ui/fixtures.js`; CI runs the files listed in the `ui` job of `.github/workflows/ci.yml`),
   site in `tests/site/`. `scripts/itest.sh` against a running service.

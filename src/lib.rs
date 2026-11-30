@@ -309,7 +309,6 @@ pub fn create_app(state: AppState) -> Router {
 
         // Pages / Root
         .route("/", get(pages::index_page))
-        .route("/dashboard", get(pages::dashboard_page).layer(from_fn_with_state(state.clone(), authenticated_auth)))
         .route("/health", get(pages::health))
         .route("/ready", get(pages::ready))
         .route("/metrics", get(pages::metrics))
@@ -784,7 +783,6 @@ mod tests {
         const NOT_IN_CLIENT_CONTRACT: &[&str] = &[
             // HTML pages, static assets, operational endpoints
             "/",
-            "/dashboard",
             "/health",
             "/ready",
             "/metrics",

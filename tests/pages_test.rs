@@ -106,3 +106,20 @@ async fn landing_page_links_the_docs_of_the_running_version() {
     );
     assert!(text.contains(&expected), "{expected} missing");
 }
+
+/// The token page at `/dashboard` is gone (san-1043); `/account.html` issues
+/// tokens, and the old address is an unknown path.
+#[tokio::test]
+async fn the_removed_dashboard_page_is_not_found() {
+    let app = app().await;
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/dashboard")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), axum::http::StatusCode::NOT_FOUND);
+}
