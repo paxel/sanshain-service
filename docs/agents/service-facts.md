@@ -126,19 +126,18 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 
 ## Clients (tooling)
 
-- Ours: the same team builds the service and the five clients, from this Claude setup. All six
-  are checked out next to each other under `/all_dev/Sanshain` (`/all_dev` is the host's
-  development folder, mounted in the sandbox); the service is `/all_dev/Sanshain/SanshainService`.
-  Each is its own GitHub repo `paxel/<name>` with its own issues, CHANGELOG/OLDER_CHANGES and
-  releases, and each has its own `AGENTS.md` with the commands of its gate (paxel/gates).
+- Ours: the same team builds the service and the five clients, from this Claude setup. Each
+  client is checked out in a folder of its own (column "Clone folder"); where those folders sit on
+  a machine is that machine's setup, not the repo's. Each is its own GitHub repo `paxel/<name>`
+  with its own issues, CHANGELOG/OLDER_CHANGES and releases, and each has its own `AGENTS.md` with the commands of its gate (paxel/gates).
 
-  | Repo                    | Clone under `/all_dev/Sanshain/` | Version | Language, layout                                                                                                                                                                                           | Checks (its `AGENTS.md` has the commands)                                       |
-  |-------------------------|----------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-  | `sanshain-maven-plugin` | `SanshainMaven`                  | 2.5.1   | Java 11, `/all_dev/Sanshain/SanshainMaven/src/main/java/com/sanshain/maven/` (Mojos, `SanshainMojoDelegate` = precedence, `SanshainConfig` = yaml, `SanshainOrigin`, `SanshainHttpClient`, `SpecCombiner`) | `mvn --batch-mode verify` (JUnit 5, WireMock, Error Prone, SpotBugs, JaCoCo)    |
-  | `sanshain-rs`           | `sanshain-rs`                    | 4.0.1   | Rust workspace: `sanshain/src/lib.rs` (library), `cargo-sanshain/src/main.rs` (CLI)                                                                                                                        | `cargo fmt`, both clippy runs, `cargo test --locked --all-features`             |
-  | `sanshain-go`           | `sanshain-go`                    | 2.6.1   | Go: `cmd/sanshain-go/main.go`, `internal/{api,config,cache}` (`api/origin.go`)                                                                                                                             | `gofmt -l .`, `golangci-lint run ./...`, `go test -race ./...`                  |
-  | `sanshain-js`           | `sanshain-js`                    | 2.7.1   | TypeScript: `/all_dev/Sanshain/sanshain-js/src/{api,cli,config,cache}.ts`, `bin/`, `action.yml` (GitHub Action)                                                                                            | prettier, eslint, `tsc --noEmit`, `npm run test:coverage` (jest)                |
-  | `sanshain-conan`        | `SanshainConan`                  | 2.5.1   | Python: `sanshainconan/{client,cli,config,integration,catalog,cache}.py`                                                                                                                                   | `uv run` with `ruff format --check .`, `ruff check .`, `mypy .`, `pytest --cov` |
+  | Repo                    | Clone folder    | Version | Language, layout                                                                                                                                                                         | Checks (its `AGENTS.md` has the commands)                                       |
+  |-------------------------|-----------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
+  | `sanshain-maven-plugin` | `SanshainMaven` | 2.5.1   | Java 11, `SanshainMaven/src/main/java/com/sanshain/maven/` (Mojos, `SanshainMojoDelegate` = precedence, `SanshainConfig` = yaml, `SanshainOrigin`, `SanshainHttpClient`, `SpecCombiner`) | `mvn --batch-mode verify` (JUnit 5, WireMock, Error Prone, SpotBugs, JaCoCo)    |
+  | `sanshain-rs`           | `sanshain-rs`   | 4.0.1   | Rust workspace: `sanshain/src/lib.rs` (library), `cargo-sanshain/src/main.rs` (CLI)                                                                                                      | `cargo fmt`, both clippy runs, `cargo test --locked --all-features`             |
+  | `sanshain-go`           | `sanshain-go`   | 2.6.1   | Go: `cmd/sanshain-go/main.go`, `internal/{api,config,cache}` (`api/origin.go`)                                                                                                           | `gofmt -l .`, `golangci-lint run ./...`, `go test -race ./...`                  |
+  | `sanshain-js`           | `sanshain-js`   | 2.7.1   | TypeScript: `sanshain-js/src/{api,cli,config,cache}.ts`, `bin/`, `action.yml` (GitHub Action)                                                                                            | prettier, eslint, `tsc --noEmit`, `npm run test:coverage` (jest)                |
+  | `sanshain-conan`        | `SanshainConan` | 2.5.1   | Python: `sanshainconan/{client,cli,config,integration,catalog,cache}.py`                                                                                                                 | `uv run` with `ruff format --check .`, `ruff check .`, `mypy .`, `pytest --cov` |
 
 - Every client does the same steps: load `sanshain.yaml`, resolve settings by precedence (flag >
   env > file > default), resolve the Origin (flag > `SANSHAIN_*` > runner variables, e.g.
