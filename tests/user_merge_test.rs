@@ -16,7 +16,7 @@ mod common;
 // test code so clippy's `allow-*-in-tests` exemptions apply to it.
 #[cfg(test)]
 async fn merges_everything_and_keeps_what_the_target_has(repo: &impl SpecRepository) {
-    let axel = repo.create_user("axel", "hash", true).await.unwrap();
+    let erin = repo.create_user("erin", "hash", true).await.unwrap();
     let dup = repo
         .create_user("a.smart@alva.com", "hash", true)
         .await
@@ -34,12 +34,12 @@ async fn merges_everything_and_keeps_what_the_target_has(repo: &impl SpecReposit
         .create_product("ledger", "2026-11-08T00:00:00Z")
         .await
         .unwrap();
-    repo.add_product_user_maintainer(shop.id, axel.id)
+    repo.add_product_user_maintainer(shop.id, erin.id)
         .await
         .unwrap();
 
     // Both hold the same role, group and maintainership; only dup holds more.
-    for user in [axel.id, dup.id] {
+    for user in [erin.id, dup.id] {
         repo.grant_user_role(user, "viewer").await.unwrap();
         repo.add_group_member(group.id, user).await.unwrap();
         repo.add_user_maintainer(orders, user).await.unwrap();
@@ -73,39 +73,39 @@ async fn merges_everything_and_keeps_what_the_target_has(repo: &impl SpecReposit
     let session = repo.create_session(dup.id, "2099-01-01").await.unwrap();
     repo.set_directory_id(dup.id, "uuid:1").await.unwrap();
 
-    repo.merge_user_into(dup.id, axel.id).await.unwrap();
+    repo.merge_user_into(dup.id, erin.id).await.unwrap();
 
     assert!(repo.find_user("a.smart@alva.com").await.unwrap().is_none());
-    let mut roles = repo.list_user_roles(axel.id).await.unwrap();
+    let mut roles = repo.list_user_roles(erin.id).await.unwrap();
     roles.sort();
     assert_eq!(roles, vec!["releaser".to_string(), "viewer".to_string()]);
     assert_eq!(
         repo.list_group_member_ids(group.id).await.unwrap(),
-        vec![axel.id]
+        vec![erin.id]
     );
     assert_eq!(
         repo.list_user_maintainer_ids(orders).await.unwrap(),
-        vec![axel.id]
+        vec![erin.id]
     );
     assert_eq!(
         repo.list_product_user_maintainer_ids(shop.id)
             .await
             .unwrap(),
-        vec![axel.id]
+        vec![erin.id]
     );
     assert_eq!(
-        repo.list_maintained_products(axel.id).await.unwrap(),
+        repo.list_maintained_products(erin.id).await.unwrap(),
         vec!["ledger".to_string(), "shop".to_string()]
     );
     assert_eq!(
-        repo.get_user_favorites(axel.id, "service").await.unwrap(),
+        repo.get_user_favorites(erin.id, "service").await.unwrap(),
         vec!["orders".to_string()]
     );
     assert_eq!(
-        repo.get_user_favorites(axel.id, "client").await.unwrap(),
+        repo.get_user_favorites(erin.id, "client").await.unwrap(),
         vec!["billing".to_string()]
     );
-    let tokens = repo.list_api_tokens(axel.id).await.unwrap();
+    let tokens = repo.list_api_tokens(erin.id).await.unwrap();
     assert_eq!(tokens.len(), 1);
     assert_eq!(tokens[0].name, "ci");
     let (owner, _) = repo
@@ -113,7 +113,7 @@ async fn merges_everything_and_keeps_what_the_target_has(repo: &impl SpecReposit
         .await
         .unwrap()
         .expect("the session survives");
-    assert_eq!(owner.id, axel.id);
+    assert_eq!(owner.id, erin.id);
     // The duplicate's profile went with it, so its directory ID is free.
     assert!(
         repo.find_user_by_directory_id("uuid:1")
@@ -121,19 +121,19 @@ async fn merges_everything_and_keeps_what_the_target_has(repo: &impl SpecReposit
             .unwrap()
             .is_none()
     );
-    repo.set_directory_id(axel.id, "uuid:1").await.unwrap();
+    repo.set_directory_id(erin.id, "uuid:1").await.unwrap();
     assert_eq!(
         repo.find_user_by_directory_id("uuid:1")
             .await
             .unwrap()
             .map(|u| u.id),
-        Some(axel.id)
+        Some(erin.id)
     );
 
-    repo.rename_user(axel.id, "axel.dumb").await.unwrap();
+    repo.rename_user(erin.id, "erin.renamed").await.unwrap();
     assert_eq!(
-        repo.find_user("axel.dumb").await.unwrap().map(|u| u.id),
-        Some(axel.id)
+        repo.find_user("erin.renamed").await.unwrap().map(|u| u.id),
+        Some(erin.id)
     );
 }
 

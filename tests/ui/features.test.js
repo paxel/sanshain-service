@@ -66,6 +66,18 @@ test.describe("Sanshain 1.5.0 Features Integration Tests", () => {
     const rawToken = await page.locator("#token-created-value").textContent();
     expect(rawToken).toMatch(/^san_/);
 
+    // A full token comes with the build's setup, filled in (san-1042).
+    const snippets = page.locator("#token-snippets .token-snippet");
+    await expect(snippets).toHaveCount(2);
+    await expect(snippets.nth(0)).toContainText("Maven (~/.m2/settings.xml)");
+    await expect(snippets.nth(0).locator("pre")).toContainText(
+      `<password>${String(rawToken)}</password>`,
+    );
+    await expect(snippets.nth(1).locator("pre")).toContainText(
+      `export SANSHAIN_TOKEN=${String(rawToken)}`,
+    );
+    await expect(snippets.nth(1).locator("pre")).toContainText("export SANSHAIN_URL=http");
+
     // Verify it's in the list
     await expect(page.locator(`#tokens-list :text("${tokenName}")`)).toBeVisible();
 
@@ -94,6 +106,28 @@ test.describe("Sanshain 1.5.0 Features Integration Tests", () => {
     await page.click('button:has-text("Create")');
     await expect(page.locator("#token-created")).toBeVisible();
 
+    // A read-only token comes with the assistants' MCP setup instead (san-1042).
+    const rawToken = String(await page.locator("#token-created-value").textContent());
+    const snippets = page.locator("#token-snippets .token-snippet");
+    await expect(snippets).toHaveCount(2);
+    await expect(snippets.nth(0)).toContainText("Claude Code");
+    await expect(snippets.nth(0).locator("pre")).toContainText(
+      `/mcp --header "Authorization: Bearer ${rawToken}"`,
+    );
+    await expect(snippets.nth(1)).toContainText(".vscode/mcp.json");
+    await expect(snippets.nth(1).locator("pre")).toContainText('"type": "http"');
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = (text) => {
+        /** @type {{ __copied?: string }} */ (/** @type {unknown} */ (window)).__copied = text;
+        return Promise.resolve();
+      };
+    });
+    await snippets.nth(0).locator("button").click();
+    const copied = await page.evaluate(
+      () => /** @type {{ __copied?: string }} */ (/** @type {unknown} */ (window)).__copied,
+    );
+    expect(copied).toContain(`Bearer ${rawToken}`);
+
     // The list shows the scope and that the token was never used.
     const tokenItem = page.locator("#tokens-list > div").filter({ hasText: tokenName });
     await expect(tokenItem.locator('[data-token-scope="read_only"]')).toHaveText("read-only");
@@ -108,6 +142,37 @@ test.describe("Sanshain 1.5.0 Features Integration Tests", () => {
       await confirmBtn.click();
     }
     await expect(page.locator(`#tokens-list :text("${tokenName}")`)).not.toBeVisible();
+  });
+
+  test("a read-only token on an instance without MCP says so instead of snippets", async ({
+    page,
+  }) => {
+    await page.goto("/account.html");
+    await ensureLoaderHidden(page);
+    await page.route(
+      (url) => url.pathname === "/auth/tokens",
+      (route) =>
+        route.request().method() === "POST"
+          ? route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                id: "1",
+                name: "ai",
+                scope: "read_only",
+                token: "san_0000",
+                instance_url: null,
+                mcp_enabled: false,
+              }),
+            })
+          : route.continue(),
+    );
+    await page.fill("#token-name", "ai");
+    await page.check("#token-read-only");
+    await page.click('button:has-text("Create")');
+    await expect(page.locator("#token-created")).toBeVisible();
+    await expect(page.locator("#token-snippets .token-snippet")).toHaveCount(0);
+    await expect(page.locator("#token-snippets")).toContainText("MCP is turned off");
   });
 
   test("Producer page shows owner and link chips from catalog-info, escaped", async ({

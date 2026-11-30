@@ -7,6 +7,18 @@
   page is <a href="../operator/administration.html">Administration</a> in the Operator track.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.19.0</p>
+  <ul>
+    <li>
+      The landing page introduces <a href="mcp.html">MCP</a> while it is on, with links to a read-only token and to how an assistant connects.
+    </li>
+    <li>
+      A new token comes with ready-to-paste setup on <a href="#the-account-page">the account page</a>: Maven <code>settings.xml</code> and the shell variables for a full token, Claude Code and VS Code / GitHub Copilot for a read-only one.
+    </li>
+  </ul>
+</div>
+
 <h2>The landing page and the validator</h2>
 <p>
   <code>/</code> needs no login, and it is where a sign-in lands. Its dashboard shows how many
@@ -23,6 +35,9 @@
   saved. The same check is <code>POST /validate</code>, unauthenticated. A
   <strong>Documentation</strong> card links these pages for the release the instance runs
   (<code>…/sanshain-service/v&lt;version&gt;/</code>), so what you read matches what it does.
+  While <a href="mcp.html">MCP</a> is on (<code>MCP_ENABLED</code>), an <strong>Ask your AI
+  assistant</strong> card says what an assistant can do with it and links the account page for a
+  read-only token and the MCP page for connecting one.
 </p>
 <figure class="screenshot">
   <picture>
@@ -45,7 +60,12 @@
   there) and mint
   <a href="../start/glossary.html#api-token">API tokens</a>: a name, an expiry in days, and the
   <strong>Read-only (for AI / MCP clients)</strong> box that sets the scope to
-  <code>read_only</code>. The raw token is shown once. The list below shows every token you own with
+  <code>read_only</code>. The raw token is shown once, with setup to copy that works with its
+  scope, the instance's address and the token filled in: for a full token the Maven
+  <code>settings.xml</code> server entry and <code>export SANSHAIN_URL=… SANSHAIN_TOKEN=…</code>
+  for every other client; for a read-only token the <code>claude mcp add</code> command and the
+  VS Code / GitHub Copilot <code>.vscode/mcp.json</code> (nothing when MCP is off). The address is
+  <code>PUBLIC_BASE_URL</code> when set, else the one your browser reached through any proxy. The list below shows every token you own with
   its scope, its expiry and when it last authenticated a request, to the minute, and lets you revoke
   it. Holders of <code>manage_users</code> also get a <strong>For</strong> choice that issues the
   token for a <a href="../operator/authentication.html#service-accounts">service account</a>; their

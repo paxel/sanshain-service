@@ -1384,12 +1384,12 @@ async fn origin_of(ctx: &TestContext, version: &str) -> Value {
 #[tokio::test]
 async fn the_latest_provide_sets_the_origin_and_a_no_op_only_fills_an_empty_one() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     let ci = seeded_token(&ctx, "ci", &[]).await;
     let empty = json!({"build_url": null, "change_url": null, "tickets": [], "note": null, "trunk_build": false, "git_branch": null, "git_target_branch": null});
 
     // A laptop build says nothing.
-    let (status, _) = provide_with(&ctx, &axel, &spec_two_endpoints("1.3.0"), json!({})).await;
+    let (status, _) = provide_with(&ctx, &erin, &spec_two_endpoints("1.3.0"), json!({})).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(origin_of(&ctx, "1.3.0").await, empty);
 
@@ -1432,7 +1432,7 @@ async fn the_latest_provide_sets_the_origin_and_a_no_op_only_fills_an_empty_one(
     // A real write by the owner replaces the origin, an empty one included.
     let (status, _) = provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_two_endpoints_reworded("1.3.0"),
         json!({"note": "Reworded"}),
     )
@@ -1440,14 +1440,14 @@ async fn the_latest_provide_sets_the_origin_and_a_no_op_only_fills_an_empty_one(
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(origin_of(&ctx, "1.3.0").await["note"], "Reworded");
     assert!(origin_of(&ctx, "1.3.0").await["change_url"].is_null());
-    let (status, _) = provide_with(&ctx, &axel, &spec_users_only("1.3.0"), json!({})).await;
+    let (status, _) = provide_with(&ctx, &erin, &spec_users_only("1.3.0"), json!({})).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(origin_of(&ctx, "1.3.0").await, empty);
 
     // A dry run records nothing.
     let (status, _) = provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_users_only("1.3.0"),
         json!({"dry_run": true, "note": "dry"}),
     )
@@ -1459,7 +1459,7 @@ async fn the_latest_provide_sets_the_origin_and_a_no_op_only_fills_an_empty_one(
 #[tokio::test]
 async fn an_origin_outside_its_bounds_is_refused_by_name_before_anything_is_stored() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     for (extra, expected) in [
         (
             json!({"build_url": "ftp://ci/x"}),
@@ -1479,7 +1479,7 @@ async fn an_origin_outside_its_bounds_is_refused_by_name_before_anything_is_stor
             "note is longer than 200 characters",
         ),
     ] {
-        let (status, body) = provide_with(&ctx, &axel, &spec_users_only("1.0.0"), extra).await;
+        let (status, body) = provide_with(&ctx, &erin, &spec_users_only("1.0.0"), extra).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         let error = body["error"].as_str().unwrap_or("");
         assert!(error.contains(expected), "{error}");
@@ -1494,17 +1494,17 @@ async fn an_origin_outside_its_bounds_is_refused_by_name_before_anything_is_stor
 #[tokio::test]
 async fn the_diff_and_the_blame_carry_the_origins_of_the_versions() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_users_only("1.0.0"),
         json!({"note": "First"}),
     )
     .await;
     provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_two_endpoints("1.1.0"),
         json!({"change_url": "https://github.com/acme/svc/pull/9", "tickets": ["ORD-9"]}),
     )
@@ -1555,12 +1555,12 @@ async fn the_diff_and_the_blame_carry_the_origins_of_the_versions() {
 #[tokio::test]
 async fn another_user_cannot_change_a_snapshot_and_is_sent_to_the_next_free_minor() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     let other = seeded_token(&ctx, "other", &[]).await;
 
     let (status, _) = provide_as(
         &ctx,
-        &axel,
+        &erin,
         "svc",
         "snapshot",
         &spec_two_endpoints("1.3.0"),
@@ -1592,7 +1592,7 @@ async fn another_user_cannot_change_a_snapshot_and_is_sent_to_the_next_free_mino
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     let error = body["error"].as_str().unwrap_or("");
-    assert!(error.contains("provided by 'axel'"), "{error}");
+    assert!(error.contains("provided by 'erin'"), "{error}");
     assert!(error.contains("publish your work as 1.5.0"), "{error}");
     assert_eq!(body["proposed_version"], "1.5.0");
     // A dry run answers the same without recording anything.
@@ -1627,7 +1627,7 @@ async fn another_user_cannot_change_a_snapshot_and_is_sent_to_the_next_free_mino
     assert_eq!(body["changes"]["inserts"], 0);
     let (status, _) = provide_as(
         &ctx,
-        &axel,
+        &erin,
         "svc",
         "snapshot",
         &spec_two_endpoints_reworded("1.3.0"),
@@ -1637,7 +1637,7 @@ async fn another_user_cannot_change_a_snapshot_and_is_sent_to_the_next_free_mino
     assert_eq!(status, StatusCode::ACCEPTED);
     let (status, _) = provide_as(
         &ctx,
-        &axel,
+        &erin,
         "svc",
         "snapshot",
         &spec_users_only("1.3.0"),
@@ -1661,11 +1661,11 @@ async fn another_user_cannot_change_a_snapshot_and_is_sent_to_the_next_free_mino
 #[tokio::test]
 async fn deleted_versions_take_their_origin_with_them() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     for version in ["1.0.0", "1.1.0"] {
         let (status, _) = provide_with(
             &ctx,
-            &axel,
+            &erin,
             &spec_users_only(version),
             json!({"note": format!("why {version}")}),
         )
@@ -1694,11 +1694,11 @@ async fn deleted_versions_take_their_origin_with_them() {
 #[tokio::test]
 async fn deleting_the_snapshot_frees_its_number_for_anyone() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     let other = seeded_token(&ctx, "other", &[]).await;
     let (status, _) = provide_as(
         &ctx,
-        &axel,
+        &erin,
         "svc",
         "snapshot",
         &spec_two_endpoints("1.3.0"),
@@ -1742,11 +1742,11 @@ async fn deleting_the_snapshot_frees_its_number_for_anyone() {
 #[tokio::test]
 async fn a_releaser_still_promotes_another_users_snapshot_with_different_bytes() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     let ci = seeded_token(&ctx, "ci", &["releaser"]).await;
     let (status, _) = provide_as(
         &ctx,
-        &axel,
+        &erin,
         "svc",
         "snapshot",
         &spec_two_endpoints("1.3.0"),
@@ -2098,14 +2098,14 @@ async fn the_trunk_build_after_the_merge_takes_over_the_build_link() {
 #[tokio::test]
 async fn the_git_branch_joins_the_origin_and_the_naming_patterns_read_it() {
     let ctx = setup().await;
-    let axel = seeded_token(&ctx, "axel", &[]).await;
+    let erin = seeded_token(&ctx, "erin", &[]).await;
     let ci = seeded_token(&ctx, "ci", &[]).await;
 
     // The 1.x field `branch` stays refused (provide_rejects_branch_era_fields_by_name);
     // the new ones are taken.
     let (status, body) = provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_two_endpoints("1.3.0"),
         json!({"git_branch": " feature/master/login "}),
     )
@@ -2160,7 +2160,7 @@ async fn the_git_branch_joins_the_origin_and_the_naming_patterns_read_it() {
     // A pull request build's target wins over the pattern's.
     let (status, _) = provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_users_only("1.4.0"),
         json!({"git_branch": "bugfix/main/x", "git_target_branch": "release/2.1"}),
     )
@@ -2203,7 +2203,7 @@ async fn the_git_branch_joins_the_origin_and_the_naming_patterns_read_it() {
     // Branch names with whitespace are refused by name.
     let (status, body) = provide_with(
         &ctx,
-        &axel,
+        &erin,
         &spec_users_only("1.5.0"),
         json!({"git_branch": "feature x"}),
     )

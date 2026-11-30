@@ -51,7 +51,6 @@ const SPEC = [
 // producers views are exactly where the endpoint-card bug lived.
 const SEEDS = [
   "/",
-  "/dashboard",
   "/account.html",
   "/admin.html",
   "/producers.html",

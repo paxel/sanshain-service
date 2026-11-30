@@ -493,9 +493,10 @@ async function loadTokens() {
           },
         });
         if (res.ok) {
-          const data = /** @type {{ token: string }} */ (await res.json());
+          const data = /** @type {CreatedToken} */ (await res.json());
           /** @type {HTMLElement} */ (document.getElementById("token-created-value")).textContent =
             data.token;
+          renderTokenSnippets(data);
           createdEl.classList.remove("hidden");
           /** @type {HTMLFormElement} */ (document.getElementById("token-form")).reset();
           /** @type {HTMLInputElement} */ (document.getElementById("token-expires")).value = "365";
@@ -514,6 +515,115 @@ async function loadTokens() {
     })();
   },
 );
+
+/**
+ * The answer to a token creation (api.yaml, CreateApiTokenResponse).
+ * @typedef {{ token: string, scope: string, instance_url?: string | null, mcp_enabled?: boolean }} CreatedToken
+ */
+
+/**
+ * Ready-to-paste setup for a new token, each one working with the token's scope:
+ * a read-only token gets the MCP configurations, a full token the build's.
+ * @param {CreatedToken} data
+ * @returns {{ title: string, text: string, note?: string }[]}
+ */
+function tokenSnippets(data) {
+  const url = data.instance_url ?? "https://<sanshain-url>";
+  const token = data.token;
+  if (data.scope === "read_only") {
+    if (!data.mcp_enabled) return [];
+    const mcp = `${url}/mcp`;
+    return [
+      {
+        title: "Claude Code",
+        text: `claude mcp add --transport http sanshain ${mcp} --header "Authorization: Bearer ${token}"`,
+      },
+      {
+        title: "VS Code / GitHub Copilot (.vscode/mcp.json)",
+        text: JSON.stringify(
+          {
+            servers: {
+              sanshain: { type: "http", url: mcp, headers: { Authorization: `Bearer ${token}` } },
+            },
+          },
+          null,
+          2,
+        ),
+        note: "Keep the token out of files you commit; VS Code can read it from ${env:SANSHAIN_TOKEN}.",
+      },
+    ];
+  }
+  return [
+    {
+      title: "Maven (~/.m2/settings.xml)",
+      text: [
+        "<settings>",
+        "  <servers>",
+        "    <server>",
+        "      <id>sanshain</id>",
+        `      <password>${token}</password>`,
+        "      <configuration>",
+        `        <url>${url}</url>`,
+        "      </configuration>",
+        "    </server>",
+        "  </servers>",
+        "</settings>",
+      ].join("\n"),
+    },
+    {
+      title: "Shell (any client)",
+      text: `export SANSHAIN_URL=${url}\nexport SANSHAIN_TOKEN=${token}`,
+    },
+  ];
+}
+
+/**
+ * Shows the setup snippets under a new token; text only, nothing parsed as HTML.
+ * @param {CreatedToken} data
+ */
+function renderTokenSnippets(data) {
+  const box = /** @type {HTMLElement} */ (document.getElementById("token-snippets"));
+  box.replaceChildren();
+  const snippets = tokenSnippets(data);
+  if (data.scope === "read_only" && !data.mcp_enabled) {
+    const off = document.createElement("p");
+    off.className = "text-xs text-green-700";
+    off.textContent = "MCP is turned off on this instance, so there is no assistant setup to show.";
+    box.append(off);
+  }
+  for (const snippet of snippets) {
+    const item = document.createElement("div");
+    item.className = "token-snippet";
+    const head = document.createElement("div");
+    head.className = "flex items-center justify-between mb-1";
+    const title = document.createElement("p");
+    title.className = "text-xs font-medium text-green-800";
+    title.textContent = snippet.title;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className =
+      "bg-green-600 text-white px-2 py-1 rounded-sm text-xs hover:bg-green-700 transition-colors";
+    copy.textContent = "Copy";
+    copy.addEventListener("click", () => {
+      navigator.clipboard.writeText(snippet.text).catch(() => {
+        // Copying is a convenience: the snippet stays on screen to be copied by hand.
+      });
+    });
+    head.append(title, copy);
+    const pre = document.createElement("pre");
+    pre.className =
+      "bg-white text-green-900 px-3 py-2 rounded-sm border border-green-200 text-xs font-mono overflow-x-auto select-all";
+    pre.textContent = snippet.text;
+    item.append(head, pre);
+    if (snippet.note) {
+      const note = document.createElement("p");
+      note.className = "text-xs text-green-700 mt-1";
+      note.textContent = snippet.note;
+      item.append(note);
+    }
+    box.append(item);
+  }
+}
 
 function copyToken() {
   const val = /** @type {HTMLElement} */ (document.getElementById("token-created-value"))

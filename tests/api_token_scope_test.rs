@@ -410,3 +410,47 @@ async fn last_used_at_is_stamped_on_use_and_throttled() {
         .unwrap();
     assert_eq!(ci["last_used_at"], Value::Null);
 }
+
+/// A new token's answer carries what the account page's setup snippets need
+/// (san-1042): the instance address, derived like the MCP setup answers when
+/// `PUBLIC_BASE_URL` is unset, and whether `/mcp` is mounted.
+#[tokio::test]
+async fn token_creation_answers_the_instance_address_and_the_mcp_switch() {
+    let seed = seed().await;
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/auth/tokens")
+        .header(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {}", seed.session),
+        )
+        .header(axum::http::header::CONTENT_TYPE, "application/json")
+        .header("host", "internal:3000")
+        .header("x-forwarded-proto", "https")
+        .header("x-forwarded-host", "sanshain.example.com")
+        .body(Body::from(
+            json!({ "name": "snippets", "expires_in_days": 7 }).to_string(),
+        ))
+        .unwrap();
+    let res = seed.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let created: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(created["instance_url"], "https://sanshain.example.com");
+    assert_eq!(created["mcp_enabled"], true);
+
+    // Without any address header the instance address is unknown.
+    let (status, created) = call(
+        &seed.app,
+        "POST",
+        "/auth/tokens",
+        &seed.session,
+        Some(&json!({ "name": "no-host", "expires_in_days": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(created["instance_url"], Value::Null);
+}

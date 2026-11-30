@@ -106,3 +106,69 @@ async fn landing_page_links_the_docs_of_the_running_version() {
     );
     assert!(text.contains(&expected), "{expected} missing");
 }
+
+/// The token page at `/dashboard` is gone (san-1043); `/account.html` issues
+/// tokens, and the old address is an unknown path.
+#[tokio::test]
+async fn the_removed_dashboard_page_is_not_found() {
+    let app = app().await;
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/dashboard")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), axum::http::StatusCode::NOT_FOUND);
+}
+
+/// The landing page introduces MCP while `/mcp` is mounted (san-1041): a card
+/// linking the account page for a read-only token and the MCP docs of the
+/// running release.
+#[tokio::test]
+async fn landing_page_introduces_mcp_while_it_is_enabled() {
+    let app = app().await;
+    let res = app
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(res.into_body(), 256 * 1024)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.contains("id=\"mcp-card\""), "MCP card missing");
+    assert!(text.contains("href=\"/account.html\""));
+    let docs = format!(
+        "href=\"https://paxel.github.io/sanshain-service/v{}/developer/mcp.html\"",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(text.contains(&docs), "{docs} missing");
+}
+
+/// With `MCP_ENABLED=false` there is no endpoint to introduce.
+#[tokio::test]
+async fn landing_page_leaves_mcp_out_while_it_is_off() {
+    let pool = SqlitePoolOptions::new()
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let repo = SqliteSpecRepository::new(pool);
+    repo.run_migrations().await.unwrap();
+    let mut state = mk_state(repo);
+    state.mcp.enabled = false;
+    let res = create_app(state)
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(res.into_body(), 256 * 1024)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.contains("<title>Sanshain"));
+    assert!(
+        !text.contains("id=\"mcp-card\""),
+        "MCP card shown while off"
+    );
+}

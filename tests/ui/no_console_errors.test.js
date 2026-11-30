@@ -73,7 +73,6 @@ const AUTHED_PAGES = [
   "/reports.html",
   "/audit.html",
   "/observability.html",
-  "/dashboard",
 ];
 
 for (const path of AUTHED_PAGES) {

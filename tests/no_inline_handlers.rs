@@ -71,8 +71,8 @@ fn scan(dir: &Path, ext: &str, hits: &mut Vec<String>) {
 #[test]
 fn no_inline_event_handlers_in_static_assets() {
     let mut hits = Vec::new();
-    // Both the static pages and the Askama templates (index/dashboard/layout,
-    // served at `/` and `/dashboard`) are governed by the same CSP.
+    // Both the static pages and the Askama templates (index/layout, served at
+    // `/`) are governed by the same CSP.
     scan(Path::new("static"), "html", &mut hits);
     scan(Path::new("templates"), "html", &mut hits);
     scan(Path::new("static/js"), "js", &mut hits);

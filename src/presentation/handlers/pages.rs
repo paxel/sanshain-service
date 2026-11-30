@@ -14,31 +14,14 @@ struct IndexTemplate {
     /// The running version: the documentation card links its own release's
     /// docs, so a reader sees the rules this instance applies.
     pub version: &'static str,
+    /// Whether `/mcp` is mounted: the MCP card shows only then.
+    pub mcp_enabled: bool,
 }
 
-pub async fn index_page() -> Result<Response, AppError> {
+pub async fn index_page(State(state): State<AppState>) -> Result<Response, AppError> {
     let template = IndexTemplate {
         version: env!("CARGO_PKG_VERSION"),
-    };
-    Ok(Html(
-        template
-            .render()
-            .map_err(|e| AppError::Internal(e.to_string()))?,
-    )
-    .into_response())
-}
-
-#[derive(Template)]
-#[template(path = "dashboard.html")]
-struct DashboardTemplate {
-    pub username: String,
-}
-
-pub async fn dashboard_page(
-    axum::Extension(user): axum::Extension<crate::domain::models::User>,
-) -> Result<Response, AppError> {
-    let template = DashboardTemplate {
-        username: user.username,
+        mcp_enabled: state.mcp.enabled,
     };
     Ok(Html(
         template

@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::application::services::{self, AppError};
+use crate::application::setup_service::{self, RequestAddress};
 use crate::domain::models::{ApiTokenScope, User};
 use crate::domain::ports::NewAuditLog;
 use axum::{
@@ -301,6 +302,11 @@ pub struct CreateTokenResponse {
     pub name: String,
     pub scope: ApiTokenScope,
     pub token: String,
+    /// The instance address the account page's setup snippets use:
+    /// `PUBLIC_BASE_URL`, else derived from the request; absent when unknown.
+    pub instance_url: Option<String>,
+    /// Whether `/mcp` is mounted, so the page offers MCP snippets only then.
+    pub mcp_enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -328,6 +334,7 @@ pub async fn create_token(
     State(state): State<AppState>,
     axum::Extension(user): axum::Extension<User>,
     axum::Extension(actor): axum::Extension<crate::domain::permissions::Actor>,
+    headers: HeaderMap,
     Json(payload): Json<CreateTokenRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     let (id, token) = services::issue_token(
@@ -356,11 +363,22 @@ pub async fn create_token(
         },
     )
     .await?;
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let instance = setup_service::instance_url(
+        state.mcp.public_base_url.as_deref(),
+        &RequestAddress {
+            forwarded_proto: header("x-forwarded-proto"),
+            forwarded_host: header("x-forwarded-host"),
+            host: header("host"),
+        },
+    );
     Ok(Json(CreateTokenResponse {
         id,
         name: payload.name.clone(),
         scope: payload.scope,
         token,
+        instance_url: instance.map(|i| i.url),
+        mcp_enabled: state.mcp.enabled,
     }))
 }
 
