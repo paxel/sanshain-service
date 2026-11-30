@@ -1371,6 +1371,8 @@ paths:
                 "name": "claude-code"
                 "scope": "read_only"
                 "token": "san_…"
+                "instance_url": "https://sanshain.example.com"
+                "mcp_enabled": true
               schema:
                 $ref: "#/components/schemas/CreateApiTokenResponse"
         "401":
@@ -1544,7 +1546,7 @@ components:
 
     CreateApiTokenResponse:
       type: object
-      required: [id, name, scope, token]
+      required: [id, name, scope, token, mcp_enabled]
       properties:
         id:
           type: string
@@ -1555,6 +1557,17 @@ components:
         token:
           type: string
           description: The raw token (`san_` + 64 hex). Shown only here.
+        instance_url:
+          type: string
+          nullable: true
+          description: |
+            The address of this instance for the setup snippets the account
+            page shows with a new token: `PUBLIC_BASE_URL` when set, else
+            derived from the request's forwarded or `Host` headers; null when
+            neither gives a usable address.
+        mcp_enabled:
+          type: boolean
+          description: Whether the MCP endpoint `/mcp` is mounted.
 
     Stability:
       type: string
