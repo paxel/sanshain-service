@@ -309,6 +309,10 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   previous GA, also under a major), missing_summary. Code: `src/application/review_service.rs`.
 - Code: `src/presentation/mcp.rs`, `src/presentation/mcp/tools.rs`,
   `src/application/mcp_service.rs`. Source: `site/developer/mcp.html`.
+- In the UI (2.19.0): landing card while enabled (`templates/index.html`, san-1041); a new
+  token on `/account.html` shows setup by scope, filled from `POST /auth/tokens`'
+  `instance_url`/`mcp_enabled`: read-only `claude mcp add` + `.vscode/mcp.json`, full Maven
+  `settings.xml` + `export` (san-1042).
 
 ## Statistics (2.17.0)
 

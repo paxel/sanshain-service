@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [2.19.0]
 
 ### Added
+- The landing page introduces MCP while it is on, with links to create a read-only token and to the MCP documentation ([san-1041](https://github.com/paxel/sanshain-service/issues/159)).
 - A new token on the account page comes with ready-to-paste setup for its scope, the instance address and the token filled in: Maven `settings.xml` and the shell variables for a full token, Claude Code and VS Code / GitHub Copilot for a read-only one ([san-1042](https://github.com/paxel/sanshain-service/issues/160)).
 - `POST /auth/tokens` answers `instance_url` and `mcp_enabled` beside the token ([san-1042](https://github.com/paxel/sanshain-service/issues/160)).
 

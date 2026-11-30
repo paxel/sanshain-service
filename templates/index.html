@@ -153,6 +153,38 @@ body %}
     </a>
   </div>
 
+  {% if mcp_enabled %}
+  <!-- MCP: this instance answers AI assistants; shown only while /mcp is mounted. -->
+  <div class="max-w-4xl mx-auto mb-10">
+    <section
+      id="mcp-card"
+      class="bg-white rounded-2xl shadow-xs border border-slate-200 p-6"
+      aria-labelledby="mcp-card-title"
+    >
+      <h3 id="mcp-card-title" class="text-lg font-bold text-slate-800">Ask your AI assistant</h3>
+      <p class="text-sm text-slate-500 mt-1">
+        Sanshain speaks MCP at <span class="font-mono">/mcp</span>: Claude Code, GitHub Copilot,
+        Cursor and other assistants can look up Producers, endpoints, specs, diffs and the
+        dependency graph, review a spec before it is provided, and draft a project's
+        <span class="font-mono">sanshain.yaml</span>. They read, never write.
+      </p>
+      <div class="flex flex-wrap gap-4 mt-3 text-sm font-semibold">
+        <a id="mcp-card-token" href="/account.html" class="text-indigo-600 hover:underline"
+          >Create a read-only token →</a
+        >
+        <a
+          id="mcp-card-docs"
+          href="https://paxel.github.io/sanshain-service/v{{ version }}/developer/mcp.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-indigo-600 hover:underline"
+          >How to connect an assistant →</a
+        >
+      </div>
+    </section>
+  </div>
+  {% endif %}
+
   <!-- Free spec validator: the same pipeline a Provide runs, minus persistence. -->
   <div class="max-w-4xl mx-auto mb-16">
     <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-8">

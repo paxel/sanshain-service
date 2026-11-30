@@ -14,11 +14,14 @@ struct IndexTemplate {
     /// The running version: the documentation card links its own release's
     /// docs, so a reader sees the rules this instance applies.
     pub version: &'static str,
+    /// Whether `/mcp` is mounted: the MCP card shows only then.
+    pub mcp_enabled: bool,
 }
 
-pub async fn index_page() -> Result<Response, AppError> {
+pub async fn index_page(State(state): State<AppState>) -> Result<Response, AppError> {
     let template = IndexTemplate {
         version: env!("CARGO_PKG_VERSION"),
+        mcp_enabled: state.mcp.enabled,
     };
     Ok(Html(
         template
