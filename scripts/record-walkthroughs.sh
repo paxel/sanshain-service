@@ -21,8 +21,8 @@
 # killed on exit, nothing else in the repository is touched except the
 # chapter screenshots the Playwright spec writes into site/assets/images/.
 #
-# Toolchains (the recording sandbox has them without root; the script falls
-# back to curl, and says so in the transcript, when a client is missing):
+# Toolchains (the script falls back to curl, and says so in the transcript,
+# when a client is missing):
 #   cargo            release build of the service; `cargo sanshain` from
 #                    CARGO_SANSHAIN (default: `cargo sanshain` on PATH)
 #   node, npx        the JS client (SANSHAIN_JS, default: `sanshain` on PATH)

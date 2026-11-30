@@ -2272,7 +2272,7 @@ mod tests {
         }
         for (bad, why) in [
             (
-                "ldap:/hcwplabdc01.example.local:636",
+                "ldap:/dc01.example.local:636",
                 "no ldap:// or ldaps:// scheme",
             ),
             ("dc01.example.com:389", "no ldap:// or ldaps:// scheme"),
