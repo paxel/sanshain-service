@@ -359,8 +359,8 @@ mod tests {
 
     #[test]
     fn root_set_parses_a_comma_separated_list() {
-        let roots = RootUsers::resolve(Some(" axel , root ,"), Some("ignored"));
-        assert!(roots.contains("axel"));
+        let roots = RootUsers::resolve(Some(" erin , root ,"), Some("ignored"));
+        assert!(roots.contains("erin"));
         assert!(roots.contains("root"));
         assert!(!roots.contains("ignored"));
         assert_eq!(roots.usernames().count(), 2);

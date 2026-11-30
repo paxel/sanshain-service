@@ -475,8 +475,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_e_mail_sign_in_lands_on_the_account_of_the_short_name_and_folds_the_duplicate() {
-        let repo = repo_with("axel", "x", true).await;
-        let axel = repo.find_user("axel").await.unwrap().unwrap();
+        let repo = repo_with("erin", "x", true).await;
+        let erin = repo.find_user("erin").await.unwrap().unwrap();
         // Before 2.11 the e-mail sign-in made a second account.
         let dup = repo
             .create_user("a.smart@alva.com", "hash", true)
@@ -489,15 +489,15 @@ mod tests {
             &roots(),
             Verified::Directory(
                 Some(dup.clone()),
-                entry("axel", "uuid:1", "a.smart@alva.com"),
+                entry("erin", "uuid:1", "a.smart@alva.com"),
             ),
         )
         .await
         .unwrap();
-        assert_eq!(session.user_id, axel.id, "one account: the short name's");
+        assert_eq!(session.user_id, erin.id, "one account: the short name's");
         assert!(repo.find_user("a.smart@alva.com").await.unwrap().is_none());
         assert_eq!(
-            repo.list_user_roles(axel.id).await.unwrap(),
+            repo.list_user_roles(erin.id).await.unwrap(),
             vec!["releaser".to_string()],
             "the duplicate's roles came along"
         );
@@ -509,13 +509,13 @@ mod tests {
             &repo,
             &roots(),
             Verified::Directory(
-                Some(axel.clone()),
-                entry("axel", "uuid:1", "a.smart@alva.com"),
+                Some(erin.clone()),
+                entry("erin", "uuid:1", "a.smart@alva.com"),
             ),
         )
         .await
         .unwrap();
-        assert_eq!(session.user_id, axel.id);
+        assert_eq!(session.user_id, erin.id);
     }
 
     #[tokio::test]
@@ -524,14 +524,17 @@ mod tests {
         let first = start_session(
             &repo,
             &roots(),
-            Verified::Directory(None, entry("axel", "uuid:7", "axel@alva.com")),
+            Verified::Directory(None, entry("erin", "uuid:7", "erin@alva.com")),
         )
         .await
         .unwrap();
         let session = start_session(
             &repo,
             &roots(),
-            Verified::Directory(None, entry("axel.dumb", "uuid:7", "axel.dumb@alva.com")),
+            Verified::Directory(
+                None,
+                entry("erin.renamed", "uuid:7", "erin.renamed@alva.com"),
+            ),
         )
         .await
         .unwrap();
@@ -539,8 +542,8 @@ mod tests {
             session.user_id, first.user_id,
             "recognised by the directory ID"
         );
-        assert!(repo.find_user("axel").await.unwrap().is_none());
-        let renamed = repo.find_user("axel.dumb").await.unwrap().unwrap();
+        assert!(repo.find_user("erin").await.unwrap().is_none());
+        let renamed = repo.find_user("erin.renamed").await.unwrap().unwrap();
         assert_eq!(renamed.id, first.user_id);
         let logs = repo.audit_logs.lock().unwrap().clone();
         assert!(logs.iter().any(|l| l.action == "RENAME_USER"));
@@ -603,12 +606,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_matching_local_password_never_reaches_the_directory() {
-        let repo = repo_with("axel", "local-pass", true).await;
+        let repo = repo_with("erin", "local-pass", true).await;
         let directory = Directory::accepting("ldap-pass");
-        let verified = verify_password_local_first(&repo, Some(&directory), "axel", "local-pass")
+        let verified = verify_password_local_first(&repo, Some(&directory), "erin", "local-pass")
             .await
             .unwrap();
-        assert!(matches!(verified, Verified::Local(ref u) if u.username == "axel"));
+        assert!(matches!(verified, Verified::Local(ref u) if u.username == "erin"));
         assert_eq!(
             directory.binds(),
             0,
@@ -618,12 +621,12 @@ mod tests {
 
     #[tokio::test]
     async fn the_directory_password_signs_in_as_the_same_account() {
-        let repo = repo_with("axel", "local-pass", true).await;
+        let repo = repo_with("erin", "local-pass", true).await;
         let directory = Directory::accepting("ldap-pass");
-        let verified = verify_password_local_first(&repo, Some(&directory), "axel", "ldap-pass")
+        let verified = verify_password_local_first(&repo, Some(&directory), "erin", "ldap-pass")
             .await
             .unwrap();
-        assert!(matches!(verified, Verified::Directory(Some(ref u), _) if u.username == "axel"));
+        assert!(matches!(verified, Verified::Directory(Some(ref u), _) if u.username == "erin"));
         assert_eq!(directory.binds(), 1);
         let session = start_session(&repo, &roots(), verified).await.unwrap();
         assert_eq!(
@@ -632,7 +635,7 @@ mod tests {
             "the same account, signed in through the directory"
         );
 
-        let verified = verify_password_local_first(&repo, Some(&directory), "axel", "local-pass")
+        let verified = verify_password_local_first(&repo, Some(&directory), "erin", "local-pass")
             .await
             .unwrap();
         let session = start_session(&repo, &roots(), verified).await.unwrap();
@@ -707,9 +710,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_empty_password_is_refused_before_anything_is_asked() {
-        let repo = repo_with("axel", "local-pass", true).await;
+        let repo = repo_with("erin", "local-pass", true).await;
         let directory = Directory::accepting("");
-        let err = verify_password_local_first(&repo, Some(&directory), "axel", "")
+        let err = verify_password_local_first(&repo, Some(&directory), "erin", "")
             .await
             .unwrap_err();
         assert!(matches!(err, AppError::Unauthorized));
@@ -804,28 +807,28 @@ mod tests {
 
     #[tokio::test]
     async fn the_directory_reason_wins_over_a_wrong_local_password() {
-        let repo = repo_with("axel", "local-pass", true).await;
+        let repo = repo_with("erin", "local-pass", true).await;
         let directory = Refusing(|| AuthProviderError::ConnectionFailed("bind".into()));
-        verify_password_local_first(&repo, Some(&directory), "axel", "other")
+        verify_password_local_first(&repo, Some(&directory), "erin", "other")
             .await
             .unwrap_err();
         let directory = Refusing(|| AuthProviderError::InvalidCredentials);
-        verify_password_local_first(&repo, Some(&directory), "axel", "other")
+        verify_password_local_first(&repo, Some(&directory), "erin", "other")
             .await
             .unwrap_err();
         assert_eq!(
             refusals(&repo),
             [
-                ("a***l".to_string(), "directory error".to_string()),
-                ("a***l".to_string(), "wrong password".to_string()),
+                ("e***n".to_string(), "directory error".to_string()),
+                ("e***n".to_string(), "wrong password".to_string()),
             ]
         );
     }
 
     #[tokio::test]
     async fn detailed_errors_name_every_reason_until_they_turn_themselves_off() {
-        let repo = repo_with("axel", "local-pass", true).await;
-        let wrong = || verify_password_local_first(&repo, no_directory(), "axel", "wrong");
+        let repo = repo_with("erin", "local-pass", true).await;
+        let wrong = || verify_password_local_first(&repo, no_directory(), "erin", "wrong");
         assert!(matches!(wrong().await.unwrap_err(), AppError::Unauthorized));
 
         let now = chrono::Utc::now();
@@ -873,8 +876,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_success_is_not_audited_as_a_refusal() {
-        let repo = repo_with("axel", "local-pass", true).await;
-        verify_password_local_first(&repo, no_directory(), "axel", "local-pass")
+        let repo = repo_with("erin", "local-pass", true).await;
+        verify_password_local_first(&repo, no_directory(), "erin", "local-pass")
             .await
             .unwrap();
         assert!(refusals(&repo).is_empty());

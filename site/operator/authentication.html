@@ -337,7 +337,7 @@
         The attribute of the found entry that names the Sanshain account, whatever the person typed.
         Empty: <code>sAMAccountName</code> when the entry has one, else <code>uid</code>, else the
         typed name. A filter such as <code>(|(uid={username})(mail={username}))</code> then lets
-        <code>axel</code> and <code>a.smart@alva.com</code> sign in as the same account. The user
+        <code>erin</code> and <code>a.smart@alva.com</code> sign in as the same account. The user
         filter must find the entry by this attribute too, because group lookups search by the
         account's name.
       </td>
@@ -489,7 +489,7 @@
   move to the account that carries the username; the audit log records each merge
   (<code>MERGE_USER</code>). So two accounts created before 2.11, one by the short name and one by
   the e-mail address, become one the next time the person signs in. When the directory renames the
-  person (<code>axel</code> becomes <code>axel.dumb</code>), the ID still matches, and the account
+  person (<code>erin</code> becomes <code>erin.renamed</code>), the ID still matches, and the account
   is renamed (<code>RENAME_USER</code>) instead of a new one being made. Accounts named in
   <code>SANSHAIN_ROOT_USERS</code> are never renamed or merged, and service accounts never take
   part.
