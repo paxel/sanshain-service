@@ -428,8 +428,8 @@ requires:
     endpoints: [{ method: POST, path: /invoices }]</code></pre>
 <p>
   Every client computes the hash the same way, so a Consumer keeps its number when it changes
-  client. One line per endpoint: <code>serviceName</code>, <code>apiType</code> (<code>openapi</code>
-  when not set), <code>version</code>, <code>method</code> (upper case for <code>openapi</code>, as
+  client. One line per endpoint: <code>serviceName</code>, <code>apiType</code> (in lower case,
+  <code>grpc</code> as <code>proto</code>, <code>openapi</code> when not set), <code>version</code>, <code>method</code> (upper case for <code>openapi</code>, as
   written otherwise) and <code>path</code>, joined by a tab and ended by a newline (<code>\n</code>).
   The lines are sorted by their UTF-8 bytes, a repeated line counts once, and the hash is the
   SHA-256 of the lines in UTF-8, as 64 lower-case hex digits. The example above gives these lines
