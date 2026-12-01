@@ -255,6 +255,13 @@ pub async fn main() {
         std::process::exit(1);
     }
 
+    // One-time re-cut of OpenAPI snippets stored before they carried the
+    // context outside the operation (san-1044). Not fatal: the old snippets
+    // still serve, and a failed run is repeated on the next start.
+    if let Err(e) = services::resplit_stored_openapi_snippets(&repo).await {
+        tracing::warn!("Can't cut the stored OpenAPI snippets again: {}", e);
+    }
+
     // Where the first-login message sends the operator (and, later, the base
     // of webhook deep links and the address the MCP setup tools answer):
     // PUBLIC_BASE_URL when set, the bind address else.

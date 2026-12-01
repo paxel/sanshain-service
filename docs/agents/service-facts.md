@@ -72,6 +72,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   snapshots. `/admin/consumers/{name}/moves`; `/admin/producers/{name}/endpoint-changes` (per
   version vs highest GA below: added/changed/removed/deprecated).
 - `format=openapi` on an AsyncAPI require: payload schemas as OpenAPI 3.0.3.
+- OpenAPI snippet (san-1044): operation + top-level `security`/used `tags`/`externalDocs`/`x-`, path
+  item fields, components by `$ref`, named schemes, `discriminator.mapping`; stored ones re-cut once
+  at start (`resplit_stored_openapi_snippets`).
 - Matching: OpenAPI path + verb (parameter names, double/trailing slashes normalized); AsyncAPI
   channel (2.x key, 3.x address) + `PUB`/`SUB`; proto fully qualified service + rpc
   (case-sensitive).
