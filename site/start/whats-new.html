@@ -22,6 +22,11 @@
 <h2>For Producers and Consumers</h2>
 <ul>
   <li>
+    Only a trunk catalog push writes a system's owner, description, links, tags, source and
+    domain. A fix built on an old release no longer turns its old <code>catalog-info.yaml</code>
+    into today's (<a href="../developer/sanshain-yaml.html">sanshain.yaml</a>).
+  </li>
+  <li>
     An OpenAPI snippet keeps what the spec says around the operation: the top-level
     <code>security</code> with its schemes, the path's parameters, servers and summary, the tags it
     uses, <code>externalDocs</code> and the <code>x-</code> fields. An endpoint protected by a global

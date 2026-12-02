@@ -214,7 +214,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `metadata.description`, `metadata.tags` (≤20, focus `tag:<name>`), source-location annotation,
   `metadata.links` (≤20). `consumesApis`/`providesApis`/lifecycle ignored; edges between known
   systems are never read from Backstage.
-- Trunk push replaces trunk and dev sets; plain push only dev. No TTL. Unreadable file: `200`,
+- Trunk push replaces trunk and dev sets; plain push only dev. Context and domain fill: trunk
+  only (san-1051). No TTL. Unreadable file: `200`,
   `recorded: false`, `Sanshain-Warning`, previous state kept.
 - Clear system information: `DELETE /admin/systems/{name}/information` (`manage_producers`,
   Producer-scoped; a Consumer-only name needs an admin): closes current dev and trunk periphery,

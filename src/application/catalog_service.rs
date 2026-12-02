@@ -14,7 +14,9 @@ use tracing::instrument;
 /// declares, replacing what the system pushed before. The periphery always
 /// updates the dev set; a trunk push updates the trunk set too (the dev view
 /// is all activity, trunk included). The context (#48) is one present-day
-/// fact per system, whatever the stream. A file Sanshain cannot read as the
+/// fact per system and so is written by a trunk push only (san-1051), as is
+/// the domain its Backstage system fills: a build of an old release must not
+/// turn its ancient `catalog-info.yaml` into today's. A file Sanshain cannot read as the
 /// system's Component records nothing — not even "no periphery", so the
 /// previous set and context stay — and answers `recorded: false` with the
 /// reason as a warning: the graph is informational and never fails a build
@@ -76,11 +78,15 @@ pub async fn push_catalog(
     let periphery_changed = repo
         .reconcile_periphery(&system, trunk, &refs, &now, outbox)
         .await?;
-    let context_changed = repo
-        .upsert_system_context(&system, &component.context, &now)
-        .await?;
-    let domain_changed =
-        fill_domain_from_system(repo, &system, component.system.as_deref()).await?;
+    let (context_changed, domain_changed) = if trunk {
+        (
+            repo.upsert_system_context(&system, &component.context, &now)
+                .await?,
+            fill_domain_from_system(repo, &system, component.system.as_deref()).await?,
+        )
+    } else {
+        (false, false)
+    };
     metrics::counter!("sanshain_catalog_pushes_total").increment(1);
     Ok(CatalogPushResult {
         system,
@@ -439,7 +445,7 @@ mod tests {
     async fn a_push_records_the_context_and_an_identical_push_changes_nothing() {
         let repo = MockRepo::new();
         let described = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: orders\n  description: Orders.\nspec:\n  owner: team-orders\n";
-        let first = push_catalog(&repo, "orders", described, false)
+        let first = push_catalog(&repo, "orders", described, true)
             .await
             .unwrap();
         assert!(first.recorded && first.changed);
@@ -454,12 +460,12 @@ mod tests {
                 ..SystemContext::default()
             })
         );
-        let again = push_catalog(&repo, "orders", described, false)
+        let again = push_catalog(&repo, "orders", described, true)
             .await
             .unwrap();
         assert!(again.recorded && !again.changed);
         // A push without the fields replaces the context with an empty one.
-        let bare = push_catalog(&repo, "orders", &catalog("orders", &[]), false)
+        let bare = push_catalog(&repo, "orders", &catalog("orders", &[]), true)
             .await
             .unwrap();
         assert!(bare.changed);
@@ -470,13 +476,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_a_trunk_push_writes_the_present_day_context() {
+        let repo = MockRepo::new();
+        let today = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: orders\n  description: Today.\n";
+        let ancient = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: orders\n  description: Ancient.\n";
+        push_catalog(&repo, "orders", ancient, false).await.unwrap();
+        assert_eq!(repo.get_system_context("orders").await.unwrap(), None);
+        push_catalog(&repo, "orders", today, true).await.unwrap();
+        let old_release = push_catalog(&repo, "orders", ancient, false).await.unwrap();
+        assert!(old_release.recorded);
+        assert_eq!(
+            repo.get_system_context("orders")
+                .await
+                .unwrap()
+                .and_then(|c| c.description),
+            Some("Today.".to_string())
+        );
+    }
+
+    #[tokio::test]
     async fn an_unreadable_file_keeps_the_previous_context() {
         let repo = MockRepo::new();
         let described = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: orders\n  description: Orders.\n";
-        push_catalog(&repo, "orders", described, false)
+        push_catalog(&repo, "orders", described, true)
             .await
             .unwrap();
-        push_catalog(&repo, "orders", &catalog("billing", &[]), false)
+        push_catalog(&repo, "orders", &catalog("billing", &[]), true)
             .await
             .unwrap();
         assert_eq!(

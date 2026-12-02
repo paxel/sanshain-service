@@ -712,7 +712,9 @@ requires:
   Everything else is ignored. Each push replaces the previous state: a resource no longer listed
   leaves the current graph (it stays in the timeline), a file without owner or links leaves those
   empty, and a push whose content has not changed changes nothing. A trunk push updates the main
-  graph and the dev graph; a plain push only the dev graph. The answer is
+  graph and the dev graph; a plain push only the dev graph. Owner, description, links, tags,
+  source and the domain are the system as it is today, so only a trunk push writes them (2.20.0):
+  a fix built on an old release cannot turn its old <code>catalog-info.yaml</code> into today's. The answer is
   <code>{"system", "trunk", "resources": [...], "recorded": true}</code>. When Sanshain cannot read
   the file as this system's Component (invalid YAML, no or more than one matching Component, usually
   a <code>metadata.name</code> that is not the <code>serviceName</code>), it still answers

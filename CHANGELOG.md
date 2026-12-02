@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The chart paste on the Product page takes the values yaml and the Sanshain tag too ([san-1050](https://github.com/paxel/sanshain-service/issues/171)).
 
 ### Fixed
+- Only a trunk catalog push writes a system's present-day context (owner, description, links, tags, source) and fills its domain; a build of an old release no longer overwrites them with its old `catalog-info.yaml` ([san-1051](https://github.com/paxel/sanshain-service/issues/172)).
 - The release sheet shows each member's latest provide per API type and its latest Pin per Producer, not every version ever seen in the scope ([san-1049](https://github.com/paxel/sanshain-service/issues/170)).
 - A chart push with `tag=<sanshain-branch>` reads that Sanshain tag live, so the release sheet shows what is provided and required on the tag, also after the push, instead of `main` ([san-1048](https://github.com/paxel/sanshain-service/issues/169)).
 - A Product snapshot and the Product's members leave out the dependencies the release's values switch off: a dependency's `condition`, else its `tags`, decide as in Helm ([san-1047](https://github.com/paxel/sanshain-service/issues/168)).
