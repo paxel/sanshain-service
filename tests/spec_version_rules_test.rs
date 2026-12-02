@@ -2944,3 +2944,44 @@ async fn the_sheet_shows_the_latest_lines_and_marks_requires_outside_the_release
     assert_eq!(pin("billing")["outside_release"], true, "{web}");
     assert!(pin("billing")["shipped"].is_null());
 }
+
+/// san-1050: the page paste takes the values and the Sanshain tag.
+#[tokio::test]
+async fn the_paste_takes_values_and_a_sanshain_tag() {
+    let ctx = setup().await;
+    for producer in ["orders", "billing"] {
+        let payload = json!({"producername": producer, "stability": "ga", "trunk": true,
+            "openapi_yaml": spec_two_endpoints("1.0.0")});
+        let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    for (uri, payload) in [
+        ("/admin/products", json!({"name": "shop"})),
+        ("/admin/branches", json!({"name": "rel-2"})),
+    ] {
+        let (status, _, body) = send(&ctx, "POST", uri, Some(payload), &[]).await;
+        assert!(status.is_success(), "{uri}: {body}");
+    }
+    let chart = "apiVersion: v2\nname: shop\nversion: 2.0.0\ndependencies:\n  - name: orders\n  - name: billing\n    condition: billing.enabled\n";
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products/shop/chart",
+        Some(json!({"chart_yaml": chart, "values_yaml": "billing:\n  enabled: false\n", "tag": "rel-2"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(as_json(&body)["members"]["added"], json!(["orders"]));
+    let (_, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/2.0.0",
+        None,
+        &[],
+    )
+    .await;
+    let sheet = as_json(&body);
+    assert_eq!(sheet["scope"], "rel-2");
+    assert_eq!(sheet["members"].as_array().unwrap().len(), 1);
+}

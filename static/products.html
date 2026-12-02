@@ -92,6 +92,8 @@
                 Paste the umbrella chart. Each dependency's <code>alias</code>, else its
                 <code>name</code>, becomes a member when it names a Producer or a Consumer; members
                 from an earlier chart that it no longer lists leave, members added by hand stay.
+                With the release's values, a dependency they switch off is no member; with a
+                Sanshain tag, the release reads that sanshain-branch live.
               </p>
               <textarea
                 id="product-chart-yaml"
@@ -100,6 +102,19 @@
                 placeholder="apiVersion: v2&#10;name: shop&#10;dependencies:&#10;  - name: orders"
                 class="w-full font-mono text-xs px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
               ></textarea>
+              <textarea
+                id="product-values-yaml"
+                aria-label="values.yaml"
+                rows="4"
+                placeholder="values.yaml (optional)&#10;billing:&#10;  enabled: false"
+                class="mt-2 w-full font-mono text-xs px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              ></textarea>
+              <input
+                id="product-chart-tag"
+                aria-label="Sanshain tag"
+                placeholder="Sanshain tag (optional)"
+                class="mt-2 w-full font-mono text-xs px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
               <button
                 type="button"
                 id="product-chart-import"

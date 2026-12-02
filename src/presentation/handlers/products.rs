@@ -140,6 +140,12 @@ pub async fn remove_member(
 #[derive(Deserialize)]
 pub struct ImportChartRequest {
     pub chart_yaml: String,
+    /// The release's values (san-1050), as on the push.
+    #[serde(default)]
+    pub values_yaml: Option<String>,
+    /// The release's Sanshain tag (san-1050), as on the push.
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 fn listed(names: &[String]) -> String {
@@ -166,6 +172,8 @@ pub async fn import_chart(
         &name,
         services::ChartPush {
             chart_yaml: &payload.chart_yaml,
+            values_yaml: payload.values_yaml.as_deref(),
+            tag: payload.tag.as_deref(),
             ..Default::default()
         },
         actor.as_deref(),

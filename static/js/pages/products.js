@@ -388,9 +388,19 @@ async function importProductChart() {
   const chartYaml = /** @type {HTMLTextAreaElement} */ (
     document.getElementById("product-chart-yaml")
   ).value;
+  const valuesYaml = /** @type {HTMLTextAreaElement} */ (
+    document.getElementById("product-values-yaml")
+  ).value;
+  const tag = /** @type {HTMLInputElement} */ (
+    document.getElementById("product-chart-tag")
+  ).value.trim();
+  /** @type {{ chart_yaml: string, values_yaml?: string, tag?: string }} */
+  const body = { chart_yaml: chartYaml };
+  if (valuesYaml.trim()) body.values_yaml = valuesYaml;
+  if (tag) body.tag = tag;
   const res = await apiCall(`/admin/products/${encodeURIComponent(name)}/chart`, {
     method: "POST",
-    body: { chart_yaml: chartYaml },
+    body,
   });
   if (!res.ok) {
     const message = await errorMessage(res);

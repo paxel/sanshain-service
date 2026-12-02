@@ -2847,7 +2847,9 @@ paths:
         Requires the `manage_producers` permission, **or** being a Product Maintainer of the Product named in the path. Product maintainership confers nothing beyond this Product's member list.
 
         Imports a Helm umbrella `Chart.yaml`, applied directly. Body
-        `{"chart_yaml": "<file text>"}`. Each dependency's `alias`, else its
+        `{"chart_yaml": "<file text>", "values_yaml": "<file text>", "tag": "<sanshain-branch>"}`;
+        values and tag (2.20.0) are optional and work as on the push: the values
+        leave out what they switch off, the tag is read live. Each dependency's `alias`, else its
         `name`, is a system name. Names that match no Producer and no Consumer
         are skipped; every other one becomes a `helm` member (a `manual` member
         it lists becomes `helm`); `helm` members the chart no longer lists are
