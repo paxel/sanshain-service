@@ -188,6 +188,50 @@ fn has_scheme(url: &str) -> bool {
     })
 }
 
+/// The extension a Producer writes on a deprecated operation to name the
+/// operation that replaces it (san-1054): `{method, path}`.
+pub const REPLACED_BY_EXTENSION: &str = "x-sanshain-replaced-by";
+
+/// The operation that replaces a deprecated one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Replacement {
+    pub method: String,
+    pub path: String,
+}
+
+/// Read an `x-sanshain-replaced-by` value: an object with a `method` and a
+/// `path`.
+fn read_replacement(value: &serde_json::Value) -> Result<Replacement, String> {
+    let field = |name: &str| {
+        value
+            .get(name)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
+    match (field("method"), field("path")) {
+        (Some(method), Some(path)) => Ok(Replacement {
+            method: method.to_uppercase(),
+            path: path.to_string(),
+        }),
+        _ => Err(format!(
+            "{REPLACED_BY_EXTENSION} needs a method and a path, e.g. {{method: POST, path: /v2/orders}}"
+        )),
+    }
+}
+
+/// The replacement the one operation of an endpoint snippet names, if any.
+pub fn snippet_replacement(snippet_yaml: &str) -> Option<Replacement> {
+    let root: serde_json::Value = crate::yaml::from_str(snippet_yaml).ok()?;
+    root.get("paths")?
+        .as_object()?
+        .values()
+        .filter_map(|item| item.as_object())
+        .flat_map(|item| item.values())
+        .find_map(|operation| operation.get(REPLACED_BY_EXTENSION))
+        .and_then(|value| read_replacement(value).ok())
+}
+
 pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
     tracing::debug!("Splitting OpenAPI specification ({} bytes)", yaml_str.len());
     let openapi: OpenAPI = crate::yaml::from_str(yaml_str)
@@ -195,6 +239,9 @@ pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
 
     let component_graph = build_component_graph(&openapi.components);
     let mut endpoints = Vec::new();
+    // `(method path, replacement)` of every operation naming one, checked
+    // against the endpoints of this same document once all are cut.
+    let mut replacements: Vec<(String, Replacement)> = Vec::new();
 
     for (path, path_item_ref) in &openapi.paths.paths {
         let path_item = match path_item_ref {
@@ -204,6 +251,11 @@ pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
 
         let methods = get_methods(path_item);
         for (method, operation) in methods {
+            if let Some(value) = operation.extensions.get(REPLACED_BY_EXTENSION) {
+                let replacement = read_replacement(value)
+                    .map_err(|e| format!("{} {path}: {e}", method.to_uppercase()))?;
+                replacements.push((format!("{} {path}", method.to_uppercase()), replacement));
+            }
             // Everything the Producer wrote outside the operation stays where it
             // was written: the snippet is the source document reduced to one
             // operation, so a global `security` keeps applying unless the
@@ -278,6 +330,19 @@ pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
                 yaml_content: endpoint_yaml,
                 deprecated: operation.deprecated,
             });
+        }
+    }
+
+    for (operation, replacement) in &replacements {
+        let target = normalize_path(&replacement.path);
+        if !endpoints
+            .iter()
+            .any(|e| e.method == replacement.method && e.normalized_path == target)
+        {
+            return Err(format!(
+                "{REPLACED_BY_EXTENSION} of {operation} names {} {}, which this version does not have",
+                replacement.method, replacement.path
+            ));
         }
     }
 
@@ -2810,6 +2875,55 @@ mod server_url_tests {
         );
         assert!(absolute_server_urls("openapi: 3.0.3\npaths: {}\n").is_empty());
         assert!(absolute_server_urls("not: [valid").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+
+    const REPLACED: &str = r#"
+openapi: 3.0.3
+info: { title: Orders, version: 2.0.0 }
+paths:
+  /v1/orders:
+    get:
+      deprecated: true
+      x-sanshain-replaced-by: { method: post, path: /v2/orders/search }
+      responses: { "200": { description: OK } }
+  /v2/orders/search:
+    post:
+      responses: { "200": { description: OK } }
+"#;
+
+    #[test]
+    fn a_replacement_in_the_same_version_is_kept_in_the_snippet() {
+        let endpoints = split_openapi(REPLACED).unwrap();
+        let old = endpoints.iter().find(|e| e.path == "/v1/orders").unwrap();
+        assert_eq!(
+            snippet_replacement(&old.yaml_content),
+            Some(Replacement {
+                method: "POST".to_string(),
+                path: "/v2/orders/search".to_string()
+            })
+        );
+        let new = endpoints.iter().find(|e| e.method == "POST").unwrap();
+        assert_eq!(snippet_replacement(&new.yaml_content), None);
+    }
+
+    #[test]
+    fn a_replacement_the_version_lacks_or_without_a_path_is_refused() {
+        let missing = REPLACED.replace("/v2/orders/search }", "/v3/orders }");
+        let Err(err) = split_openapi(&missing) else {
+            panic!("a missing replacement must be refused")
+        };
+        assert!(err.contains("POST /v3/orders"), "{err}");
+        assert!(err.contains("GET /v1/orders"), "{err}");
+        let pathless = REPLACED.replace(", path: /v2/orders/search", "");
+        let Err(err) = split_openapi(&pathless) else {
+            panic!("a replacement without a path must be refused")
+        };
+        assert!(err.contains("needs a method and a path"), "{err}");
     }
 }
 

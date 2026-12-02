@@ -319,6 +319,16 @@ x-sanshain-upgrade: 1.11.0</code></pre>
     <strong>Consumers notice</strong>: a require that is answered from a deprecated endpoint carries
     the header <code>X-Sanshain-Deprecated: true</code>.
   </li>
+  <li>
+    <strong>Name the replacement</strong> (OpenAPI, 2.20.0): <code>x-sanshain-replaced-by</code> on
+    the deprecated operation names the one that replaces it, and the upgrade moves a Consumer onto
+    it. The provide refuses a replacement this same version does not have; a review finds one on
+    an operation that is not deprecated.
+<pre><code>/v1/orders:
+  get:
+    deprecated: true
+    x-sanshain-replaced-by: { method: POST, path: /v2/orders/search }</code></pre>
+  </li>
 </ul>
 
 <h2>5. Removal and retirement</h2>

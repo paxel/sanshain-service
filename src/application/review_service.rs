@@ -111,12 +111,13 @@ pub struct Finding {
 }
 
 /// The finding codes, in the order a review answers them.
-pub const FINDING_CODES: [&str; 5] = [
+pub const FINDING_CODES: [&str; 6] = [
     "missing_version_marker",
     "absolute_server_url",
     "unnamed_message",
     "removed_without_deprecation",
     "missing_summary",
+    "replacement_not_deprecated",
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -241,6 +242,30 @@ fn missing_summaries(api_type: ApiType, endpoints: &[EndpointSpec]) -> Vec<Findi
         .collect()
 }
 
+/// Operations naming a replacement (san-1054) without being deprecated: no
+/// Consumer is moved off an endpoint that is not deprecated.
+fn undeprecated_replacements(endpoints: &[EndpointSpec]) -> Vec<Finding> {
+    endpoints
+        .iter()
+        .filter(|e| !e.deprecated)
+        .filter_map(|e| {
+            let to = crate::openapi::snippet_replacement(&e.yaml_content)?;
+            Some(at_endpoint(
+                finding(
+                    "replacement_not_deprecated",
+                    format!(
+                        "names {} {} as its replacement but is not deprecated: no Consumer \
+                         is moved until it is",
+                        to.method, to.path
+                    ),
+                ),
+                &e.method,
+                &e.path,
+            ))
+        })
+        .collect()
+}
+
 /// Review a document against its Producer's stored line. Stores nothing.
 pub async fn review_spec(
     repo: &impl SpecRepository,
@@ -299,6 +324,9 @@ pub async fn review_spec(
         findings.extend(removals(&previous, &endpoints, ga.version));
     }
     findings.extend(missing_summaries(api_type, &endpoints));
+    if api_type == ApiType::OpenApi {
+        findings.extend(undeprecated_replacements(&endpoints));
+    }
 
     let facts = LineFacts {
         versions: line.len(),
@@ -375,6 +403,22 @@ pub async fn review_spec(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replacement_on_an_operation_that_is_not_deprecated_is_a_finding() {
+        let spec = "openapi: 3.0.3\ninfo: { title: T, version: 1.0.0 }\npaths:\n  /v1/orders:\n    get:\n      x-sanshain-replaced-by: { method: GET, path: /v2/orders }\n      responses: { \"200\": { description: OK } }\n  /v2/orders:\n    get:\n      responses: { \"200\": { description: OK } }\n";
+        let endpoints = crate::openapi::split_openapi(spec).unwrap();
+        let found = undeprecated_replacements(&endpoints);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, "replacement_not_deprecated");
+        assert_eq!(found[0].path.as_deref(), Some("/v1/orders"));
+        let deprecated = spec.replace(
+            "    get:\n      x-sanshain",
+            "    get:\n      deprecated: true\n      x-sanshain",
+        );
+        let endpoints = crate::openapi::split_openapi(&deprecated).unwrap();
+        assert!(undeprecated_replacements(&endpoints).is_empty());
+    }
     use crate::application::mock_repo::MockRepo;
     use crate::application::provide_service::{ProvideSpecParams, provide_spec};
     use crate::domain::permissions::Actor;

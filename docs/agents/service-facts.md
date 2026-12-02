@@ -40,6 +40,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   (san-1030, `propose_maintenance_version`): kind in `maintenance_kinds`, `maintenance_pattern`
   match, or a stream `tag` → one patch above the highest of the refused `MAJOR.MINOR` (additive
   too, level read against the entry); breaking still a new major.
+- `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation (san-1054,
+  `src/openapi.rs`): target must exist in the same version (400); review finding
+  `replacement_not_deprecated`.
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
   `409 breaking_without_major`. Removing an element deprecated in the previous GA is not breaking;
   the marker must sit on the removed element (no whole-spec switch).
