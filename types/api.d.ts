@@ -155,8 +155,10 @@ interface VersionEndpointChanges {
 interface EndpointMove {
   method: string;
   path: string;
-  change: "unchanged" | "changed" | "removed";
+  change: "unchanged" | "compatible" | "replaced" | "changed" | "removed";
   deprecated: boolean;
+  /** The replacement it moves to, for `replaced` (san-1053). */
+  replaced_by?: EndpointRef;
 }
 
 /** `PinMoves` in `src/application/move_service.rs` (san-1031). */
@@ -166,7 +168,12 @@ interface PinMoves {
   version: string;
   stability: string;
   newer: { version: string; stability: string; endpoints: EndpointMove[]; free: boolean }[];
-  proposal: { version: string; stability: string; deprecated: EndpointRef[] } | null;
+  proposal: {
+    version: string;
+    stability: string;
+    deprecated: EndpointRef[];
+    replaced?: (EndpointRef & { replaced_by: EndpointRef })[];
+  } | null;
 }
 
 /** `PinnedVersion` in `src/application/version_strip_service.rs` (san-1032). */
