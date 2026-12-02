@@ -258,7 +258,7 @@ pub async fn import_product_chart(
     let product = require_product(repo, product).await?;
     let yaml = chart_yaml.to_string();
     let names = run_cpu_bound(move || {
-        crate::helm::dependency_names(&yaml).map_err(|e| AppError::BadRequest(e.to_string()))
+        crate::helm::dependency_names(&yaml, None).map_err(|e| AppError::BadRequest(e.to_string()))
     })
     .await?;
     let known = participants(repo).await?;

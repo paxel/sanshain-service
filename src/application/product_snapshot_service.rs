@@ -197,7 +197,7 @@ pub async fn push_product_chart(
     let found = require_product(repo, product).await?;
     let yaml = chart_yaml.to_string();
     let release = super::run_cpu_bound(move || {
-        crate::helm::read_chart(&yaml).map_err(|e| AppError::BadRequest(e.to_string()))
+        crate::helm::read_chart(&yaml, None).map_err(|e| AppError::BadRequest(e.to_string()))
     })
     .await?;
     let Some(version) = snapshot_version(given_version, release.version.as_deref()) else {
