@@ -1,7 +1,7 @@
 <!-- page: title="Rust client" track="developer" order=3.2 summary="The cargo-sanshain subcommand and the sanshain library: install, commands, every flag, variable and sanshain.yaml field with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the library API for build scripts, and CI recipes." -->
 <p class="lede">
   <code>cargo-sanshain</code> is the <code>cargo sanshain</code> subcommand, and
-  <code>sanshain</code> is the Rust library behind it. Both are at 4.0.1 and live in
+  <code>sanshain</code> is the Rust library behind it. Both are at 4.1.0 and live in
   <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>. The two crates always share
   one version number. Version 4.x speaks Sanshain Service 2.x. Under Options, the Since line of each
   option gives the client version it arrived in, as the repository's changelog names it.
@@ -25,8 +25,9 @@ sanshain = "4"</code></pre>
 <ul>
   <li>The catalog push and <code>format: openapi</code> need Sanshain Service 2.4.0 or later.</li>
   <li>
-    The origin of a provide needs 2.9.0, and annotations need 2.13.0. An older service refuses those
-    fields; the client then repeats the call without them and warns.
+    The origin of a provide needs 2.9.0, annotations need 2.13.0, and the git branches of a provide
+    and the require-set hash need 2.18.0. An older service refuses those fields; the client then
+    repeats the call without them and warns.
   </li>
   <li>Everything else works with any 2.x service.</li>
 </ul>
@@ -74,7 +75,13 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
     <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;.yaml</code>, or <code>.proto</code> for
     <code>apiType: proto</code> (or <code>grpc</code>), and the directories are created. Give each entry its own
     <code>outputDirectory</code>: two entries for the same Producer in one directory write the same
-    file.
+    file. Every require and bundle sends <code>requires_hash</code>, the hash of the
+    <code>requires</code> section, from which Sanshain Service 2.18.0 numbers the Consumer's
+    <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>; a
+    <code>requires</code> section without endpoints sends none. A service before 2.18.0 refuses
+    it: the call is repeated without it, the hash is left out for the rest of the run, and the
+    command prints once
+    <code>warning: Sanshain Service before 2.18.0 does not take the require-set hash; requiring without it</code>.
   </li>
   <li>
     <strong><code>catalog</code></strong> pushes the file named by <code>catalogInfo</code> with
@@ -388,6 +395,24 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
     <p class="option-meaning">One line of intent for this provide.</p>
   </div>
   <div class="option">
+    <p class="option-name"><code>--branch &lt;BRANCH&gt;</code> (provide)</p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd><code>SANSHAIN_BRANCH</code></dd>
+      <dt>sanshain.yaml</dt>
+      <dd>—</dd>
+      <dt>Default</dt>
+      <dd>the runner's variable, else the repository's git <code>HEAD</code></dd>
+      <dt>Since</dt>
+      <dd>4.1.0</dd>
+    </dl>
+    <p class="option-meaning">
+      The git branch this build was built from, sent as <code>git_branch</code>. The flag beats the
+      variable, which beats the runner's variables; the repository's <code>HEAD</code> file is the
+      last resort (see <a href="#origin">Origin</a>).
+    </p>
+  </div>
+  <div class="option">
     <p class="option-name"><code>--set NAME=value</code> (repeatable)</p>
     <dl class="option-facts">
       <dt>Environment</dt>
@@ -521,8 +546,9 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
       <td>Origin, per field</td>
       <td>
         The first non-blank value, trimmed: the flag, then the <code>SANSHAIN_*</code> variable,
-        then, for the two URLs only, the runner's own variables. A blank flag or variable falls
-        through to the next source.
+        then, for the two URLs and the branch only, the runner's own variables, and for the branch
+        last the repository's git <code>HEAD</code>. A blank flag or variable falls through to the
+        next source. The target branch comes from the runner only.
       </td>
     </tr>
     <tr>
@@ -543,8 +569,9 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
   <code>--ga</code>, with <code>SANSHAIN_GA=true</code>, or with <code>autoGa: true</code> in
   <code>sanshain.yaml</code> on a build that declares a
   <a href="../../start/glossary.html#stream">stream</a>. The rule is in
-  <a href="../sanshain-yaml.html#how-stability-is-decided">How stability is decided</a>. Nothing is
-  read from git. Publishing GA needs the <a href="../../start/glossary.html#releaser">releaser</a>
+  <a href="../sanshain-yaml.html#how-stability-is-decided">How stability is decided</a>. The client
+  reads git only for the branch name of a provide's origin, as the last resort, from the
+  repository's <code>HEAD</code> file; it never starts a git process. Publishing GA needs the <a href="../../start/glossary.html#releaser">releaser</a>
   role. A retire never carries a stability, whatever <code>autoGa</code> says.
 </p>
 <ul>
@@ -580,12 +607,43 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
   <a href="../ci-integration.html#why-the-origin-of-a-build">CI integration</a>. Tickets and the
   note never come from the runner.
 </p>
+<p>
+  Beside the origin, <code>provide</code> sends the git branch of the build as
+  <code>git_branch</code> and the branch its pull or merge request targets as
+  <code>git_target_branch</code>:
+</p>
+<ul>
+  <li>
+    The branch is the first non-blank value, trimmed, of <code>--branch</code>,
+    <code>SANSHAIN_BRANCH</code>, the runner's variables (GitHub Actions
+    <code>GITHUB_HEAD_REF</code> on a pull request, else <code>GITHUB_REF_NAME</code>; GitLab CI
+    <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>; Jenkins
+    <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>), and as the last resort the
+    repository's git <code>HEAD</code> file. For that, the client walks up from the working
+    directory to <code>.git</code>, follows the <code>gitdir:</code> line of a <code>.git</code>
+    file (a linked work tree, a submodule) and takes the branch from
+    <code>ref: refs/heads/&lt;name&gt;</code>. No git process runs. A detached <code>HEAD</code>, no
+    repository or an unreadable file gives no branch, without a warning.
+  </li>
+  <li>
+    The target branch comes from the runner only: <code>GITHUB_BASE_REF</code>,
+    <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or Jenkins <code>CHANGE_TARGET</code>, else
+    none.
+  </li>
+  <li>
+    A service before 2.18.0 refuses the two fields. <code>provide</code> then repeats the provide
+    with only those two left out, the rest of the origin kept, and prints
+    <code>warning: Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>
+    for each spec it provides.
+  </li>
+</ul>
+<p>For the origin and the branches alike:</p>
 <ul>
   <li>
     The ticket list is split at commas and each id is trimmed. Empty ids and repeats are dropped.
     The limits on ids, URLs and the note are checked by the service, not by the client.
   </li>
-  <li>Fields without a value are left out of the call. Requires, retires and the catalog push carry no origin.</li>
+  <li>Fields without a value are left out of the call. Requires, retires and the catalog push carry no origin and no branch.</li>
   <li>
     A service before 2.9.0 refuses the fields. <code>provide</code> then repeats the provide
     without them and prints
@@ -813,6 +871,14 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
       </td>
     </tr>
     <tr>
+      <td>Service before 2.18.0: git branch / require-set hash</td>
+      <td>
+        The call is repeated without the field, with the warning shown in
+        <a href="#origin">Origin</a> or under <code>require</code> in
+        <a href="#commands">Commands</a>. Exit 0.
+      </td>
+    </tr>
+    <tr>
       <td>Catalog file Sanshain cannot read</td>
       <td>
         Nothing is recorded and the previous state stays. Sanshain's reason is printed as
@@ -939,7 +1005,10 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
       </li>
       <li>
         Builders, set once per run: <code>with_stream(Stream)</code>,
-        <code>with_origin(Origin)</code> and <code>with_annotations(Vec&lt;Annotation&gt;)</code>.
+        <code>with_origin(Origin)</code>, <code>with_git_branches(GitBranches)</code>,
+        <code>with_requires_hash(Option&lt;String&gt;)</code> and
+        <code>with_annotations(Vec&lt;Annotation&gt;)</code>. <code>Client::from_config</code> sets
+        the hash from <code>Config::requires_hash()</code>.
       </li>
       <li>
         Calls: <code>provide(name, &amp;entry, Stability)</code> returns a
@@ -964,6 +1033,8 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
       </li>
       <li>
         <code>Origin::resolve(&amp;OriginFlags)</code> reads the variables and the runner.
+        <code>GitBranches::resolve(flag)</code> does the same for the branches, with the git
+        <code>HEAD</code> of the current directory last.
       </li>
       <li>
         <code>fill_annotations(&amp;config.annotations, &amp;sets)</code> returns the filled entries
@@ -981,11 +1052,14 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
   <li>
     <strong>Warnings.</strong> <code>client.take_warnings()</code> hands over every
     <code>Sanshain-Warning</code> line received since its last call, from successes and failures
-    alike; the library never prints or fails on them. Two messages are the exception: the library
+    alike; the library never prints or fails on them. Four messages are the exception: the library
     writes them to stderr itself. They are the origin warning (repeated for each provide on a
-    service before 2.9.0) and the annotations warning (once per <code>Client</code>, on a service
-    before 2.13.0). They are also public as <code>ORIGIN_DROPPED_WARNING</code> and
-    <code>ANNOTATIONS_DROPPED_WARNING</code>.
+    service before 2.9.0), the annotations warning (once per <code>Client</code>, on a service
+    before 2.13.0), the git branch warning (repeated for each provide on a service before 2.18.0)
+    and the require-set hash warning (once per <code>Client</code>, on a service before 2.18.0).
+    They are also public as <code>ORIGIN_DROPPED_WARNING</code>,
+    <code>ANNOTATIONS_DROPPED_WARNING</code>, <code>GIT_BRANCH_DROPPED_WARNING</code> and
+    <code>REQUIRES_HASH_DROPPED_WARNING</code>.
   </li>
   <li>
     <strong>Errors.</strong> Every call returns <code>sanshain::Result</code>. The
@@ -1072,4 +1146,4 @@ jobs:
   without any configuration.
 </p>
 
-<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.0.1.</p>
+<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.1.0.</p>

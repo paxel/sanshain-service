@@ -1,7 +1,7 @@
 <!-- page: title="JavaScript client" track="developer" order=3.4 summary="The sanshain npm package: install, the provide, require and catalog commands, every option with its default and the version it arrived in, precedence, stability and streams, origin, annotations, the ETag cache, strict mode and best effort, failure modes, the library exports, the GitHub Action and CI recipes." -->
 <p class="lede">
   <code>sanshain</code> is the npm package for Node builds: a CLI, a library for Node code and a
-  composite GitHub Action, version <code>2.7.1</code>, from
+  composite GitHub Action, version <code>2.8.0</code>, from
   <a href="https://github.com/paxel/sanshain-js">paxel/sanshain-js</a>. It reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require and
   catalog. This page covers what this client reads, its defaults and how it behaves. The Since
@@ -244,6 +244,20 @@ npx sanshain catalog --trunk</code></pre>
     <p class="option-meaning">One line of intent for this provide (origin).</p>
   </div>
   <div class="option">
+    <p class="option-name"><code>--branch &lt;name&gt;</code></p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd><code>SANSHAIN_BRANCH</code></dd>
+      <dt><code>sanshain.yaml</code></dt>
+      <dd>—</dd>
+      <dt>Default</dt>
+      <dd>the runner's variable, else the git <code>HEAD</code> file</dd>
+      <dt>Since</dt>
+      <dd>2.8.0</dd>
+    </dl>
+    <p class="option-meaning">The git branch this build was built from (origin, provides only). Without the flag or the variable it comes from the runner's variables, and as the last resort from the <code>HEAD</code> file of the repository the working directory is in (see <a href="#origin">Origin</a>).</p>
+  </div>
+  <div class="option">
     <p class="option-name"><code>--set &lt;NAME=value&gt;</code></p>
     <dl class="option-facts">
       <dt>Environment</dt>
@@ -465,7 +479,7 @@ npx sanshain catalog --trunk</code></pre>
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning">Print the version (<code>2.7.1</code>) or the help.</p>
+    <p class="option-meaning">Print the version (<code>2.8.0</code>) or the help.</p>
   </div>
 </div>
 <p>
@@ -557,8 +571,10 @@ npx sanshain catalog --trunk</code></pre>
       <td>Origin</td>
       <td>
         The flag, then <code>SANSHAIN_BUILD_URL</code>, <code>SANSHAIN_CHANGE_URL</code>,
-        <code>SANSHAIN_TICKETS</code> or <code>SANSHAIN_NOTE</code>, then (for the two URLs only)
-        the runner's variables. A blank value counts as unset.
+        <code>SANSHAIN_TICKETS</code>, <code>SANSHAIN_NOTE</code> or <code>SANSHAIN_BRANCH</code>,
+        then (for the two URLs and the branch only) the runner's variables, then (for the branch
+        only) the git <code>HEAD</code> file. The target branch comes from the runner alone. A blank
+        value counts as unset.
       </td>
     </tr>
     <tr>
@@ -581,7 +597,9 @@ npx sanshain catalog --trunk</code></pre>
   <li>
     Every provide is a <a href="../../start/glossary.html#snapshot">snapshot</a> unless
     <code>--ga</code> or <code>SANSHAIN_GA=true</code> is set, or <code>autoGa: true</code> meets a
-    build that declares trunk or a tag. There is no git or branch detection.
+    build that declares trunk or a tag. The client reads git only for the branch name of a
+    provide's origin, as the last resort, from the repository's <code>HEAD</code> file; it never
+    starts a git process.
   </li>
   <li>
     <code>--trunk</code> / <code>SANSHAIN_TRUNK</code> marks a
@@ -612,13 +630,41 @@ npx sanshain catalog --trunk</code></pre>
   <a href="../../start/glossary.html#origin">origin</a> fields that are known:
   <code>--build-url</code> / <code>SANSHAIN_BUILD_URL</code>, <code>--change-url</code> /
   <code>SANSHAIN_CHANGE_URL</code>, <code>--tickets</code> / <code>SANSHAIN_TICKETS</code> and
-  <code>--note</code> / <code>SANSHAIN_NOTE</code>. The two URLs default to the runner's variables
+  <code>--note</code> / <code>SANSHAIN_NOTE</code>, and since 2.8.0 the git branch
+  (<code>git_branch</code>) and the branch its pull or merge request targets
+  (<code>git_target_branch</code>). The two URLs default to the runner's variables
   on GitHub Actions, GitLab CI and Jenkins; the table is in
   <a href="../ci-integration.html#why-the-origin-of-a-build">Why: the origin of a build</a>.
   Tickets are split at commas, trimmed, and duplicates are dropped. The client does not check the
-  service's limits; the service does. Require, catalog and retire carry no origin. Nothing is read
-  from git.
+  service's limits; the service does. Require, catalog and retire carry no origin.
 </p>
+<ul>
+  <li>
+    The branch is <code>--branch</code>, then <code>SANSHAIN_BRANCH</code>, then the runner's
+    variables (GitHub <code>GITHUB_HEAD_REF</code> on pull-request builds, else
+    <code>GITHUB_REF_NAME</code>; GitLab <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else
+    <code>CI_COMMIT_REF_NAME</code>; Jenkins <code>CHANGE_BRANCH</code>, else
+    <code>BRANCH_NAME</code>), then the repository's git <code>HEAD</code> file. A blank value
+    counts as unset.
+  </li>
+  <li>
+    The <code>HEAD</code> file is the last resort: the client walks up from the working directory
+    to <code>.git</code>, follows a <code>.git</code> file's <code>gitdir:</code> line (a linked work
+    tree, a submodule), and takes the branch from <code>ref: refs/heads/&lt;name&gt;</code>. The
+    client reads git only for this branch name; it never starts a git process. A detached HEAD, no
+    repository or an unreadable file gives no branch, without a warning.
+  </li>
+  <li>
+    The target branch is <code>GITHUB_BASE_REF</code>,
+    <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or Jenkins <code>CHANGE_TARGET</code>, else
+    none. There is no option for it.
+  </li>
+  <li>
+    A service before 2.18.0 refuses the two branch fields. The client then repeats the provide
+    with only those two left out, the rest of the origin stays, and warns:
+    <code>Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>.
+  </li>
+</ul>
 <pre><code>npx sanshain --tickets ORD-7,ORD-9 --note "Adds the users endpoint" provide</code></pre>
 
 <h2 id="annotations">Annotations</h2>
@@ -876,6 +922,22 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
       </td>
     </tr>
     <tr>
+      <td>Service too old for the git branch (before 2.18.0)</td>
+      <td>
+        It warns <code>Sanshain Service before 2.18.0 does not take the git branch; providing
+        without it</code> and repeats the provide without <code>git_branch</code> and
+        <code>git_target_branch</code>.
+      </td>
+    </tr>
+    <tr>
+      <td>Service too old for the require-set hash (before 2.18.0)</td>
+      <td>
+        It warns once <code>Sanshain Service before 2.18.0 does not take the require-set hash;
+        requiring without it</code>, repeats the require without <code>requires_hash</code> and
+        leaves it out for the rest of the run.
+      </td>
+    </tr>
+    <tr>
       <td>Unknown fields in <code>sanshain.yaml</code></td>
       <td>
         It prints once on stderr <code>sanshain.yaml: unknown field 'catalogInf' - ignored</code>,
@@ -949,6 +1011,16 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
     with several endpoints goes to <code>POST /require-bundle</code> and is written as
     <code>&lt;producer&gt;_bundle.yaml</code>; a bundle sends <code>grpc</code> as
     <code>api_type: proto</code>. Proto results end in <code>.proto</code>.
+  </li>
+  <li>
+    Since 2.8.0 every require and every bundle sends <code>requires_hash</code>, the hash of the
+    whole <code>requires</code> section, by which Sanshain Service 2.18.0 numbers the Consumer's
+    <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a> (a query parameter
+    on <code>GET /require</code>, a body field of a bundle). A <code>requires</code> section without
+    endpoints sends no hash. A service before 2.18.0 refuses it; the client then repeats the call
+    without it, leaves it out for the rest of the run, and warns once:
+    <code>Sanshain Service before 2.18.0 does not take the require-set hash; requiring without
+    it</code>.
   </li>
   <li>
     <strong>Catalog</strong> sends <code>PUT /catalog/&lt;serviceName&gt;</code> and prints
@@ -1214,4 +1286,4 @@ async function publish(spec) {
     }
 }</code></pre>
 
-<p class="checked">Checked against v2.13.0 and sanshain 2.7.1.</p>
+<p class="checked">Checked against v2.13.0 and sanshain 2.8.0.</p>

@@ -230,7 +230,7 @@ requires:
 
 <h2 id="how-stability-is-decided">How stability is decided</h2>
 <p>
-  Sanshain never sees your git repository and the clients do no git detection. The rule is binary:
+  Sanshain never sees your git repository, and git never decides stability. The rule is binary:
 </p>
 <ul>
   <li>
@@ -415,7 +415,8 @@ requires:
   not the set). Sanshain numbers each new hash of a Consumer 1, 2, 3, … in the order it first sees
   them, from trunk and tag requires only; a plain dev require, a dry run or a failed require numbers
   nothing. Nothing is written by hand, so the number changes exactly when a Pin or an endpoint
-  changes. No released client sends the hash yet; a require without it numbers nothing. The
+  changes. Every client sends the hash (Maven 2.6.0, Rust 4.1.0, Go 2.7.0, the JavaScript CLI
+  2.8.0, Conan 2.6.0); a require without it numbers nothing. The
   Consumer page shows each number with the Pins that arrived under it:
 </p>
 <pre><code># version 3 of shop's require set: orders moved from 2.3.0 to 2.5.0

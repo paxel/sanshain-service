@@ -166,7 +166,7 @@ curl -s -X POST $SANSHAIN/auth/tokens \
 <p>
   A blank value counts as unset, so an empty flag or variable does not switch the runner's URL off;
   only unsetting the runner variable does. No client reads the origin from
-  <code>sanshain.yaml</code> or from git. Against a service older than 2.9.0, which refuses the
+  <code>sanshain.yaml</code>, and git only for the branch (below). Against a service older than 2.9.0, which refuses the
   fields, every client drops the origin, warns, and provides again without it.
 </p>
 <table>
@@ -182,7 +182,8 @@ curl -s -X POST $SANSHAIN/auth/tokens \
       <td>Maven</td>
       <td>
         <code>-Dsanshain.buildUrl</code>, <code>-Dsanshain.changeUrl</code>,
-        <code>-Dsanshain.tickets</code>, <code>-Dsanshain.note</code>
+        <code>-Dsanshain.tickets</code>, <code>-Dsanshain.note</code>,
+        <code>-Dsanshain.branch</code>
       </td>
       <td><code>-Dsanshain.dry.run=true</code> (provide, require, catalog)</td>
     </tr>
@@ -190,7 +191,7 @@ curl -s -X POST $SANSHAIN/auth/tokens \
       <td>Rust (<code>cargo sanshain provide</code>)</td>
       <td>
         <code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code>,
-        <code>--note</code>
+        <code>--note</code>, <code>--branch</code>
       </td>
       <td>not available</td>
     </tr>
@@ -198,7 +199,7 @@ curl -s -X POST $SANSHAIN/auth/tokens \
       <td>Go</td>
       <td>
         <code>-build-url</code>, <code>-change-url</code>, <code>-tickets</code>,
-        <code>-note</code>, before the command (<code>sanshain-go -tickets PAY-12 provide</code>)
+        <code>-note</code>, <code>-branch</code>, before the command (<code>sanshain-go -tickets PAY-12 provide</code>)
       </td>
       <td>not available</td>
     </tr>
@@ -206,7 +207,7 @@ curl -s -X POST $SANSHAIN/auth/tokens \
       <td>JavaScript CLI</td>
       <td>
         <code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code>,
-        <code>--note</code>
+        <code>--note</code>, <code>--branch</code>
       </td>
       <td><code>--dry-run</code> (provide, require)</td>
     </tr>
@@ -219,7 +220,7 @@ curl -s -X POST $SANSHAIN/auth/tokens \
       <td>Conan CLI</td>
       <td>
         <code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code>,
-        <code>--note</code>
+        <code>--note</code>, <code>--branch</code>
       </td>
       <td>not available</td>
     </tr>
@@ -258,6 +259,20 @@ curl -s -X POST $SANSHAIN/auth/tokens \
   versions of last month. The field is named <code>git_branch</code> because <code>branch</code>
   stays the refused field of Sanshain 1.x. Services before 2.18.0 answer <code>422</code> naming
   the field.
+</p>
+<p>
+  The clients fill both fields on every provide (Maven 2.6.0, Rust 4.1.0, Go 2.7.0, the JavaScript
+  CLI 2.8.0, Conan 2.6.0). The branch is the client's flag (table above) or
+  <code>SANSHAIN_BRANCH</code>, else the runner's: GitHub <code>GITHUB_HEAD_REF</code> on a pull
+  request build, else <code>GITHUB_REF_NAME</code>; GitLab
+  <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>; Jenkins
+  <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>. Last, the client reads the branch from
+  the repository's git <code>HEAD</code> file; it never starts a git process, and a detached HEAD
+  or no repository gives no branch, without a warning. The target branch is the runner's pull or
+  merge request target (<code>GITHUB_BASE_REF</code>,
+  <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code>, <code>CHANGE_TARGET</code>), else none. Against
+  a service before 2.18.0 the clients provide again without the two fields and warn; the rest of
+  the origin stays.
 </p>
 
 <h3>The catalog push</h3>

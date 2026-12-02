@@ -2,7 +2,7 @@
 <p class="lede">
   <code>sanshain-go</code> is the command-line client for Go projects: it reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require and the
-  catalog push. This page documents version <code>2.6.1</code> from
+  catalog push. This page documents version <code>2.7.0</code> from
   <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a>. The Since line of each
   option names the client version an option arrived in.
 </p>
@@ -22,10 +22,10 @@
     binaries need macOS 12 or later.
   </li>
   <li>The command is <code>sanshain-go</code>; <code>sanshain-go --version</code> prints
-    <code>sanshain-go 2.6.1</code>.</li>
+    <code>sanshain-go 2.7.0</code>.</li>
   <li>Client 2.x speaks Sanshain Service 2.x. The catalog push and <code>format: openapi</code> need
-    2.4.0 or later, the origin 2.9.0, annotations 2.13.0; against an older service the client
-    reacts as described under <a href="#failure-modes">Failure modes</a>.</li>
+    2.4.0 or later, the origin 2.9.0, annotations 2.13.0, the git branches and the require-set
+    hash 2.18.0; against an older service the client reacts as described under <a href="#failure-modes">Failure modes</a>.</li>
 </ul>
 
 <h2 id="commands">Commands</h2>
@@ -74,6 +74,13 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
     <code>grpc</code>) the file ends in <code>.proto</code>. The
     directory is created, the file is written readable by the owner only, and the client prints
     <code>Saved &lt;file&gt; to &lt;directory&gt;</code>.
+    Every require and bundle sends <code>requires_hash</code>, the hash of the
+    <code>requires</code> section, from which Sanshain numbers the
+    <a href="../sanshain-yaml.html#require-set-versions">versions of the require set</a>; a
+    <code>requires</code> section without endpoints sends none. A service before 2.18.0 refuses it;
+    the client prints
+    <code>⚠ Sanshain Service before 2.18.0 does not take the require-set hash; requiring without it</code>
+    on stderr once, repeats the call without it and sends none for the rest of the run.
   </li>
   <li>
     <strong><code>catalog</code></strong> sends the file named by <code>catalogInfo</code> as
@@ -288,6 +295,22 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
     <p class="option-meaning">One line of intent (origin, provide only).</p>
   </div>
   <div class="option">
+    <p class="option-name"><code>--branch &lt;name&gt;</code></p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd><code>SANSHAIN_BRANCH</code></dd>
+      <dt>sanshain.yaml</dt>
+      <dd>—</dd>
+      <dt>Default</dt>
+      <dd>the runner's variable, else the repository's git <code>HEAD</code> file</dd>
+      <dt>Since</dt>
+      <dd>2.7.0</dd>
+    </dl>
+    <p class="option-meaning">The git branch this build was built from (origin, provide only). The
+      flag wins over <code>SANSHAIN_BRANCH</code>, which wins over the runner's variable; only when
+      none names a branch does the client read it from the repository's <code>HEAD</code> file.</p>
+  </div>
+  <div class="option">
     <p class="option-name"><code>--set NAME=value</code> (repeatable)</p>
     <dl class="option-facts">
       <dt>Environment</dt>
@@ -495,7 +518,7 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Print <code>sanshain-go 2.6.1</code> and exit, before any configuration is read.</p>
+    <p class="option-meaning">Print <code>sanshain-go 2.7.0</code> and exit, before any configuration is read.</p>
   </div>
 </div>
 <p>
@@ -579,8 +602,9 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
     </tr>
     <tr>
       <td>Origin</td>
-      <td>Flag, then <code>SANSHAIN_*</code> variable, then (build and change URL only) the runner's
-        variables. Blank values count as unset at every step.</td>
+      <td>Flag, then <code>SANSHAIN_*</code> variable, then (build and change URL and branch only)
+        the runner's variables, then (branch only) the repository's git <code>HEAD</code> file. The
+        target branch comes from the runner alone. Blank values count as unset at every step.</td>
     </tr>
     <tr>
       <td>Placeholders</td>
@@ -649,10 +673,28 @@ sanshain-go --ga=false --trunk provide   # trunk, but a snapshot despite autoGa<
   <li><code>--tickets</code> / <code>SANSHAIN_TICKETS</code> is split at commas; ids are trimmed,
     empty ones dropped, duplicates sent once. <code>--note</code> / <code>SANSHAIN_NOTE</code> is
     one line. Neither comes from the runner.</li>
-  <li>An empty field is left out of the call. Nothing is read from git.</li>
+  <li><code>git_branch</code>, the branch the build was built from: <code>--branch</code>, then
+    <code>SANSHAIN_BRANCH</code>, then the runner (GitHub <code>GITHUB_HEAD_REF</code> on a pull
+    request, else <code>GITHUB_REF_NAME</code>; GitLab
+    <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>; Jenkins
+    <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>), then the repository's git
+    <code>HEAD</code> file: from the directory of <code>sanshain.yaml</code> up to the first
+    <code>.git</code>, following a <code>.git</code> file's <code>gitdir:</code> line (a linked work
+    tree, a submodule), and <code>ref: refs/heads/&lt;name&gt;</code> gives the branch. A detached
+    <code>HEAD</code>, no repository or an unreadable file gives no branch, without a warning.</li>
+  <li><code>git_target_branch</code>, the branch the change targets: <code>GITHUB_BASE_REF</code>,
+    <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or Jenkins <code>CHANGE_TARGET</code>, else
+    none. There is no flag or variable for it.</li>
+  <li>An empty field is left out of the call. The client reads git only for the branch name of a
+    provide's origin, as the last resort, from the repository's <code>HEAD</code> file; it never
+    starts a git process.</li>
   <li>A service before 2.9.0 refuses the origin; the client prints
     <code>⚠ Sanshain Service before 2.9.0 does not take the build's origin; providing without it</code>
     on stderr and repeats the provide without it.</li>
+  <li>A service before 2.18.0 refuses the two branch fields; the client prints
+    <code>⚠ Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>
+    on stderr and repeats the provide without <code>git_branch</code> and
+    <code>git_target_branch</code>; the rest of the origin is sent.</li>
 </ul>
 
 <h2 id="annotations">Annotations</h2>
@@ -866,10 +908,11 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
       </td>
     </tr>
     <tr>
-      <td>Service before 2.9.0: origin; before 2.13.0: annotations</td>
+      <td>Service before 2.9.0: origin; before 2.13.0: annotations; before 2.18.0: git branches,
+        require-set hash</td>
       <td>The call is repeated without them, with a notice on stderr (see
-        <a href="#origin">Origin</a>, <a href="#annotations">Annotations</a>). The command
-        succeeds.</td>
+        <a href="#origin">Origin</a>, <a href="#annotations">Annotations</a>,
+        <a href="#commands">Commands</a>). The command succeeds.</td>
     </tr>
     <tr>
       <td>Catalog file not readable as the system's Component</td>
@@ -1057,4 +1100,4 @@ sanshain-provide:
   <code>CHANGE_URL</code> by itself.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-go 2.6.1.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-go 2.7.0.</p>
