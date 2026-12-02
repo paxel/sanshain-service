@@ -462,6 +462,9 @@ pub struct SheetPin {
     pub mismatch: bool,
     /// A free move (san-1031) for a mismatched Pin.
     pub proposal: Option<SemVer>,
+    /// The Producer is no member of the snapshot (san-1049): the member
+    /// uses an API the release does not ship.
+    pub outside_release: bool,
 }
 
 /// One member row of the release sheet.
@@ -486,6 +489,9 @@ pub struct ReleaseSheet {
     pub members: Vec<SheetMember>,
 }
 
+/// A member's latest Pin per (Producer, API type).
+type LatestPins = BTreeMap<(String, &'static str), (SemVer, ApiType)>;
+
 /// The release sheet of one snapshot.
 #[instrument(skip(repo))]
 pub async fn product_release_sheet(
@@ -497,39 +503,50 @@ pub async fn product_release_sheet(
     let scope = ReportScope::parse(Some(&snapshot.scope))?;
     let instant = snapshot.scope.split_once('@').map(|(_, at)| at.to_string());
     let scoped = get_graph_scope(repo, &scope).await?;
+    // The latest provide per API type (san-1049): what the release ships.
     let mut provides: BTreeMap<String, Vec<ProvidedVersion>> = BTreeMap::new();
     for producer in scoped.producers {
-        provides.insert(
-            producer.name,
-            producer
-                .versions
-                .into_iter()
-                .map(|v| ProvidedVersion {
+        let mut latest: Vec<ProvidedVersion> = Vec::new();
+        for v in producer.versions {
+            match latest.iter_mut().find(|l| l.api_type == v.api_type) {
+                Some(line) if line.version >= v.version => {}
+                Some(line) => {
+                    line.version = v.version;
+                    line.stability = v.stability;
+                }
+                None => latest.push(ProvidedVersion {
                     api_type: v.api_type,
                     version: v.version,
                     stability: v.stability,
-                })
-                .collect(),
-        );
+                }),
+            }
+        }
+        provides.insert(producer.name, latest);
     }
     let report = generate_scoped_report(repo, ReportScope::parse(Some(&snapshot.scope))?).await?;
-    let mut pins: BTreeMap<String, BTreeMap<(String, &'static str, SemVer), ApiType>> =
-        BTreeMap::new();
+    // The latest require per Producer and API type (san-1049).
+    let mut pins: BTreeMap<String, LatestPins> = BTreeMap::new();
     for edge in report.dependency_graph {
-        pins.entry(edge.client).or_default().insert(
-            (edge.service, edge.api_type.as_str(), edge.version),
-            edge.api_type,
-        );
+        pins.entry(edge.client)
+            .or_default()
+            .entry((edge.service, edge.api_type.as_str()))
+            .and_modify(|(version, _)| {
+                if edge.version > *version {
+                    *version = edge.version;
+                }
+            })
+            .or_insert((edge.version, edge.api_type));
     }
     let in_snapshot: std::collections::BTreeSet<&str> =
         snapshot.members.iter().map(|m| m.system.as_str()).collect();
     let mut members = Vec::with_capacity(snapshot.members.len());
     for member in &snapshot.members {
         let mut sheet_pins = Vec::new();
-        for ((producer, _, pinned), api_type) in
+        for ((producer, _), (pinned, api_type)) in
             pins.get(&member.system).cloned().unwrap_or_default()
         {
-            let shipped = if in_snapshot.contains(producer.as_str()) {
+            let outside_release = !in_snapshot.contains(producer.as_str());
+            let shipped = if !outside_release {
                 provides
                     .get(&producer)
                     .and_then(|lines| lines.iter().find(|l| l.api_type == api_type))
@@ -550,6 +567,7 @@ pub async fn product_release_sheet(
                 shipped,
                 mismatch,
                 proposal,
+                outside_release,
             });
         }
         let require_set = repo

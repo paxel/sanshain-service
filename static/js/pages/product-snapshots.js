@@ -16,7 +16,7 @@
  * @typedef {{ api_type: string, version: string, stability: string | null }} SheetProvided
  * @typedef {{
  *   producer: string, api_type: string, version: string, shipped: string | null,
- *   mismatch: boolean, proposal: string | null,
+ *   mismatch: boolean, proposal: string | null, outside_release: boolean,
  * }} SheetPinView
  * @typedef {{
  *   system: string, chart_version: string | null, provides: SheetProvided[],
@@ -126,11 +126,11 @@ async function openProductSnapshot(version) {
       const pins = m.pins
         .map(
           (p) =>
-            `<div class="text-xs${p.mismatch ? " text-amber-700" : ""}" ${p.mismatch ? "data-pin-mismatch" : ""}>${escapeHtml(p.producer)} ${escapeHtml(p.version)}${
+            `<div class="text-xs${p.mismatch ? " text-amber-700" : ""}${p.outside_release ? " text-rose-700" : ""}" ${p.mismatch ? "data-pin-mismatch" : ""} ${p.outside_release ? "data-pin-outside" : ""}>${escapeHtml(p.producer)} ${escapeHtml(p.version)}${
               p.mismatch
                 ? ` · the Product ships ${escapeHtml(p.shipped ?? "")}${p.proposal ? ` · free move to ${escapeHtml(p.proposal)}` : ""}`
                 : ""
-            }</div>`,
+            }${p.outside_release ? " · not in this release" : ""}</div>`,
         )
         .join("");
       return `<tr class="border-t border-slate-100 align-top" data-sheet-member="${escapeAttr(m.system)}">
@@ -212,7 +212,10 @@ function downloadProductSheet() {
       m.provides.map((p) => `${p.api_type} ${p.version}`).join(" "),
       m.require_set ? String(m.require_set.number) : "",
       m.pins
-        .map((p) => `${p.producer} ${p.version}${p.mismatch ? ` (ships ${p.shipped ?? ""})` : ""}`)
+        .map(
+          (p) =>
+            `${p.producer} ${p.version}${p.mismatch ? ` (ships ${p.shipped ?? ""})` : ""}${p.outside_release ? " (not in this release)" : ""}`,
+        )
         .join(" "),
     ]);
   }

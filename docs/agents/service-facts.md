@@ -244,7 +244,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   drop what Helm's `condition`/`tags` switch off, `src/helm.rs`, san-1047; full token, Product
   guard, `?scope=`, or `?tag=` = that branch live, no instant, san-1048) and the
   paste (a chart without version: members only); same version other bytes = replace (page
-  overrides kept), same bytes = no-op; only the highest chart version sets the members. Sheet,
+  overrides kept), same bytes = no-op; only the highest chart version sets the members. Sheet
+  (latest provide per API type, latest Pin per Producer, `outside_release`, san-1049),
   compare and the page edit under `/admin/products/{name}/snapshots*`. Deleted with the Product.
 - UI: `static/products.html` (list, `?name=` page; controls gated by `data-needs-product`), nav
   link; graph focus `product:<name>` beside `tag:` in `static/js/graph.js` (members fetched from

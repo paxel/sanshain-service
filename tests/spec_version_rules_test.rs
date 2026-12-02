@@ -2869,3 +2869,78 @@ async fn a_tagged_chart_reads_its_sanshain_branch_live() {
     let (status, _) = push_chart(&ctx, "shop", "?tag=main", chart).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "main is no tag");
 }
+
+/// san-1049: the sheet shows each member's latest provide and latest
+/// require, and marks a require of a service that is not in the release.
+#[tokio::test]
+async fn the_sheet_shows_the_latest_lines_and_marks_requires_outside_the_release() {
+    let ctx = setup().await;
+    for (producer, version) in [
+        ("orders", "1.0.0"),
+        ("orders", "1.1.0"),
+        ("billing", "1.0.0"),
+    ] {
+        let payload = json!({"producername": producer, "stability": "ga", "trunk": true,
+            "openapi_yaml": spec_two_endpoints(version)});
+        let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    for (producer, version) in [("orders", "1.1.0"), ("billing", "1.0.0")] {
+        let (status, _, body) = send(
+            &ctx,
+            "GET",
+            &format!("/require?consumername=web&producername={producer}&version={version}&path=/users&method=GET&trunk=true"),
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products",
+        Some(json!({"name": "shop"})),
+        &[],
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let chart = "apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - name: orders\n  - name: web\n";
+    let (status, body) = push_chart(&ctx, "shop", "", chart).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/1.0.0",
+        None,
+        &[],
+    )
+    .await;
+    let sheet = as_json(&body);
+    let member = |name: &str| {
+        sheet["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["system"] == name)
+            .cloned()
+            .unwrap()
+    };
+    let orders = member("orders");
+    assert_eq!(orders["provides"].as_array().unwrap().len(), 1, "{orders}");
+    assert_eq!(orders["provides"][0]["version"], "1.1.0");
+    let web = member("web");
+    let pin = |producer: &str| {
+        web["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["producer"] == producer)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(pin("orders")["outside_release"], false);
+    assert_eq!(pin("orders")["shipped"], "1.1.0");
+    assert_eq!(pin("billing")["outside_release"], true, "{web}");
+    assert!(pin("billing")["shipped"].is_null());
+}
