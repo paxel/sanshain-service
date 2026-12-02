@@ -242,7 +242,7 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   annotation `sanshain/sales-name`, scope `main|<branch>@<instant>` (frozen when set). `PUT
   /products/{name}/chart` (api.yaml, raw body or multipart `chart`+`values`, san-1046; values
   drop what Helm's `condition`/`tags` switch off, `src/helm.rs`, san-1047; full token, Product
-  guard, `?scope=`) and the
+  guard, `?scope=`, or `?tag=` = that branch live, no instant, san-1048) and the
   paste (a chart without version: members only); same version other bytes = replace (page
   overrides kept), same bytes = no-op; only the highest chart version sets the members. Sheet,
   compare and the page edit under `/admin/products/{name}/snapshots*`. Deleted with the Product.

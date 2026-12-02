@@ -339,6 +339,14 @@ paths:
             The release's real chart version (2.20.0), as CI calculates it; it
             wins over the `version` in the body. SemVer 2.
           schema: { type: string }
+        - name: tag
+          in: query
+          required: false
+          description: |
+            The release's Sanshain tag (2.20.0), a sanshain-branch: the snapshot
+            reads it live, so provides and requires on the tag after the push
+            count. Not together with `scope`; an unknown branch is `404`.
+          schema: { type: string }
       requestBody:
         required: true
         content:

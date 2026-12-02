@@ -333,10 +333,13 @@ billing:
   enabled: false
 
 # in the release pipeline, after the chart is published
-curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10&amp;version=$CHART_VERSION" \
+curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$CHART_VERSION" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -F chart=@Chart.yaml -F values=@values.yaml</code></pre>
 <p>
-  The <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
+  A release belongs to its Sanshain tag: the push names it with <code>tag=</code> (2.20.0), and the
+  snapshot reads that sanshain-branch <em>live</em>, so a service that provides or requires on the
+  tag after the chart was pushed is still part of the release. Otherwise the
+  <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
   name it, otherwise it is <code>main</code> at the moment of the push, and a scope without an
   instant is frozen when it is set, so a shipped release keeps showing what it shipped. A
   Maintainer can change the version, the sales name and the scope on the release sheet; a later

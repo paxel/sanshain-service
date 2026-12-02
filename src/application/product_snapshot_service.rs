@@ -167,6 +167,44 @@ pub struct ChartPush<'a> {
     /// `version`, which CI often leaves at a placeholder.
     pub version: Option<&'a str>,
     pub scope: Option<&'a str>,
+    /// The release's Sanshain tag (san-1048): the snapshot reads that
+    /// sanshain-branch live, not frozen at the push.
+    pub tag: Option<&'a str>,
+}
+
+/// The scope a push stores: a Sanshain tag is read live (the branch name
+/// without an instant); otherwise `scope`, frozen at `now`. A tag and a
+/// scope together are refused.
+async fn pushed_scope(
+    repo: &impl SpecRepository,
+    scope: Option<&str>,
+    tag: Option<&str>,
+    now: &str,
+) -> Result<String, AppError> {
+    let Some(tag) = tag.map(str::trim).filter(|t| !t.is_empty()) else {
+        return frozen_scope(repo, scope, now).await;
+    };
+    if scope.is_some_and(|s| !s.trim().is_empty()) {
+        return Err(AppError::BadRequest(
+            "name either a Sanshain tag or a scope, not both".to_string(),
+        ));
+    }
+    if tag.contains('@') {
+        return Err(AppError::BadRequest(
+            "a Sanshain tag names a sanshain-branch, without an instant".to_string(),
+        ));
+    }
+    match ReportScope::parse(Some(tag))? {
+        ReportScope::Branch { name, at: None } => {
+            repo.find_branch(&name)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("no sanshain-branch '{name}'")))?;
+            Ok(name)
+        }
+        _ => Err(AppError::BadRequest(format!(
+            "'{tag}' is no sanshain-branch: main, dev and trunk are not Sanshain tags"
+        ))),
+    }
 }
 
 /// The snapshot version: the caller's, else the chart's; blank counts as none.
@@ -197,6 +235,7 @@ pub async fn push_product_chart(
         values_yaml,
         version: given_version,
         scope,
+        tag,
     } = push;
     let values_yaml = values_yaml.filter(|v| !v.trim().is_empty());
     let found = require_product(repo, product).await?;
@@ -224,7 +263,7 @@ pub async fn push_product_chart(
     let parsed = ChartVersion::parse(&version).map_err(AppError::BadRequest)?;
     let sales_name = valid_sales_name(release.sales_name.as_deref())?;
     let now = super::now_iso();
-    let scope = frozen_scope(repo, scope, &now).await?;
+    let scope = pushed_scope(repo, scope, tag, &now).await?;
     let normalized = super::spec_service::normalize_spec_text(chart_yaml);
     // The values belong to the snapshot: other values are other content.
     let hash = match values_yaml {

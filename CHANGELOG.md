@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The chart push takes the release's values yaml with the chart (`multipart/form-data`, parts `chart` and `values`); the values belong to that snapshot ([san-1046](https://github.com/paxel/sanshain-service/issues/167)).
 
 ### Fixed
+- A chart push with `tag=<sanshain-branch>` reads that Sanshain tag live, so the release sheet shows what is provided and required on the tag, also after the push, instead of `main` ([san-1048](https://github.com/paxel/sanshain-service/issues/169)).
 - A Product snapshot and the Product's members leave out the dependencies the release's values switch off: a dependency's `condition`, else its `tags`, decide as in Helm ([san-1047](https://github.com/paxel/sanshain-service/issues/168)).
 - An OpenAPI snippet keeps the top-level `security` with the schemes it names, the path's `parameters`, `servers`, `summary`, `description` and `x-` fields, the top-level tags its operation uses, `externalDocs`, the top-level `x-` fields and the schemas a `discriminator.mapping` names; an endpoint protected by a global rule no longer looks unauthenticated to a Consumer. Stored snippets are cut again once on the first start ([san-1044](https://github.com/paxel/sanshain-service/issues/163)).
 

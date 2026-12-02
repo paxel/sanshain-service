@@ -2817,3 +2817,55 @@ async fn the_values_pushed_with_the_chart_decide_the_members() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "unreadable values");
 }
+
+/// san-1048: a chart pushed with a Sanshain tag reads that sanshain-branch
+/// live, so a provide on the tag after the chart counts.
+#[tokio::test]
+async fn a_tagged_chart_reads_its_sanshain_branch_live() {
+    let ctx = setup().await;
+    let payload = json!({"producername": "orders", "stability": "ga", "trunk": true,
+        "openapi_yaml": spec_two_endpoints("1.0.0")});
+    let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    for (uri, payload) in [
+        ("/admin/products", json!({"name": "shop"})),
+        ("/admin/branches", json!({"name": "rel-1"})),
+    ] {
+        let (status, _, body) = send(&ctx, "POST", uri, Some(payload), &[]).await;
+        assert!(status.is_success(), "{uri}: {body}");
+    }
+    let chart = "apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - name: orders\n";
+    let (status, body) = push_chart(&ctx, "shop", "?tag=rel-1", chart).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let payload = json!({"producername": "orders", "stability": "ga", "tag": "rel-1",
+        "openapi_yaml": spec_two_endpoints("1.1.0")});
+    let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+
+    let (status, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/1.0.0",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let sheet = as_json(&body);
+    assert_eq!(sheet["scope"], "rel-1", "live: no instant");
+    let provided: Vec<&str> = sheet["members"][0]["provides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["version"].as_str().unwrap())
+        .collect();
+    assert!(provided.contains(&"1.1.0"), "{sheet}");
+
+    let (status, _) = push_chart(&ctx, "shop", "?tag=rel-1&scope=main", chart).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "tag and scope");
+    let (status, _) = push_chart(&ctx, "shop", "?tag=nope", chart).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "unknown tag");
+    let (status, _) = push_chart(&ctx, "shop", "?tag=main", chart).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "main is no tag");
+}

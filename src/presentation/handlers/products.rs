@@ -209,6 +209,8 @@ pub struct PushChartQuery {
     pub scope: Option<String>,
     /// The release's real version (san-1045); wins over the chart's own.
     pub version: Option<String>,
+    /// The release's Sanshain tag (san-1048), read live.
+    pub tag: Option<String>,
 }
 
 /// The parts of a multipart chart push (san-1046): `chart` and, optionally,
@@ -265,6 +267,7 @@ pub async fn push_chart(
             values_yaml: values.as_deref(),
             version: query.version.as_deref(),
             scope: query.scope.as_deref(),
+            tag: query.tag.as_deref(),
         },
         actor.as_deref(),
         true,
