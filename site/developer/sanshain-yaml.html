@@ -637,8 +637,8 @@ requires:
   <code>Sanshain(self).catalog()</code>), because a pure Consumer never provides and a pure Producer
   may never require. Once per build the client reads the file at <code>catalogInfo</code> and calls
   <code>PUT /catalog/&lt;serviceName&gt;</code> with
-  <code>{"catalog_info_yaml": "…", "trunk": true|false}</code>; <code>trunk</code> follows the same
-  switch as provides and requires. Without <code>catalogInfo</code> the client warns and skips, or
+  <code>{"catalog_info_yaml": "…", "trunk": true|false, "tag": "…"}</code>; <code>trunk</code> and
+  <code>tag</code> follow the same switches as provides and requires. Without <code>catalogInfo</code> the client warns and skips, or
   fails under strict. Sanshain reads only the <code>Component</code> whose
   <code>metadata.name</code> equals <code>serviceName</code> (case-insensitive), and of it:
 </p>
@@ -714,7 +714,10 @@ requires:
   empty, and a push whose content has not changed changes nothing. A trunk push updates the main
   graph and the dev graph; a plain push only the dev graph. Owner, description, links, tags,
   source and the domain are the system as it is today, so only a trunk push writes them (2.20.0):
-  a fix built on an old release cannot turn its old <code>catalog-info.yaml</code> into today's. The answer is
+  a fix built on an old release cannot turn its old <code>catalog-info.yaml</code> into today's.
+  A build on a Sanshain tag sends <code>"tag"</code> (2.20.0) with the push, and its periphery and
+  context land in that sanshain-branch, where the release graph shows them; an unknown tag goes
+  to the dev graph with a warning, as on provides and requires. The answer is
   <code>{"system", "trunk", "resources": [...], "recorded": true}</code>. When Sanshain cannot read
   the file as this system's Component (invalid YAML, no or more than one matching Component, usually
   a <code>metadata.name</code> that is not the <code>serviceName</code>), it still answers

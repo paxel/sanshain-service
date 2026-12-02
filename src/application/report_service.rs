@@ -270,9 +270,25 @@ pub async fn get_graph_scope(
     Ok(GraphScopeData {
         producers,
         harvested_subscriptions,
-        systems: repo.list_system_contexts().await?,
+        systems: scope_system_contexts(repo, scope).await?,
         system_annotations: repo.list_system_annotations().await?,
     })
+}
+
+/// The system contexts a scope shows: the present day's, and in a
+/// sanshain-branch what catalog pushes on its Sanshain tag said (san-1052)
+/// over them.
+async fn scope_system_contexts(
+    repo: &impl SpecRepository,
+    scope: &ReportScope,
+) -> Result<std::collections::BTreeMap<String, SystemContext>, AppError> {
+    let mut contexts = repo.list_system_contexts().await?;
+    if let ReportScope::Branch { name, .. } = scope
+        && let Some(branch) = repo.find_branch(name).await?
+    {
+        contexts.extend(repo.list_branch_system_contexts(branch.id).await?);
+    }
+    Ok(contexts)
 }
 
 /// Project a pin set into the dependency-graph shape reports render. The
@@ -377,6 +393,10 @@ pub async fn generate_scoped_report(
                 .ok_or_else(|| AppError::NotFound(format!("no sanshain-branch '{name}'")))?;
             let pins = repo.list_branch_pins(branch.id, at.as_deref()).await?;
             report.dependency_graph = pins_as_dependency_graph(repo, pins).await?;
+            // What catalog pushes on the tag said (san-1052) over today's.
+            report
+                .systems
+                .extend(repo.list_branch_system_contexts(branch.id).await?);
             report.missing_endpoints = Vec::new();
             report.unused_endpoints = Vec::new();
             report.scope_label = Some(match at {
@@ -568,13 +588,14 @@ mod tests {
         repo.reconcile_periphery(
             "svc",
             true,
+            None,
             std::slice::from_ref(&db),
             "2026-01-01T00:00:00Z",
             Vec::new(),
         )
         .await
         .unwrap();
-        repo.reconcile_periphery("svc", false, &[], "2026-02-01T00:00:00Z", Vec::new())
+        repo.reconcile_periphery("svc", false, None, &[], "2026-02-01T00:00:00Z", Vec::new())
             .await
             .unwrap();
         let edge = PeripheralDependency {

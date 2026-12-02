@@ -970,6 +970,10 @@ pub struct CatalogPushRequest {
     pub catalog_info_yaml: String,
     #[serde(default)]
     pub trunk: bool,
+    /// The build's Sanshain tag (san-1052): its sanshain-branch keeps the
+    /// periphery and the context, the present day does not.
+    #[serde(default)]
+    pub tag: Option<String>,
     /// Annotations (#91) of the system, `scope: system` only.
     #[serde(default)]
     pub annotations: Vec<AnnotationEntry>,
@@ -986,11 +990,12 @@ pub async fn push_catalog(
 ) -> Result<impl IntoResponse, AppError> {
     let annotations =
         services::accept_annotations(&payload.annotations, services::AnnotatedCall::SystemOnly)?;
-    let result = services::push_catalog(
+    let result = services::push_catalog_on_stream(
         &state.repo,
         &systemname,
         &payload.catalog_info_yaml,
         payload.trunk,
+        payload.tag.as_deref(),
     )
     .await?;
     // The call names the system whether or not its file was readable.
@@ -1016,7 +1021,7 @@ pub async fn push_catalog(
             ),
             service: Some(&result.system),
             action_type: Some("WRITE"),
-            stream: payload.trunk.then_some("trunk"),
+            stream: result.tag.as_deref().or(result.trunk.then_some("trunk")),
             ..Default::default()
         },
     )

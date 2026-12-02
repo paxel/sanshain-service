@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A chart push names the release's real version with `version=`, which wins over the chart's own; the version of a Product snapshot can be changed on the release sheet, never onto one that is taken ([san-1045](https://github.com/paxel/sanshain-service/issues/166)).
 - The release sheet marks a Pin on a service that is not part of the release ("not in this release", `outside_release`) ([san-1049](https://github.com/paxel/sanshain-service/issues/170)).
 - The chart push takes the release's values yaml with the chart (`multipart/form-data`, parts `chart` and `values`); the values belong to that snapshot ([san-1046](https://github.com/paxel/sanshain-service/issues/167)).
+- A catalog push takes the build's Sanshain tag (`tag`): its periphery and context land in that sanshain-branch, shown in the release graph, never in the present day ([san-1052](https://github.com/paxel/sanshain-service/issues/173)).
 - The chart paste on the Product page takes the values yaml and the Sanshain tag too ([san-1050](https://github.com/paxel/sanshain-service/issues/171)).
 
 ### Fixed

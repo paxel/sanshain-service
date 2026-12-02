@@ -881,8 +881,13 @@ paths:
         or missing `dependsOn` clears it, and a missing owner, description,
         source location or link list leaves that field empty. `trunk: true`
         updates the main graph and the dev graph; otherwise only the dev
-        graph. The context is one present-day fact per system, whatever the
-        stream. Sanshain-branches get the periphery copied when they are cut.
+        graph. The context is one present-day fact per system and only a
+        trunk push writes it (2.20.0). Sanshain-branches get the periphery
+        copied when they are cut; `tag` (2.20.0) names the build's Sanshain
+        tag, and a push on it writes that sanshain-branch's periphery and
+        context (plus the dev graph), never the present day. An unknown tag,
+        or a tag with `trunk`, is recorded in the dev graph only, with a
+        `Sanshain-Warning`. Services before 2.20.0 refuse `tag` (`422`).
         A push whose content matches what is recorded changes nothing.
 
         Any authenticated caller may push — the same bar as `/require`.
@@ -2040,7 +2045,13 @@ components:
           default: false
           description: |
             A trunk build (ADR-0004): the periphery updates the main graph as
-            well as the dev graph.
+            well as the dev graph, and the context is written.
+        tag:
+          type: string
+          description: |
+            The build's Sanshain tag (2.20.0), a sanshain-branch: the push
+            writes that branch's periphery and context instead of the present
+            day. Services before 2.20.0 answer `422` naming the field.
         annotations:
           type: array
           items:
@@ -2059,6 +2070,9 @@ components:
           type: string
         trunk:
           type: boolean
+        tag:
+          type: string
+          description: The Sanshain tag the push was recorded in (2.20.0); absent when none.
         resources:
           type: array
           description: The recorded refs, `resource:<namespace>/<name>`, lower-cased and sorted.

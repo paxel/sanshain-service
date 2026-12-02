@@ -1060,13 +1060,14 @@ impl SpecRepository for DatabaseRepo {
         &self,
         system: &str,
         trunk: bool,
+        branch: Option<i64>,
         resources: &[String],
         now_iso: &str,
         outbox: Vec<NewWebhookEvent>,
     ) -> Result<bool, RepositoryError> {
         delegate!(
             self,
-            reconcile_periphery(system, trunk, resources, now_iso, outbox)
+            reconcile_periphery(system, trunk, branch, resources, now_iso, outbox)
         )
     }
 
@@ -1090,6 +1091,26 @@ impl SpecRepository for DatabaseRepo {
         &self,
     ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
         delegate!(self, list_system_contexts())
+    }
+
+    async fn upsert_branch_system_context(
+        &self,
+        branch_id: i64,
+        system: &str,
+        context: &SystemContext,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        delegate!(
+            self,
+            upsert_branch_system_context(branch_id, system, context, now_iso)
+        )
+    }
+
+    async fn list_branch_system_contexts(
+        &self,
+        branch_id: i64,
+    ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
+        delegate!(self, list_branch_system_contexts(branch_id))
     }
 
     async fn delete_system_context(&self, system: &str) -> Result<(), RepositoryError> {

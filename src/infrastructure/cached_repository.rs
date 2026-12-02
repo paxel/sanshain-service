@@ -1919,13 +1919,14 @@ impl SpecRepository for CachedSpecRepository {
         &self,
         system: &str,
         trunk: bool,
+        branch: Option<i64>,
         resources: &[String],
         now_iso: &str,
         outbox: Vec<NewWebhookEvent>,
     ) -> Result<bool, RepositoryError> {
         let changed = self
             .inner
-            .reconcile_periphery(system, trunk, resources, now_iso, outbox)
+            .reconcile_periphery(system, trunk, branch, resources, now_iso, outbox)
             .await?;
         // Periphery edges ride the report payload, so a change stales it.
         if !self.is_disabled() {
@@ -1962,6 +1963,30 @@ impl SpecRepository for CachedSpecRepository {
         &self,
     ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
         self.inner.list_system_contexts().await
+    }
+
+    async fn upsert_branch_system_context(
+        &self,
+        branch_id: i64,
+        system: &str,
+        context: &SystemContext,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        let changed = self
+            .inner
+            .upsert_branch_system_context(branch_id, system, context, now_iso)
+            .await?;
+        if changed && !self.is_disabled() {
+            self.report_cache.invalidate_all();
+        }
+        Ok(changed)
+    }
+
+    async fn list_branch_system_contexts(
+        &self,
+        branch_id: i64,
+    ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
+        self.inner.list_branch_system_contexts(branch_id).await
     }
 
     async fn delete_system_context(&self, system: &str) -> Result<(), RepositoryError> {

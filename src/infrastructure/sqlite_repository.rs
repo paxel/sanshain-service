@@ -4144,6 +4144,7 @@ impl SpecRepository for SqliteSpecRepository {
         &self,
         system: &str,
         trunk: bool,
+        branch: Option<i64>,
         resources: &[String],
         now_iso: &str,
         outbox: Vec<NewWebhookEvent>,
@@ -4152,15 +4153,19 @@ impl SpecRepository for SqliteSpecRepository {
         if trunk {
             tracks.push(PeripheryTrack::Trunk);
         }
+        if let Some(branch) = branch {
+            tracks.push(PeripheryTrack::Branch(branch));
+        }
         let mut changed = false;
         let mut tx = self.write_tx().await?;
         for track in tracks {
-            let (track, _) = periphery_track_key(track);
+            let (track, branch_id) = periphery_track_key(track);
             let open: Vec<(String,)> = sqlx::query_as(
                 "SELECT resource_ref FROM peripheral_dependencies \
-                 WHERE track = ? AND branch_id IS NULL AND system_name = ? AND valid_to IS NULL",
+                 WHERE track = ? AND COALESCE(branch_id, 0) = ? AND system_name = ? AND valid_to IS NULL",
             )
             .bind(track)
+            .bind(branch_id.unwrap_or(0))
             .bind(system)
             .fetch_all(&mut *tx)
             .await
@@ -4169,11 +4174,12 @@ impl SpecRepository for SqliteSpecRepository {
                 if !resources.contains(resource) {
                     sqlx::query(
                         "UPDATE peripheral_dependencies SET valid_to = ? \
-                         WHERE track = ? AND branch_id IS NULL AND system_name = ? \
+                         WHERE track = ? AND COALESCE(branch_id, 0) = ? AND system_name = ? \
                            AND resource_ref = ? AND valid_to IS NULL",
                     )
                     .bind(now_iso)
                     .bind(track)
+                    .bind(branch_id.unwrap_or(0))
                     .bind(system)
                     .bind(resource)
                     .execute(&mut *tx)
@@ -4189,11 +4195,12 @@ impl SpecRepository for SqliteSpecRepository {
                 sqlx::query(
                     "INSERT INTO peripheral_dependencies \
                        (track, branch_id, system_name, resource_ref, valid_from) \
-                     VALUES (?, NULL, ?, ?, ?) \
+                     VALUES (?, ?, ?, ?, ?) \
                      ON CONFLICT (track, COALESCE(branch_id, 0), system_name, resource_ref) \
                      WHERE valid_to IS NULL DO NOTHING",
                 )
                 .bind(track)
+                .bind(branch_id)
                 .bind(system)
                 .bind(resource)
                 .bind(now_iso)
@@ -4311,6 +4318,56 @@ impl SpecRepository for SqliteSpecRepository {
             "SELECT system_name, owner_kind, owner_name, description, source_location, links_json, tags_json \
              FROM system_context ORDER BY system_name",
         )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        rows.into_iter().map(system_context_from_row).collect()
+    }
+
+    async fn upsert_branch_system_context(
+        &self,
+        branch_id: i64,
+        system: &str,
+        context: &SystemContext,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        let current = self.list_branch_system_contexts(branch_id).await?;
+        if current.get(system) == Some(context) {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO branch_system_context \
+                   (branch_id, system_name, owner_kind, owner_name, description, source_location, links_json, tags_json, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                 ON CONFLICT (branch_id, system_name) DO UPDATE SET \
+                   owner_kind = excluded.owner_kind, owner_name = excluded.owner_name, \
+                   description = excluded.description, source_location = excluded.source_location, \
+                   links_json = excluded.links_json, tags_json = excluded.tags_json, updated_at = excluded.updated_at",
+        )
+        .bind(branch_id)
+        .bind(system)
+        .bind(context.owner.as_ref().map(|o| o.kind.as_str()))
+        .bind(context.owner.as_ref().map(|o| o.name.as_str()))
+        .bind(context.description.as_deref())
+        .bind(context.source_location.as_deref())
+        .bind(links_json(context)?)
+        .bind(tags_json(context)?)
+        .bind(now_iso)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(true)
+    }
+
+    async fn list_branch_system_contexts(
+        &self,
+        branch_id: i64,
+    ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
+        let rows: Vec<SystemContextRow> = sqlx::query_as(
+            "SELECT system_name, owner_kind, owner_name, description, source_location, links_json, tags_json \
+             FROM branch_system_context WHERE branch_id = ? ORDER BY system_name",
+        )
+        .bind(branch_id)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| RepositoryError::Internal(e.to_string()))?;
@@ -5318,6 +5375,7 @@ mod tests {
         repo.reconcile_periphery(
             "orders",
             true,
+            None,
             &[db("a"), db("b")],
             "2026-01-01T00:00:00Z",
             Vec::new(),
@@ -5328,6 +5386,7 @@ mod tests {
         repo.reconcile_periphery(
             "orders",
             true,
+            None,
             &[db("b"), db("c")],
             "2026-02-01T00:00:00Z",
             Vec::new(),
@@ -5335,9 +5394,16 @@ mod tests {
         .await
         .unwrap();
         // A dev push touches only the dev set.
-        repo.reconcile_periphery("orders", false, &[], "2026-03-01T00:00:00Z", Vec::new())
-            .await
-            .unwrap();
+        repo.reconcile_periphery(
+            "orders",
+            false,
+            None,
+            &[],
+            "2026-03-01T00:00:00Z",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
 
         let names = |v: Vec<PeripheralDependency>| -> Vec<String> {
             v.into_iter().map(|p| p.resource).collect()

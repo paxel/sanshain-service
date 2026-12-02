@@ -21,13 +21,33 @@ use tracing::instrument;
 /// previous set and context stay — and answers `recorded: false` with the
 /// reason as a warning: the graph is informational and never fails a build
 /// (ADR-0007 amendment).
-#[instrument(skip_all, fields(system = %system, trunk))]
 pub async fn push_catalog(
     repo: &impl SpecRepository,
     system: &str,
     catalog_info_yaml: &str,
     trunk: bool,
 ) -> Result<CatalogPushResult, AppError> {
+    push_catalog_on_stream(repo, system, catalog_info_yaml, trunk, None).await
+}
+
+/// [`push_catalog`] with the build's Sanshain tag (san-1052). A push on an
+/// existing sanshain-branch writes the dev set and that branch's periphery
+/// and context, never the present day. An unknown tag, or a tag with trunk,
+/// is recorded in dev only with a warning, as provides and requires are
+/// (ADR-0005).
+#[instrument(skip_all, fields(system = %system, trunk, tag))]
+pub async fn push_catalog_on_stream(
+    repo: &impl SpecRepository,
+    system: &str,
+    catalog_info_yaml: &str,
+    trunk: bool,
+    tag: Option<&str>,
+) -> Result<CatalogPushResult, AppError> {
+    let tag = tag.map(str::trim).filter(|t| !t.is_empty());
+    let stream = super::spec_service::resolve_stream(repo, trunk, tag).await?;
+    let trunk = stream.trunk;
+    let branch = stream.branch;
+    let mut stream_warnings = stream.warnings;
     let system = system.trim().to_string();
     if system.is_empty() {
         return Err(AppError::BadRequest(
@@ -48,13 +68,15 @@ pub async fn push_catalog(
             if let Some(event) = catalog_event(repo, &system, data).await? {
                 repo.insert_webhook_events(&[event]).await?;
             }
+            stream_warnings.push(warning);
             return Ok(CatalogPushResult {
                 system,
                 trunk,
+                tag: branch.map(|b| b.name),
                 resources: Vec::new(),
                 components: Vec::new(),
                 recorded: false,
-                warnings: vec![warning],
+                warnings: stream_warnings,
                 changed: false,
             });
         }
@@ -76,25 +98,37 @@ pub async fn push_catalog(
         .cloned()
         .collect();
     let periphery_changed = repo
-        .reconcile_periphery(&system, trunk, &refs, &now, outbox)
+        .reconcile_periphery(
+            &system,
+            trunk,
+            branch.as_ref().map(|b| b.id),
+            &refs,
+            &now,
+            outbox,
+        )
         .await?;
-    let (context_changed, domain_changed) = if trunk {
-        (
+    let (context_changed, domain_changed) = match &branch {
+        Some(branch) => (
+            repo.upsert_branch_system_context(branch.id, &system, &component.context, &now)
+                .await?,
+            false,
+        ),
+        None if trunk => (
             repo.upsert_system_context(&system, &component.context, &now)
                 .await?,
             fill_domain_from_system(repo, &system, component.system.as_deref()).await?,
-        )
-    } else {
-        (false, false)
+        ),
+        None => (false, false),
     };
     metrics::counter!("sanshain_catalog_pushes_total").increment(1);
     Ok(CatalogPushResult {
         system,
         trunk,
+        tag: branch.map(|b| b.name),
         resources: component.resources,
         components: component.components,
         recorded: true,
-        warnings: Vec::new(),
+        warnings: stream_warnings,
         changed: periphery_changed || context_changed || domain_changed,
     })
 }
@@ -208,7 +242,7 @@ pub async fn clear_system_information(
             "no system '{name}': it is neither a Producer nor a Consumer"
         )));
     }
-    repo.reconcile_periphery(name, true, &[], &now_iso(), Vec::new())
+    repo.reconcile_periphery(name, true, None, &[], &now_iso(), Vec::new())
         .await?;
     repo.delete_system_context(name).await?;
     repo.delete_system_annotations(name).await?;
@@ -240,7 +274,7 @@ pub(crate) async fn close_catalog_of_departed(
     let now = now_iso();
     for system in candidates {
         if !remaining.contains(system) {
-            repo.reconcile_periphery(system, true, &[], &now, Vec::new())
+            repo.reconcile_periphery(system, true, None, &[], &now, Vec::new())
                 .await?;
             repo.delete_system_context(system).await?;
             repo.delete_system_annotations(system).await?;
@@ -272,6 +306,7 @@ mod tests {
             CatalogPushResult {
                 system: "orders".to_string(),
                 trunk: false,
+                tag: None,
                 resources: vec!["resource:default/orders-db".to_string()],
                 components: Vec::new(),
                 recorded: true,

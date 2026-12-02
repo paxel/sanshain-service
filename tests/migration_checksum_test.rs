@@ -250,6 +250,10 @@ const SQLITE_MIGRATIONS: &[(&str, &str)] = &[
         "20261126000002_product_snapshots.sql",
         "af0203a72ab1ece1013be08df98740b0420100da79400d225ee217e03c2e3b88",
     ),
+    (
+        "20261202000000_branch_system_context.sql",
+        "8fef0faf1ee7151d478891a8d6b828840fe2525d1807840e5641289ebf55ce77",
+    ),
 ];
 
 const POSTGRES_MIGRATIONS: &[(&str, &str)] = &[
@@ -452,6 +456,10 @@ const POSTGRES_MIGRATIONS: &[(&str, &str)] = &[
     (
         "20261126000002_product_snapshots.sql",
         "e5ce25387c3645185a710aaa83cd481bac62730578872e1d1918573f9288e0b2",
+    ),
+    (
+        "20261202000000_branch_system_context.sql",
+        "d47b85fdc95b524807f276e7a1fa5f9e376fe7eec0aa78c399c277c2ee17bc12",
     ),
 ];
 
