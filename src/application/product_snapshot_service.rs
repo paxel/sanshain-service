@@ -160,6 +160,9 @@ fn valid_sales_name(raw: Option<&str>) -> Result<Option<String>, AppError> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ChartPush<'a> {
     pub chart_yaml: &'a str,
+    /// The values the release is installed with (san-1046): they decide
+    /// which dependencies are members, and belong to this snapshot.
+    pub values_yaml: Option<&'a str>,
     /// The release's real version (san-1045): it wins over the chart's own
     /// `version`, which CI often leaves at a placeholder.
     pub version: Option<&'a str>,
@@ -191,13 +194,17 @@ pub async fn push_product_chart(
 ) -> Result<ChartPushReport, AppError> {
     let ChartPush {
         chart_yaml,
+        values_yaml,
         version: given_version,
         scope,
     } = push;
+    let values_yaml = values_yaml.filter(|v| !v.trim().is_empty());
     let found = require_product(repo, product).await?;
     let yaml = chart_yaml.to_string();
+    let values = values_yaml.map(str::to_string);
     let release = super::run_cpu_bound(move || {
-        crate::helm::read_chart(&yaml, None).map_err(|e| AppError::BadRequest(e.to_string()))
+        crate::helm::read_chart(&yaml, values.as_deref())
+            .map_err(|e| AppError::BadRequest(e.to_string()))
     })
     .await?;
     let Some(version) = snapshot_version(given_version, release.version.as_deref()) else {
@@ -207,7 +214,7 @@ pub async fn push_product_chart(
                     .to_string(),
             ));
         }
-        let members = import_product_chart(repo, product, chart_yaml).await?;
+        let members = import_product_chart(repo, product, chart_yaml, values_yaml).await?;
         return Ok(ChartPushReport {
             chart_version: None,
             outcome: None,
@@ -218,7 +225,15 @@ pub async fn push_product_chart(
     let sales_name = valid_sales_name(release.sales_name.as_deref())?;
     let now = super::now_iso();
     let scope = frozen_scope(repo, scope, &now).await?;
-    let hash = content_hash(&super::spec_service::normalize_spec_text(chart_yaml));
+    let normalized = super::spec_service::normalize_spec_text(chart_yaml);
+    // The values belong to the snapshot: other values are other content.
+    let hash = match values_yaml {
+        None => content_hash(&normalized),
+        Some(values) => content_hash(&format!(
+            "{normalized}\n---\n{}",
+            super::spec_service::normalize_spec_text(values)
+        )),
+    };
     let snapshots = repo.list_product_snapshots(found.id).await?;
     let existing = snapshots.iter().find(|s| s.chart_version == version);
     let outcome = match existing {
@@ -273,7 +288,7 @@ pub async fn push_product_chart(
         .filter_map(|s| ChartVersion::parse(&s.chart_version).ok())
         .all(|other| other <= parsed);
     let members = if highest && outcome != SnapshotOutcome::Unchanged {
-        Some(import_product_chart(repo, product, chart_yaml).await?)
+        Some(import_product_chart(repo, product, chart_yaml, values_yaml).await?)
     } else {
         None
     };

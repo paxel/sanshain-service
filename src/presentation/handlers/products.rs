@@ -7,8 +7,8 @@ use crate::domain::models::User;
 use crate::domain::ports::NewAuditLog;
 use axum::{
     Extension, Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{FromRequest, Multipart, Path, Query, Request, State},
+    http::{StatusCode, header},
     response::IntoResponse,
 };
 use serde::Deserialize;
@@ -211,22 +211,58 @@ pub struct PushChartQuery {
     pub version: Option<String>,
 }
 
+/// The parts of a multipart chart push (san-1046): `chart` and, optionally,
+/// `values`.
+async fn chart_parts(mut form: Multipart) -> Result<(String, Option<String>), AppError> {
+    let bad = |e: axum::extract::multipart::MultipartError| AppError::BadRequest(e.body_text());
+    let (mut chart, mut values) = (None, None);
+    while let Some(field) = form.next_field().await.map_err(bad)? {
+        match field.name() {
+            Some("chart") => chart = Some(field.text().await.map_err(bad)?),
+            Some("values") => values = Some(field.text().await.map_err(bad)?),
+            _ => {}
+        }
+    }
+    let chart = chart.ok_or_else(|| {
+        AppError::BadRequest("the multipart form has no part named chart".to_string())
+    })?;
+    Ok((chart, values))
+}
+
 /// `PUT /products/{name}/chart` (san-1033): a Helm pipeline pushes the
-/// umbrella `Chart.yaml` as the body, with a full API token of a Product
+/// umbrella `Chart.yaml` as the body, or as `multipart/form-data` with the
+/// parts `chart` and `values` (san-1046), with a full API token of a Product
 /// Maintainer or a holder of `manage_producers`.
 pub async fn push_chart(
     State(state): State<AppState>,
     user: Option<Extension<User>>,
     Path(name): Path<String>,
     Query(query): Query<PushChartQuery>,
-    body: String,
+    request: Request,
 ) -> Result<impl IntoResponse, AppError> {
+    let multipart = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim_start().starts_with("multipart/form-data"));
+    let (chart, values) = if multipart {
+        let form = Multipart::from_request(request, &state)
+            .await
+            .map_err(|e| AppError::BadRequest(e.body_text()))?;
+        chart_parts(form).await?
+    } else {
+        let body = String::from_request(request, &state)
+            .await
+            .map_err(|e| AppError::BadRequest(e.body_text()))?;
+        (body, None)
+    };
     let actor = user.as_ref().map(|u| u.username.clone());
     let report = services::push_product_chart(
         &state.repo,
         &name,
         services::ChartPush {
-            chart_yaml: &body,
+            chart_yaml: &chart,
+            values_yaml: values.as_deref(),
             version: query.version.as_deref(),
             scope: query.scope.as_deref(),
         },

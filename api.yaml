@@ -306,6 +306,12 @@ paths:
         set on the Product page; the same content is a no-op. The highest chart
         version also sets the Product's members, as a pasted chart does.
 
+        With `multipart/form-data` (2.20.0) the body carries the parts `chart`
+        and `values`: the values the release is installed with decide which
+        dependencies are members (a dependency's `condition`, else its `tags`,
+        as in Helm) and belong to the snapshot, so other values are other
+        content. A raw body is the chart alone.
+
         The snapshot's API versions are read from `scope`: `main` (default) or
         a sanshain-branch, optionally `@<rfc3339>`; without an instant the
         scope is frozen at the push. Audited as `IMPORT_PRODUCT_CHART`.
@@ -313,6 +319,9 @@ paths:
         ```
         curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10" \
           -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml
+        curl -X PUT "$SANSHAIN_URL/products/shop/chart?version=1.3.0" \
+          -H "Authorization: Bearer $SANSHAIN_TOKEN" \
+          -F chart=@Chart.yaml -F values=@values.yaml
         ```
       parameters:
         - name: name
@@ -335,6 +344,13 @@ paths:
         content:
           application/yaml:
             schema: { type: string }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [chart]
+              properties:
+                chart: { type: string, description: The umbrella Chart.yaml. }
+                values: { type: string, description: The values yaml of the release. }
       responses:
         "200":
           description: |

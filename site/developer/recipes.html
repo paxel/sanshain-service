@@ -297,7 +297,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
     committed chart carries a placeholder.
   </p>
   <pre><code>curl -X PUT "$SANSHAIN/products/shop/chart?scope=release-2026.10&amp;version=1.3.0" \
-  -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml
+  -H "Authorization: Bearer $SANSHAIN_TOKEN" -F chart=@Chart.yaml -F values=@values.yaml
 {"chart_version": "1.3.0", "outcome": "created", "members": {"added": [], "removed": [], "skipped": []}}</code></pre>
   <p>
     Story <a href="story.html#step-16">step 16</a> ·

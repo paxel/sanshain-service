@@ -254,11 +254,14 @@ pub async fn import_product_chart(
     repo: &impl SpecRepository,
     product: &str,
     chart_yaml: &str,
+    values_yaml: Option<&str>,
 ) -> Result<ProductImportReport, AppError> {
     let product = require_product(repo, product).await?;
     let yaml = chart_yaml.to_string();
+    let values = values_yaml.map(str::to_string);
     let names = run_cpu_bound(move || {
-        crate::helm::dependency_names(&yaml, None).map_err(|e| AppError::BadRequest(e.to_string()))
+        crate::helm::dependency_names(&yaml, values.as_deref())
+            .map_err(|e| AppError::BadRequest(e.to_string()))
     })
     .await?;
     let known = participants(repo).await?;
@@ -422,7 +425,9 @@ mod tests {
         let repo = repo_with_systems().await;
         create_product(&repo, "shop").await.unwrap();
         add_product_member(&repo, "shop", "frontend").await.unwrap();
-        let report = import_product_chart(&repo, "shop", CHART).await.unwrap();
+        let report = import_product_chart(&repo, "shop", CHART, None)
+            .await
+            .unwrap();
         assert_eq!(report.added, ["billing", "orders"]);
         assert!(report.removed.is_empty());
         assert_eq!(report.skipped, ["redis"]);
@@ -431,6 +436,7 @@ mod tests {
             &repo,
             "shop",
             "dependencies:\n  - name: orders\n  - name: frontend\n",
+            None,
         )
         .await
         .unwrap();
@@ -451,7 +457,7 @@ mod tests {
             ]
         );
         assert!(matches!(
-            import_product_chart(&repo, "shop", "name: shop\n").await,
+            import_product_chart(&repo, "shop", "name: shop\n", None).await,
             Err(AppError::BadRequest(_))
         ));
         assert_eq!(

@@ -2713,3 +2713,107 @@ async fn the_pushed_version_keys_the_snapshot_and_the_page_moves_it() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// A multipart chart push: the parts `chart` and, when given, `values`.
+#[cfg(test)]
+async fn push_chart_with_values(
+    ctx: &TestContext,
+    product: &str,
+    query: &str,
+    parts: &[(&str, &str)],
+) -> (StatusCode, Value) {
+    let boundary = "sanshain-test-boundary";
+    let mut body = String::new();
+    for (name, text) in parts {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{name}.yaml\"\r\nContent-Type: application/yaml\r\n\r\n{text}\r\n"
+        ));
+    }
+    body.push_str(&format!("--{boundary}--\r\n"));
+    let request = Request::builder()
+        .method("PUT")
+        .uri(format!("/products/{product}/chart{query}"))
+        .header("Authorization", format!("Bearer {}", ctx.token))
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let response = ctx.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// san-1046, san-1047: the values come with the chart, decide the members
+/// and belong to the snapshot.
+#[tokio::test]
+async fn the_values_pushed_with_the_chart_decide_the_members() {
+    let ctx = setup().await;
+    for producer in ["orders", "billing", "search"] {
+        let payload = json!({"producername": producer, "stability": "ga",
+            "openapi_yaml": spec_two_endpoints("1.0.0")});
+        let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products",
+        Some(json!({"name": "shop"})),
+        &[],
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let chart = "apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - name: orders\n  - name: billing\n    condition: billing.enabled\n  - name: search\n    tags: [search]\n";
+    let off = "billing:\n  enabled: false\ntags:\n  search: false\n";
+    let (status, body) =
+        push_chart_with_values(&ctx, "shop", "", &[("chart", chart), ("values", off)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["outcome"], "created");
+    assert_eq!(body["members"]["added"], json!(["orders"]));
+    let (_, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/1.0.0",
+        None,
+        &[],
+    )
+    .await;
+    let systems: Vec<String> = as_json(&body)["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["system"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(systems, ["orders"]);
+
+    let (_, body) =
+        push_chart_with_values(&ctx, "shop", "", &[("chart", chart), ("values", off)]).await;
+    assert_eq!(body["outcome"], "unchanged");
+    let on = "billing:\n  enabled: true\n";
+    let (_, body) =
+        push_chart_with_values(&ctx, "shop", "", &[("chart", chart), ("values", on)]).await;
+    assert_eq!(
+        body["outcome"], "replaced",
+        "other values are other content"
+    );
+    assert_eq!(body["members"]["added"], json!(["billing", "search"]));
+
+    let (status, _) = push_chart_with_values(&ctx, "shop", "", &[("values", on)]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "no chart part");
+    let (status, _) = push_chart_with_values(
+        &ctx,
+        "shop",
+        "",
+        &[("chart", chart), ("values", "billing: [unclosed")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "unreadable values");
+}

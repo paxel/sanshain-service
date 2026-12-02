@@ -240,7 +240,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Snapshots (san-1033, `src/application/product_snapshot_service.rs`): one per chart version
   (SemVer 2; `?version=` wins over the chart's, san-1045; page edit moves it, taken = 409), members with their dependency `version` as written, sales name from the
   annotation `sanshain/sales-name`, scope `main|<branch>@<instant>` (frozen when set). `PUT
-  /products/{name}/chart` (api.yaml, raw body, full token, Product guard, `?scope=`) and the
+  /products/{name}/chart` (api.yaml, raw body or multipart `chart`+`values`, san-1046; values
+  drop what Helm's `condition`/`tags` switch off, `src/helm.rs`, san-1047; full token, Product
+  guard, `?scope=`) and the
   paste (a chart without version: members only); same version other bytes = replace (page
   overrides kept), same bytes = no-op; only the highest chart version sets the members. Sheet,
   compare and the page edit under `/admin/products/{name}/snapshots*`. Deleted with the Product.

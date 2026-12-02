@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - A chart push names the release's real version with `version=`, which wins over the chart's own; the version of a Product snapshot can be changed on the release sheet, never onto one that is taken ([san-1045](https://github.com/paxel/sanshain-service/issues/166)).
+- The chart push takes the release's values yaml with the chart (`multipart/form-data`, parts `chart` and `values`); the values belong to that snapshot ([san-1046](https://github.com/paxel/sanshain-service/issues/167)).
 
 ### Fixed
 - A Product snapshot and the Product's members leave out the dependencies the release's values switch off: a dependency's `condition`, else its `tags`, decide as in Helm ([san-1047](https://github.com/paxel/sanshain-service/issues/168)).

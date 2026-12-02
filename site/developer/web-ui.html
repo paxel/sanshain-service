@@ -309,6 +309,13 @@
   a placeholder in the committed chart: the push names it with <code>version=</code> (2.20.0), which
   wins over the chart's own.
 </p>
+<p>
+  An umbrella chart often lists every service and lets the values switch some off. The push sends
+  the release's values file with the chart (2.20.0), and only what Helm would deploy is a member:
+  a dependency's <code>condition</code> (the first of its paths that holds a boolean) decides,
+  else its <code>tags</code> (off when one is set false and none true), else it is on. The values
+  belong to the snapshot, so the same chart with other values replaces it.
+</p>
 <pre><code># Chart.yaml of the umbrella chart
 apiVersion: v2
 name: shop
@@ -321,9 +328,13 @@ dependencies:
   - name: webshop
     version: ~4.1.0
 
+# values.yaml of the release
+billing:
+  enabled: false
+
 # in the release pipeline, after the chart is published
 curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10&amp;version=$CHART_VERSION" \
-  -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml</code></pre>
+  -H "Authorization: Bearer $SANSHAIN_TOKEN" -F chart=@Chart.yaml -F values=@values.yaml</code></pre>
 <p>
   The <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
   name it, otherwise it is <code>main</code> at the moment of the push, and a scope without an
