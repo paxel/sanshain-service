@@ -343,13 +343,35 @@ pub async fn upgrade_plan(
     repo: &impl SpecRepository,
     requests: &[PlanRequest],
 ) -> Result<Vec<PlannedUpgrade>, AppError> {
+    // Requires of one Pin move together: a `sanshain.yaml` may require one
+    // Producer's version twice (other endpoints, other output folders), and a
+    // Pin cannot split. Their endpoints count as one set, as on a require.
+    let mut by_pin: BTreeMap<PinKey, BTreeSet<(String, String)>> = BTreeMap::new();
+    for request in requests {
+        by_pin
+            .entry((
+                request.producer.clone(),
+                request.api_type.as_str(),
+                request.version,
+            ))
+            .or_default()
+            .extend(
+                request
+                    .endpoints
+                    .iter()
+                    .map(|(path, method)| (path.clone(), method.trim().to_uppercase())),
+            );
+    }
     let mut out = Vec::with_capacity(requests.len());
     for request in requests {
-        let required: BTreeSet<(String, String)> = request
-            .endpoints
-            .iter()
-            .map(|(path, method)| (path.clone(), method.trim().to_uppercase()))
-            .collect();
+        let required = by_pin
+            .get(&(
+                request.producer.clone(),
+                request.api_type.as_str(),
+                request.version,
+            ))
+            .cloned()
+            .unwrap_or_default();
         let moves = pin_moves(
             repo,
             &request.producer,
@@ -360,6 +382,14 @@ pub async fn upgrade_plan(
         )
         .await?;
         let proposal = moves.as_ref().and_then(|m| m.proposal.clone());
+        // Each entry names only its own endpoints: the client edits that
+        // require of `sanshain.yaml` and no other.
+        let own = |method: &str, path: &str| {
+            request
+                .endpoints
+                .iter()
+                .any(|(p, m)| p == path && m.trim().eq_ignore_ascii_case(method))
+        };
         out.push(PlannedUpgrade {
             producername: request.producer.clone(),
             api_type: request.api_type,
@@ -369,9 +399,22 @@ pub async fn upgrade_plan(
             stability: proposal.as_ref().map(|p| p.stability),
             replaced: proposal
                 .as_ref()
-                .map(|p| p.replaced.clone())
+                .map(|p| {
+                    p.replaced
+                        .iter()
+                        .filter(|r| own(&r.method, &r.path))
+                        .cloned()
+                        .collect()
+                })
                 .unwrap_or_default(),
-            deprecated: proposal.map(|p| p.deprecated).unwrap_or_default(),
+            deprecated: proposal
+                .map(|p| {
+                    p.deprecated
+                        .into_iter()
+                        .filter(|e| own(&e.method, &e.path))
+                        .collect()
+                })
+                .unwrap_or_default(),
         });
     }
     Ok(out)

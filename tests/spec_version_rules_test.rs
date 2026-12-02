@@ -3073,6 +3073,26 @@ async fn the_upgrade_plan_answers_per_require_and_records_nothing() {
     assert!(plan[1]["upgrade"].is_null(), "the newest version stays");
     assert_eq!(plan[2]["found"], false);
 
+    // Two requires of one Pin move together: /orders stays in 1.1.0, but
+    // /users moves to its replacement, so both requires get 1.1.0 or none.
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/upgrade-plan",
+        Some(json!({"requires": [
+            {"producername": "svc", "version": "1.0.0", "endpoints": [{"method": "GET", "path": "/users"}]},
+            {"producername": "svc", "version": "1.0.0", "endpoints": [{"method": "GET", "path": "/orders"}]}
+        ]})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plan = as_json(&body)["plan"].clone();
+    assert_eq!(plan[0]["upgrade"], plan[1]["upgrade"], "{plan}");
+    assert_eq!(plan[1]["upgrade"], "1.1.0");
+    assert_eq!(plan[0]["replaced"].as_array().map(Vec::len), Some(1));
+    assert_eq!(plan[1]["replaced"], json!([]), "only its own endpoints");
+
     let (_, _, body) = send(&ctx, "GET", "/report", None, &[]).await;
     assert_eq!(
         as_json(&body)["dependency_graph"].as_array().map(Vec::len),

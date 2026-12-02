@@ -847,8 +847,10 @@ paths:
         none of the endpoints it names, by the rule of `X-Sanshain-Upgrade`:
         each keeps its shape, changes only additively, or is deprecated with
         an `x-sanshain-replaced-by` the version has, and then `replaced`
-        names where it moves. Records nothing, so a read-only token may ask.
-        At most 200 requires per call.
+        names where it moves. Requires of one Pin (same Producer, API type and
+        version) move together: their endpoints count as one set, and each
+        entry names only its own replacements. Records nothing, so a
+        read-only token may ask. At most 200 requires per call.
       requestBody:
         required: true
         content:
