@@ -40,9 +40,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   (san-1030, `propose_maintenance_version`): kind in `maintenance_kinds`, `maintenance_pattern`
   match, or a stream `tag` → one patch above the highest of the refused `MAJOR.MINOR` (additive
   too, level read against the entry); breaking still a new major.
-- `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation (san-1054,
-  `src/openapi.rs`): target must exist in the same version (400); review finding
-  `replacement_not_deprecated`.
+- `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation (san-1054): target in
+  the same version, else 400; review finding `replacement_not_deprecated`.
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
   `409 breaking_without_major`. Removing an element deprecated in the previous GA is not breaking;
   the marker must sit on the removed element (no whole-spec switch).
@@ -67,8 +66,7 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   version or Producer). A failed require records nothing; resolution never creates entities.
 - `POST /require-bundle`: several endpoints of one Producer at one pin, one merged document,
   shared schemas once; 410 names the missing endpoints.
-- `POST /upgrade-plan` (san-1055, `upgrade_plan` in `move_service.rs`): per require the
-  `X-Sanshain-Upgrade` version + `replaced`; records nothing; read-only token ok; ≤200.
+- `POST /upgrade-plan` (san-1055, `move_service.rs`): per require the upgrade + `replaced`, no record.
 - ETag + `If-None-Match` → `304`. `X-Sanshain-Deprecated: true` on deprecated endpoints.
 - Free move (san-1031, `src/application/move_service.rs`): `X-Sanshain-Upgrade: <v>` (200 and 304)
   = newest newer version where no endpoint the Consumer requires of the Pin (recorded + this
@@ -213,17 +211,17 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 
 ## Catalog push (Backstage)
 
-- `PUT /catalog/{systemname}` `{catalog_info_yaml, trunk}`; reads only the Component named like
+- `PUT /catalog/{systemname}` `{catalog_info_yaml, trunk, tag}`; reads only the Component named like
   the system: `spec.dependsOn` `resource:` refs → Peripheral Resources (lower-cased, default
   namespace rules); `component:` refs naming no known system → Missing components;
   `spec.owner`, `spec.system` (fills an empty domain, never overwrites an admin's),
   `metadata.description`, `metadata.tags` (≤20, focus `tag:<name>`), source-location annotation,
   `metadata.links` (≤20). `consumesApis`/`providesApis`/lifecycle ignored; edges between known
   systems are never read from Backstage.
-- Trunk push replaces trunk and dev sets; plain push only dev. Context and domain fill: trunk
-  only (san-1051). `tag` (san-1052): dev + that branch's periphery and context
-  (`branch_system_context`, overlaid in branch-scoped reports); unknown tag = dev + warning. No TTL. Unreadable file: `200`,
-  `recorded: false`, `Sanshain-Warning`, previous state kept.
+- Trunk push: trunk + dev periphery, context, domain fill (context/domain trunk only, san-1051).
+  Plain: dev only. `tag` (san-1052): dev + that branch's periphery and `branch_system_context`
+  (over today's in branch-scoped reports); unknown tag = dev + warning. No TTL. Unreadable file:
+  `200`, `recorded: false`, `Sanshain-Warning`, previous state kept.
 - Clear system information: `DELETE /admin/systems/{name}/information` (`manage_producers`,
   Producer-scoped; a Consumer-only name needs an admin): closes current dev and trunk periphery,
   deletes the context and the system annotations, audited `CLEAR_SYSTEM_INFORMATION`; timeline and
@@ -245,16 +243,15 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   Product Maintainer); maintainers `manage_roles` (user or group, directory groups by DN live).
   `/auth/me` answers `maintains_products`. All writes audited (`*_PRODUCT*`). Only the chart push
   is in `api.yaml`; not in reports or release cuts. Nuke database removes Products.
-- Snapshots (san-1033, `src/application/product_snapshot_service.rs`): one per chart version
-  (SemVer 2; `?version=` wins over the chart's, san-1045; page edit moves it, taken = 409), members with their dependency `version` as written, sales name from the
-  annotation `sanshain/sales-name`, scope `main|<branch>@<instant>` (frozen when set). `PUT
-  /products/{name}/chart` (api.yaml, raw body or multipart `chart`+`values`, san-1046; values
-  drop what Helm's `condition`/`tags` switch off, `src/helm.rs`, san-1047; full token, Product
-  guard, `?scope=`, or `?tag=` = that branch live, no instant, san-1048) and the
-  paste (a chart without version: members only); same version other bytes = replace (page
-  overrides kept), same bytes = no-op; only the highest chart version sets the members. Sheet
-  (latest provide per API type, latest Pin per Producer, `outside_release`, san-1049),
-  compare and the page edit under `/admin/products/{name}/snapshots*`. Deleted with the Product.
+- Snapshots (san-1033, `product_snapshot_service.rs`): one per chart version (SemVer 2;
+  `?version=` wins, san-1045; page edit moves it, taken = 409); members = dependencies the values
+  enable (multipart `chart`+`values`, san-1046; Helm `condition` > `tags`, `src/helm.rs`,
+  san-1047); sales name `sanshain/sales-name`; scope `main|<branch>@<instant>` frozen, or `?tag=`
+  = branch live (san-1048). `PUT /products/{name}/chart` (api.yaml, full token, Product guard)
+  and the paste (+values, tag; no version: members only); same version other bytes = replace
+  (page overrides kept); highest version sets the members. Sheet (latest provide per API type,
+  latest Pin per Producer, `outside_release`, san-1049), compare, page edit under
+  `/admin/products/{name}/snapshots*`. Deleted with the Product.
 - UI: `static/products.html` (list, `?name=` page; controls gated by `data-needs-product`), nav
   link; graph focus `product:<name>` beside `tag:` in `static/js/graph.js` (members fetched from
   `GET /admin/products/{name}`, then members + neighbours).
