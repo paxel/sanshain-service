@@ -155,31 +155,55 @@ fn valid_sales_name(raw: Option<&str>) -> Result<Option<String>, AppError> {
     Ok(Some(name.to_string()))
 }
 
-/// Push (or paste) an umbrella `Chart.yaml` into a Product. With a chart
-/// `version` it creates or replaces the snapshot of that version (the same
-/// content is a no-op; a sales name or scope set on the page survives); the
-/// highest chart version also decides the Product's members. A chart without
-/// a version is refused on a push (`require_version`) and, pasted, only sets
-/// the members, as before.
-#[instrument(skip(repo, chart_yaml))]
+/// One chart push or paste: the umbrella `Chart.yaml` and what the caller
+/// says about it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChartPush<'a> {
+    pub chart_yaml: &'a str,
+    /// The release's real version (san-1045): it wins over the chart's own
+    /// `version`, which CI often leaves at a placeholder.
+    pub version: Option<&'a str>,
+    pub scope: Option<&'a str>,
+}
+
+/// The snapshot version: the caller's, else the chart's; blank counts as none.
+fn snapshot_version(given: Option<&str>, chart: Option<&str>) -> Option<String> {
+    given
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .or(chart)
+        .map(str::to_string)
+}
+
+/// Push (or paste) an umbrella `Chart.yaml` into a Product. With a version
+/// (the pushed one, else the chart's own) it creates or replaces the snapshot
+/// of that version (the same content is a no-op; a sales name or scope set on
+/// the page survives); the highest chart version also decides the Product's
+/// members. Without a version it is refused on a push (`require_version`)
+/// and, pasted, only sets the members, as before.
+#[instrument(skip(repo, push), fields(version = ?push.version, scope = ?push.scope))]
 pub async fn push_product_chart(
     repo: &impl SpecRepository,
     product: &str,
-    chart_yaml: &str,
-    scope: Option<&str>,
+    push: ChartPush<'_>,
     actor: Option<&str>,
     require_version: bool,
 ) -> Result<ChartPushReport, AppError> {
+    let ChartPush {
+        chart_yaml,
+        version: given_version,
+        scope,
+    } = push;
     let found = require_product(repo, product).await?;
     let yaml = chart_yaml.to_string();
     let release = super::run_cpu_bound(move || {
         crate::helm::read_chart(&yaml).map_err(|e| AppError::BadRequest(e.to_string()))
     })
     .await?;
-    let Some(version) = release.version.clone() else {
+    let Some(version) = snapshot_version(given_version, release.version.as_deref()) else {
         if require_version {
             return Err(AppError::BadRequest(
-                "Chart.yaml has no version — a Product snapshot is keyed by the chart's version"
+                "Chart.yaml has no version and none was pushed — a Product snapshot is keyed by the chart's version"
                     .to_string(),
             ));
         }
@@ -304,16 +328,54 @@ async fn require_snapshot(
         .ok_or_else(|| AppError::NotFound(format!("Product '{product}' has no snapshot {version}")))
 }
 
-/// Set a snapshot's sales name or scope on the page; each one set is kept by
-/// later pushes of the same chart version. A blank sales name clears it.
+/// What the page changes on a snapshot; `None` leaves a field as it is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SnapshotEdit<'a> {
+    /// `Some(None)` or blank clears the sales name.
+    pub sales_name: Option<Option<&'a str>>,
+    pub scope: Option<&'a str>,
+    /// Another chart version for the snapshot (san-1045); `409` when that
+    /// version already has a snapshot.
+    pub chart_version: Option<&'a str>,
+}
+
+/// Set a snapshot's sales name, scope or version on the page; a sales name
+/// or scope set is kept by later pushes of the same chart version. A blank
+/// sales name clears it.
 pub async fn edit_product_snapshot(
     repo: &impl SpecRepository,
     product: &str,
     version: &str,
-    sales_name: Option<Option<&str>>,
-    scope: Option<&str>,
+    edit: SnapshotEdit<'_>,
 ) -> Result<ProductSnapshot, AppError> {
+    let SnapshotEdit {
+        sales_name,
+        scope,
+        chart_version,
+    } = edit;
     let (product_id, mut snapshot) = require_snapshot(repo, product, version).await?;
+    if let Some(to) = chart_version.map(str::trim).filter(|v| *v != version) {
+        ChartVersion::parse(to).map_err(AppError::BadRequest)?;
+        let taken = repo
+            .list_product_snapshots(product_id)
+            .await?
+            .iter()
+            .any(|s| s.chart_version == to);
+        if taken {
+            return Err(AppError::Conflict(format!(
+                "Product '{product}' already has a snapshot {to}"
+            )));
+        }
+        if !repo
+            .rename_product_snapshot(product_id, version, to)
+            .await?
+        {
+            return Err(AppError::NotFound(format!(
+                "Product '{product}' has no snapshot {version}"
+            )));
+        }
+        snapshot.chart_version = to.to_string();
+    }
     if let Some(name) = sales_name {
         snapshot.sales_name = valid_sales_name(name)?;
         snapshot.sales_name_override = true;

@@ -237,8 +237,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   Product Maintainer); maintainers `manage_roles` (user or group, directory groups by DN live).
   `/auth/me` answers `maintains_products`. All writes audited (`*_PRODUCT*`). Only the chart push
   is in `api.yaml`; not in reports or release cuts. Nuke database removes Products.
-- Snapshots (san-1033, `src/application/product_snapshot_service.rs`): one per umbrella chart
-  `version` (SemVer 2), members with their dependency `version` as written, sales name from the
+- Snapshots (san-1033, `src/application/product_snapshot_service.rs`): one per chart version
+  (SemVer 2; `?version=` wins over the chart's, san-1045; page edit moves it, taken = 409), members with their dependency `version` as written, sales name from the
   annotation `sanshain/sales-name`, scope `main|<branch>@<instant>` (frozen when set). `PUT
   /products/{name}/chart` (api.yaml, raw body, full token, Product guard, `?scope=`) and the
   paste (a chart without version: members only); same version other bytes = replace (page

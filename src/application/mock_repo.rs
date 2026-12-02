@@ -704,6 +704,26 @@ impl SpecRepository for MockRepo {
         Ok(())
     }
 
+    async fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<bool, RepositoryError> {
+        let mut all = self
+            .product_snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(snapshot) = all
+            .get_mut(&product_id)
+            .and_then(|list| list.iter_mut().find(|s| s.chart_version == from))
+        else {
+            return Ok(false);
+        };
+        snapshot.chart_version = to.to_string();
+        Ok(true)
+    }
+
     async fn record_require_set(
         &self,
         consumer: &str,

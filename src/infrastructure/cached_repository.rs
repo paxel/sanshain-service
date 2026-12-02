@@ -606,6 +606,17 @@ impl SpecRepository for CachedSpecRepository {
         self.inner.save_product_snapshot(product_id, snapshot).await
     }
 
+    async fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<bool, RepositoryError> {
+        self.inner
+            .rename_product_snapshot(product_id, from, to)
+            .await
+    }
+
     async fn record_require_set(
         &self,
         consumer: &str,

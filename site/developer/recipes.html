@@ -293,9 +293,10 @@ x-sanshain-upgrade: 1.11.0</code></pre>
 <div class="recipe">
   <p>
     After the umbrella chart is published, with a full token of a Product Maintainer; name a
-    sanshain-branch when the release is cut from one.
+    sanshain-branch when the release is cut from one, and the version CI calculated when the
+    committed chart carries a placeholder.
   </p>
-  <pre><code>curl -X PUT "$SANSHAIN/products/shop/chart?scope=release-2026.10" \
+  <pre><code>curl -X PUT "$SANSHAIN/products/shop/chart?scope=release-2026.10&amp;version=1.3.0" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml
 {"chart_version": "1.3.0", "outcome": "created", "members": {"added": [], "removed": [], "skipped": []}}</code></pre>
   <p>

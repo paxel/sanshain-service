@@ -772,6 +772,25 @@ impl SpecRepository for PostgresSpecRepository {
         Ok(())
     }
 
+    async fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<bool, RepositoryError> {
+        let done = sqlx::query(
+            "UPDATE product_snapshots SET chart_version = $1 \
+             WHERE product_id = $2 AND chart_version = $3",
+        )
+        .bind(to)
+        .bind(product_id)
+        .bind(from)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(done.rows_affected() > 0)
+    }
+
     async fn record_require_set(
         &self,
         consumer: &str,

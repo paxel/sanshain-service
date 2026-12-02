@@ -298,8 +298,8 @@ paths:
       description: |
         A Helm pipeline pushes the umbrella `Chart.yaml` of a Product (2.18.0),
         with a full API token of a Product Maintainer of that Product or a
-        holder of `manage_producers`. The chart's own `version` keys a Product
-        snapshot: each dependency is a member (its `alias`, else its `name`)
+        holder of `manage_producers`. The query parameter `version` (2.20.0),
+        else the chart's own `version`, keys a Product snapshot: each dependency is a member (its `alias`, else its `name`)
         with the chart `version` it asks for, as written; the annotation
         `sanshain/sales-name` is the snapshot's sales name. The same version
         with other content replaces the snapshot, keeping a sales name or scope
@@ -322,6 +322,13 @@ paths:
         - name: scope
           in: query
           required: false
+          schema: { type: string }
+        - name: version
+          in: query
+          required: false
+          description: |
+            The release's real chart version (2.20.0), as CI calculates it; it
+            wins over the `version` in the body. SemVer 2.
           schema: { type: string }
       requestBody:
         required: true

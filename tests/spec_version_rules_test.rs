@@ -2642,3 +2642,74 @@ async fn product_snapshots_from_chart_pushes_describe_and_compare_releases() {
     let (status, _) = push_chart(&ctx, "shop", "", &chart("1.3", "")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// san-1045: the pushed `version` wins over the chart's own; the page moves a
+/// snapshot to another version, never onto one that is taken.
+#[tokio::test]
+async fn the_pushed_version_keys_the_snapshot_and_the_page_moves_it() {
+    let ctx = setup().await;
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products",
+        Some(json!({"name": "shop"})),
+        &[],
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let placeholder =
+        "apiVersion: v2\nname: shop\nversion: 0.0.0\ndependencies:\n  - name: orders\n";
+    let (status, body) = push_chart(&ctx, "shop", "?version=3.1.0", placeholder).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["chart_version"], "3.1.0");
+    let unversioned = "apiVersion: v2\nname: shop\ndependencies:\n  - name: orders\n";
+    let (status, body) = push_chart(&ctx, "shop", "?version=3.2.0", unversioned).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["chart_version"], "3.2.0");
+    let (status, body) = push_chart(&ctx, "shop", "", placeholder).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["chart_version"], "0.0.0",
+        "without the parameter the chart's own"
+    );
+    let (status, _) = push_chart(&ctx, "shop", "?version=three", placeholder).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _, body) = send(
+        &ctx,
+        "PUT",
+        "/admin/products/shop/snapshots/3.2.0",
+        Some(json!({"chart_version": "3.3.0"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(as_json(&body)["chart_version"], "3.3.0");
+    let (_, _, body) = send(&ctx, "GET", "/admin/products/shop/snapshots", None, &[]).await;
+    let versions: Vec<String> = as_json(&body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["chart_version"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(versions, ["3.3.0", "3.1.0", "0.0.0"]);
+
+    let (status, _, _) = send(
+        &ctx,
+        "PUT",
+        "/admin/products/shop/snapshots/3.3.0",
+        Some(json!({"chart_version": "3.1.0"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "3.1.0 is taken");
+    let (status, _, _) = send(
+        &ctx,
+        "PUT",
+        "/admin/products/shop/snapshots/3.3.0",
+        Some(json!({"chart_version": "next"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

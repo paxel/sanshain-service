@@ -164,8 +164,10 @@ pub async fn import_chart(
     let report = services::push_product_chart(
         &state.repo,
         &name,
-        &payload.chart_yaml,
-        None,
+        services::ChartPush {
+            chart_yaml: &payload.chart_yaml,
+            ..Default::default()
+        },
         actor.as_deref(),
         false,
     )
@@ -205,6 +207,8 @@ async fn audit_chart(
 #[derive(Deserialize)]
 pub struct PushChartQuery {
     pub scope: Option<String>,
+    /// The release's real version (san-1045); wins over the chart's own.
+    pub version: Option<String>,
 }
 
 /// `PUT /products/{name}/chart` (san-1033): a Helm pipeline pushes the
@@ -221,8 +225,11 @@ pub async fn push_chart(
     let report = services::push_product_chart(
         &state.repo,
         &name,
-        &body,
-        query.scope.as_deref(),
+        services::ChartPush {
+            chart_yaml: &body,
+            version: query.version.as_deref(),
+            scope: query.scope.as_deref(),
+        },
         actor.as_deref(),
         true,
     )
@@ -258,6 +265,9 @@ pub struct EditSnapshotRequest {
     pub sales_name: Option<Option<String>>,
     #[serde(default)]
     pub scope: Option<String>,
+    /// Another chart version for the snapshot (san-1045).
+    #[serde(default)]
+    pub chart_version: Option<String>,
 }
 
 /// A field that is present, `null` included, is `Some`.
@@ -268,7 +278,8 @@ where
     Ok(Some(Option::<String>::deserialize(deserializer)?))
 }
 
-/// Set a snapshot's sales name or scope; a later push keeps them.
+/// Set a snapshot's sales name, scope or version; a later push keeps the
+/// sales name and the scope.
 pub async fn edit_snapshot(
     State(state): State<AppState>,
     user: Option<Extension<User>>,
@@ -279,8 +290,11 @@ pub async fn edit_snapshot(
         &state.repo,
         &name,
         &version,
-        payload.sales_name.as_ref().map(|n| n.as_deref()),
-        payload.scope.as_deref(),
+        services::SnapshotEdit {
+            sales_name: payload.sales_name.as_ref().map(|n| n.as_deref()),
+            scope: payload.scope.as_deref(),
+            chart_version: payload.chart_version.as_deref(),
+        },
     )
     .await?;
     record(
@@ -288,7 +302,8 @@ pub async fn edit_snapshot(
         user,
         "EDIT_PRODUCT_SNAPSHOT",
         &format!(
-            "Set snapshot {version} of Product '{name}': sales name {}, scope {}",
+            "Set snapshot {version} of Product '{name}': version {}, sales name {}, scope {}",
+            snapshot.chart_version,
             snapshot.sales_name.as_deref().unwrap_or("none"),
             snapshot.scope
         ),

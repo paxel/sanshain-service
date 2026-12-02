@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.20.0]
 
+### Added
+- A chart push names the release's real version with `version=`, which wins over the chart's own; the version of a Product snapshot can be changed on the release sheet, never onto one that is taken ([san-1045](https://github.com/paxel/sanshain-service/issues/166)).
+
 ### Fixed
 - An OpenAPI snippet keeps the top-level `security` with the schemes it names, the path's `parameters`, `servers`, `summary`, `description` and `x-` fields, the top-level tags its operation uses, `externalDocs`, the top-level `x-` fields and the schemas a `discriminator.mapping` names; an endpoint protected by a global rule no longer looks unauthenticated to a Consumer. Stored snippets are cut again once on the first start ([san-1044](https://github.com/paxel/sanshain-service/issues/163)).
 

@@ -168,6 +168,15 @@ impl SpecRepository for DatabaseRepo {
         delegate!(self, save_product_snapshot(product_id, snapshot))
     }
 
+    async fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<bool, RepositoryError> {
+        delegate!(self, rename_product_snapshot(product_id, from, to))
+    }
+
     async fn record_require_set(
         &self,
         consumer: &str,

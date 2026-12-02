@@ -1,7 +1,7 @@
 // The releases of a Product (san-1033): one snapshot per umbrella chart
 // version, its release sheet (members with their chart versions, the API
 // versions they provide in the snapshot's scope, their require-set version and
-// Pins, mismatches marked), CSV and Print, the sales name and scope set on the
+// Pins, mismatches marked), CSV and Print, the version, sales name and scope set on the
 // page, and the comparison of two snapshots.
 
 /* exported openProductSnapshot, saveProductSnapshot, compareProductSnapshots */
@@ -152,6 +152,7 @@ async function openProductSnapshot(version) {
       </div>
       <p class="text-xs text-slate-500 mb-3">Read from <span class="font-mono">${escapeHtml(s.scope)}</span>, pushed ${escapeHtml(s.pushed_at.slice(0, 16).replace("T", " "))}</p>
       <div class="flex flex-wrap items-center gap-2 mb-3 text-sm print:hidden">
+        <input id="snapshot-version" data-needs="manage_producers" data-needs-product="${escapeAttr(s.product)}" value="${escapeAttr(s.chart_version)}" placeholder="Chart version" class="w-28 px-2 py-1 border border-slate-300 rounded-md font-mono text-xs" />
         <input id="snapshot-sales-name" data-needs="manage_producers" data-needs-product="${escapeAttr(s.product)}" value="${escapeAttr(s.sales_name ?? "")}" placeholder="Sales name" class="px-2 py-1 border border-slate-300 rounded-md" />
         <input id="snapshot-scope" data-needs="manage_producers" data-needs-product="${escapeAttr(s.product)}" value="${escapeAttr(s.scope)}" placeholder="main or a sanshain-branch" class="px-2 py-1 border border-slate-300 rounded-md font-mono text-xs" />
         <button type="button" data-click="saveProductSnapshot" data-needs="manage_producers" data-needs-product="${escapeAttr(s.product)}" class="px-3 py-1 bg-indigo-600 text-white rounded-lg text-sm">Save</button>
@@ -172,10 +173,15 @@ async function saveProductSnapshot() {
   const result = snapshotEl("snapshot-save-result");
   const salesName = /** @type {HTMLInputElement} */ (snapshotEl("snapshot-sales-name")).value;
   const scope = /** @type {HTMLInputElement} */ (snapshotEl("snapshot-scope")).value.trim();
-  const body = /** @type {{ sales_name: string | null, scope?: string }} */ ({
-    sales_name: salesName.trim() || null,
-  });
+  const chartVersion = /** @type {HTMLInputElement} */ (
+    snapshotEl("snapshot-version")
+  ).value.trim();
+  const body =
+    /** @type {{ sales_name: string | null, scope?: string, chart_version?: string }} */ ({
+      sales_name: salesName.trim() || null,
+    });
   if (scope && scope !== openSheet.scope) body.scope = scope;
+  if (chartVersion && chartVersion !== openSheet.chart_version) body.chart_version = chartVersion;
   const res = await apiCall(
     `/admin/products/${encodeURIComponent(snapshotProduct)}/snapshots/${encodeURIComponent(openSheet.chart_version)}`,
     { method: "PUT", body },
@@ -184,7 +190,7 @@ async function saveProductSnapshot() {
     result.textContent = "✗ " + (await errorMessage(res));
     return;
   }
-  const version = openSheet.chart_version;
+  const version = body.chart_version ?? openSheet.chart_version;
   await loadProductSnapshots(snapshotProduct);
   await openProductSnapshot(version);
   snapshotEl("snapshot-save-result").textContent = "✓ Saved";

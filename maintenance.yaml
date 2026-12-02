@@ -3039,8 +3039,9 @@ paths:
 
         Set a snapshot's `sales_name` (blank or `null` clears it, at most 100 characters) or
         `scope` (`main` or a sanshain-branch, `@<rfc3339>` optional, frozen now without one);
-        each field sent is kept by later pushes of the same chart version. Audited
-        (`EDIT_PRODUCT_SNAPSHOT`).
+        each field sent is kept by later pushes of the same chart version. `chart_version`
+        (2.20.0) moves the snapshot to another version (SemVer 2); `409` when that version
+        already has a snapshot. Audited (`EDIT_PRODUCT_SNAPSHOT`).
       parameters:
         - name: name
           in: path
@@ -3056,7 +3057,13 @@ paths:
         "200":
           description: The snapshot as stored.
         "400":
-          description: A sales name out of bounds or a `dev` scope.
+          description: A sales name out of bounds, a `dev` scope or a version that is not SemVer 2.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: Another snapshot already has that chart version.
           content:
             application/json:
               schema:

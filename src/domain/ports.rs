@@ -424,6 +424,16 @@ pub trait SpecRepository: Send + Sync {
         snapshot: &ProductSnapshot,
     ) -> impl Future<Output = Result<(), RepositoryError>> + Send;
 
+    /// Move a Product snapshot to another chart version (san-1045). `false`
+    /// when the Product has no snapshot of `from`; the caller makes sure `to`
+    /// is free.
+    fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
+
     /// Record a Pin under a Consumer's require-set hash (san-1032): a hash
     /// seen for the first time gets the Consumer's next number. Returns the
     /// number.

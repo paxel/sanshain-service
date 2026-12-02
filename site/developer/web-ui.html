@@ -305,7 +305,9 @@
   range), a sales name and the graph its API versions are read from. Only the highest chart
   version sets the members, so a hotfix of <code>1.2.1</code> after <code>1.3.0</code> stores its
   release and leaves the Product as it is. Pushing the same version with other content replaces
-  the snapshot; the same content changes nothing.
+  the snapshot; the same content changes nothing. CI usually calculates the real version and leaves
+  a placeholder in the committed chart: the push names it with <code>version=</code> (2.20.0), which
+  wins over the chart's own.
 </p>
 <pre><code># Chart.yaml of the umbrella chart
 apiVersion: v2
@@ -320,14 +322,15 @@ dependencies:
     version: ~4.1.0
 
 # in the release pipeline, after the chart is published
-curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10" \
+curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10&amp;version=$CHART_VERSION" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml</code></pre>
 <p>
   The <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
   name it, otherwise it is <code>main</code> at the moment of the push, and a scope without an
   instant is frozen when it is set, so a shipped release keeps showing what it shipped. A
-  Maintainer can change the sales name and the scope on the release sheet; a later push of the
-  same chart version keeps both.
+  Maintainer can change the version, the sales name and the scope on the release sheet; a later
+  push of the same chart version keeps the sales name and the scope. A version that already has a
+  snapshot is refused.
 </p>
 <p>
   The <strong>release sheet</strong> describes the snapshot as a whole: per member its chart
