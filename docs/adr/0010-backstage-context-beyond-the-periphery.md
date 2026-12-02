@@ -29,3 +29,17 @@ same file already says, and this record amends ADR-0007 for exactly those three.
 
 Still ignored: `consumesApis`, `providesApis`, lifecycle, every other entity in the file. Edges
 between systems that Sanshain knows remain Sanshain's own.
+
+## Amendment (2.20.0): the present day comes from trunk, a release keeps its own
+
+A fix built on an old release pushed that release's `catalog-info.yaml`, and every catalog push
+wrote the context, so the old owner, description, tags and links became today's. Two rules now
+hold ([san-1051](https://github.com/paxel/sanshain-service/issues/172),
+[san-1052](https://github.com/paxel/sanshain-service/issues/173)):
+
+1. **Only a trunk push writes the present-day context** and fills the domain. A plain push writes
+   the dev periphery only.
+2. **A push on a Sanshain tag (`tag`) writes into that sanshain-branch**: its periphery and a
+   context of its own (`branch_system_context`), shown over today's in branch-scoped views, never
+   in the present day. An unknown tag, or a tag with trunk, goes to dev with a warning, as for
+   provides and requires (ADR-0005).

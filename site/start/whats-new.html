@@ -1,14 +1,19 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.19 to 2.20.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.19 to 2.20.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, what a Product Maintainer sees, and security." -->
 <p class="lede">
   2.20.0 completes OpenAPI snippets with what the spec says around the operation, its security
-  first. This page is the short version of the
+  first; ties Product releases and tagged catalog pushes to their Sanshain tag; and proposes
+  upgrades that keep a Consumer's endpoints working, with an upgrade command in every client. This
+  page is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
 <p>
-  Nothing stops a working setup. The database migrations run at start, forward only, as always.
+  The database migrations run at start, forward only, as always. One behaviour changes for builds:
+  a catalog push that is not a trunk build no longer writes a system's owner, description, links,
+  tags, source or domain. A pipeline that pushes the catalog without <code>trunk</code> keeps
+  feeding the dev graph, but the system's details only follow its trunk builds.
 </p>
 <p>
   On its first start, 2.20.0 cuts the stored OpenAPI snippets of every version once more from the

@@ -62,6 +62,8 @@ test.beforeAll(async ({ request }) => {
         "  owner: team-stock",
         "",
       ].join("\n"),
+      // san-1051: only a trunk build writes the present-day context.
+      trunk: true,
     },
   });
   if (!catalog.ok()) throw new Error(`catalog: ${String(catalog.status())}`);

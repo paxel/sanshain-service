@@ -1845,6 +1845,8 @@ test.describe("Graph provides/requires badges", () => {
             "    - resource:s7-db",
             "    - component:s7-ghost",
           ].join("\n"),
+          // san-1051: the tags are context, which only a trunk build writes.
+          trunk: true,
         },
       }),
       "catalog push",
