@@ -666,6 +666,8 @@ void test("the real api.yaml classifies exactly the catalog-changing routes as f
     "get /report",
     "get /report/isolation",
     "get /report/markdown",
+    // san-1055: the upgrade plan records nothing.
+    "post /upgrade-plan",
   ]);
 });
 
