@@ -610,10 +610,12 @@ paths:
         `newer` lists, ascending, the newer versions of the line (a GA Pin counts newer GAs, a
         snapshot Pin newer GAs and snapshots), each with only the endpoints this Consumer
         requires, compared with the pinned version: `change` is `unchanged` (same shape:
-        descriptions and examples may differ; for AsyncAPI and proto the same bytes), `changed`
-        or `removed`, with `deprecated`, and `free` when every one is unchanged. `proposal`
-        is the newest free version, `{version, stability, deprecated}`, or `null`; the require
-        answer sends the same as `X-Sanshain-Upgrade`.
+        descriptions and examples may differ; for AsyncAPI and proto the same bytes),
+        `compatible` (OpenAPI, changed additively, 2.20.0), `replaced` (deprecated with an
+        `x-sanshain-replaced-by` this version has, named in `replaced_by`, 2.20.0), `changed`
+        or `removed`, with `deprecated`, and `free` when none is `changed` or `removed`.
+        `proposal` is the newest free version, `{version, stability, deprecated, replaced}`, or
+        `null`; the require answer sends the same as `X-Sanshain-Upgrade`.
       parameters:
         - name: name
           in: path

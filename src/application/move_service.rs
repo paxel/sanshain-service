@@ -4,9 +4,11 @@
 //! version added, changed, removed or newly deprecated, against the highest
 //! GA below it. A Consumer's page lists, per Pin, the newer versions of the
 //! line with only the endpoints that Consumer requires, compared with the
-//! pinned version; the newest version where every one of them keeps its
-//! shape is proposed as a free move, on the page and on the require answer
-//! (`X-Sanshain-Upgrade`). A proposal never changes what is served.
+//! pinned version; the newest version where none of them breaks (each keeps
+//! its shape, changes only additively, or moves to the replacement its
+//! deprecation names, san-1053) is proposed as a move, on the page, on the
+//! require answer (`X-Sanshain-Upgrade`) and in the upgrade plan. A proposal
+//! never changes what is served.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -180,8 +182,23 @@ fn endpoint_diff(
 pub enum MoveChange {
     /// Same shape: descriptions and examples may differ, generated code not.
     Unchanged,
+    /// Changed additively (san-1053): a new optional field, a new response;
+    /// code built against the pinned version keeps working.
+    Compatible,
+    /// Deprecated, with the replacement it names in that version (san-1053).
+    Replaced,
     Changed,
     Removed,
+}
+
+impl MoveChange {
+    /// Whether a Consumer can move without breaking.
+    fn movable(self) -> bool {
+        matches!(
+            self,
+            MoveChange::Unchanged | MoveChange::Compatible | MoveChange::Replaced
+        )
+    }
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -191,6 +208,9 @@ pub struct EndpointMove {
     pub change: MoveChange,
     /// Deprecated in that version.
     pub deprecated: bool,
+    /// The replacement the Consumer moves to, for [`MoveChange::Replaced`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<EndpointRef>,
 }
 
 /// A newer version of a pinned line, seen through one Consumer's endpoints.
@@ -199,17 +219,28 @@ pub struct CandidateVersion {
     pub version: SemVer,
     pub stability: Stability,
     pub endpoints: Vec<EndpointMove>,
-    /// Every required endpoint keeps its shape: moving costs nothing.
+    /// No required endpoint breaks (san-1053): each keeps its shape, changes
+    /// additively or moves to its named replacement.
     pub free: bool,
 }
 
-/// The newest free move of a Pin.
+/// One required endpoint the move replaces (san-1053).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct EndpointReplacement {
+    pub method: String,
+    pub path: String,
+    pub replaced_by: EndpointRef,
+}
+
+/// The newest move of a Pin that breaks none of its required endpoints.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct MoveProposal {
     pub version: SemVer,
     pub stability: Stability,
     /// Required endpoints deprecated in that version.
     pub deprecated: Vec<EndpointRef>,
+    /// Required endpoints that move to their replacement.
+    pub replaced: Vec<EndpointReplacement>,
 }
 
 /// One Pin of a Consumer with the newer versions it could move to.
@@ -324,7 +355,7 @@ async fn pin_moves(
     let mut proposal = None;
     for candidate in candidates {
         let seen = seen_through(repo, api_type, &candidate, &today).await?;
-        let free = !today.is_empty() && seen.iter().all(|e| e.change == MoveChange::Unchanged);
+        let free = !today.is_empty() && seen.iter().all(|e| e.change.movable());
         if free && proposal.is_none() {
             proposal = Some(MoveProposal {
                 version: candidate.version,
@@ -335,6 +366,16 @@ async fn pin_moves(
                     .map(|e| EndpointRef {
                         method: e.method.clone(),
                         path: e.path.clone(),
+                    })
+                    .collect(),
+                replaced: seen
+                    .iter()
+                    .filter_map(|e| {
+                        Some(EndpointReplacement {
+                            method: e.method.clone(),
+                            path: e.path.clone(),
+                            replaced_by: e.replaced_by.clone()?,
+                        })
                     })
                     .collect(),
             });
@@ -373,6 +414,27 @@ async fn seen_through(
         let found = repo
             .find_endpoint(candidate.id, api_type, path, method)
             .await?;
+        // A deprecated endpoint naming a replacement this version has
+        // (san-1054) moves there, whatever its own shape.
+        if let Some((_, yaml, true)) = &found
+            && let Some(to) = crate::openapi::snippet_replacement(yaml)
+            && repo
+                .find_endpoint(candidate.id, api_type, &to.path, &to.method)
+                .await?
+                .is_some()
+        {
+            seen.push(EndpointMove {
+                method: method.clone(),
+                path: path.clone(),
+                change: MoveChange::Replaced,
+                deprecated: true,
+                replaced_by: Some(EndpointRef {
+                    method: to.method,
+                    path: to.path,
+                }),
+            });
+            continue;
+        }
         let (change, deprecated) = match found {
             None => (MoveChange::Removed, false),
             Some((_, yaml, deprecated)) if same_snippet(api_type, &yaml, old) => {
@@ -392,26 +454,28 @@ async fn seen_through(
             path: path.clone(),
             change,
             deprecated,
+            replaced_by: None,
         });
     }
     if !to_classify.is_empty() {
         // The analyzer parses both snippets: CPU work, off the async worker.
-        let kept: Vec<usize> = super::run_cpu_bound(move || {
+        // A patch keeps the shape; a minor adds to it (san-1053).
+        let kept: Vec<(usize, MoveChange)> = super::run_cpu_bound(move || {
             Ok(to_classify
                 .into_iter()
-                .filter(|(_, old, new)| {
-                    matches!(
-                        classify_change(ApiType::OpenApi, old, new, 0),
-                        Impact::Patch | Impact::None
-                    )
+                .filter_map(|(i, old, new)| {
+                    match classify_change(ApiType::OpenApi, &old, &new, 0) {
+                        Impact::Patch | Impact::None => Some((i, MoveChange::Unchanged)),
+                        Impact::Minor => Some((i, MoveChange::Compatible)),
+                        Impact::Major => None,
+                    }
                 })
-                .map(|(i, _, _)| i)
                 .collect())
         })
         .await?;
-        for i in kept {
+        for (i, change) in kept {
             if let Some(e) = seen.get_mut(i) {
-                e.change = MoveChange::Unchanged;
+                e.change = change;
             }
         }
     }

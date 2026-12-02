@@ -2985,3 +2985,53 @@ async fn the_paste_takes_values_and_a_sanshain_tag() {
     assert_eq!(sheet["scope"], "rel-2");
     assert_eq!(sheet["members"].as_array().unwrap().len(), 1);
 }
+
+/// san-1053: an upgrade may add to the required endpoints and follows a
+/// deprecation's named replacement; a removal still stops it.
+#[tokio::test]
+async fn upgrades_allow_additive_changes_and_follow_replacements() {
+    let ctx = setup().await;
+    let base = |version: &str, users: &str, extra: &str| {
+        format!(
+            "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: {version}\npaths:\n  /users:\n    get:\n{users}      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  id: {{ type: string }}\n{extra}"
+        )
+    };
+    let added_field = "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: 1.1.0\npaths:\n  /users:\n    get:\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  id: { type: string }\n                  name: { type: string }\n        '404':\n          description: Missing\n".to_string();
+    let replaced = added_field.replace("version: 1.1.0", "version: 1.2.0").replacen(
+        "    get:\n",
+        "    get:\n      deprecated: true\n      x-sanshain-replaced-by: { method: GET, path: /v2/users }\n",
+        1,
+    ) + "  /v2/users:\n    get:\n      responses:\n        '200':\n          description: OK\n";
+    let removed = "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: 2.0.0\npaths:\n  /v2/users:\n    get:\n      responses:\n        '200':\n          description: OK\n".to_string();
+    for (version, spec) in [
+        ("1.0.0", base("1.0.0", "", "")),
+        ("1.1.0", added_field.clone()),
+        ("1.2.0", replaced),
+        ("2.0.0", removed),
+    ] {
+        let (status, body) = provide(&ctx, "svc", "ga", &spec).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{version}: {body}");
+    }
+
+    let (status, headers, _) = require(&ctx, "web", "svc", "1.0.0", "/users", "GET").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers["x-sanshain-upgrade"], "1.2.0",
+        "2.0.0 removes /users without a replacement there"
+    );
+    let (_, _, body) = send(&ctx, "GET", "/admin/consumers/web/moves", None, &[]).await;
+    let moves = as_json(&body);
+    let proposal = &moves[0]["proposal"];
+    assert_eq!(proposal["version"], "1.2.0");
+    assert_eq!(
+        proposal["replaced"],
+        json!([{"method": "GET", "path": "/users", "replaced_by": {"method": "GET", "path": "/v2/users"}}])
+    );
+    let newer = moves[0]["newer"].as_array().unwrap();
+    let at = |v: &str| newer.iter().find(|c| c["version"] == v).cloned().unwrap();
+    assert_eq!(at("1.1.0")["endpoints"][0]["change"], "compatible");
+    assert_eq!(at("1.1.0")["free"], true);
+    assert_eq!(at("1.2.0")["endpoints"][0]["change"], "replaced");
+    assert_eq!(at("2.0.0")["endpoints"][0]["change"], "removed");
+    assert_eq!(at("2.0.0")["free"], false);
+}

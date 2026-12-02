@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation names its replacement; the provide refuses one this version does not have, and `review_spec` finds one on an operation that is not deprecated (`replacement_not_deprecated`) ([san-1054](https://github.com/paxel/sanshain-service/issues/175)).
 - The chart paste on the Product page takes the values yaml and the Sanshain tag too ([san-1050](https://github.com/paxel/sanshain-service/issues/171)).
 
+### Changed
+- The upgrade proposal (`X-Sanshain-Upgrade`, the Consumer's moves) allows additive changes to the endpoints a Consumer requires and moves a deprecated endpoint to the replacement it names; only a breaking change or a removal stops it ([san-1053](https://github.com/paxel/sanshain-service/issues/174)).
+
 ### Fixed
 - Only a trunk catalog push writes a system's present-day context (owner, description, links, tags, source) and fills its domain; a build of an old release no longer overwrites them with its old `catalog-info.yaml` ([san-1051](https://github.com/paxel/sanshain-service/issues/172)).
 - The release sheet shows each member's latest provide per API type and its latest Pin per Producer, not every version ever seen in the scope ([san-1049](https://github.com/paxel/sanshain-service/issues/170)).

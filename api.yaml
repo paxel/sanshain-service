@@ -417,8 +417,9 @@ paths:
         `X-Sanshain-Version` (the Pin) and `X-Sanshain-Stability`
         (`ga` or `snapshot` — what actually answered), plus an `ETag`;
         `If-None-Match` yields `304 Not Modified` when unchanged. When a newer
-        version serves every endpoint this Consumer requires of the Pin in the
-        same shape, `X-Sanshain-Upgrade` names it (2.18.0): a free move.
+        version breaks none of the endpoints this Consumer requires of the Pin,
+        `X-Sanshain-Upgrade` names it (2.18.0; additive changes and named
+        replacements count since 2.20.0).
       parameters:
         - name: requires_hash
           in: query
@@ -1484,11 +1485,13 @@ components:
   headers:
     SanshainUpgrade:
       description: |
-        A free move (2.18.0): the newest version of the pinned line that serves
-        every endpoint this Consumer requires of the Pin (recorded and in this
-        call) in the same shape, so generated code stays the same and only
-        descriptions or examples may differ (AsyncAPI and proto: the same
-        bytes). It may cross a major. A GA Pin is offered GAs only; a snapshot
+        An upgrade (2.18.0): the newest version of the pinned line that breaks
+        none of the endpoints this Consumer requires of the Pin (recorded and
+        in this call). Each keeps its shape (descriptions or examples may
+        differ; AsyncAPI and proto: the same bytes), changes only additively
+        (OpenAPI, 2.20.0: e.g. a new response), or is deprecated with an
+        `x-sanshain-replaced-by` that this version has (2.20.0), which the
+        Consumer moves to. It may cross a major. A GA Pin is offered GAs only; a snapshot
         Pin GAs and snapshots. Absent when there is none. Information only:
         what is served is still the Pin, and it is not a `Sanshain-Warning`,
         so a strict build does not fail on it.
