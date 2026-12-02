@@ -48,7 +48,12 @@
 <pre><code>mvn sanshain:provide
 mvn sanshain:require
 mvn sanshain:catalog
+mvn sanshain:upgrade            # moves the pins in sanshain.yaml (2.7.0)
 mvn verify                      # runs the goals bound to initialize</code></pre>
+<p>
+  <code>upgrade</code> (2.7.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
+</p>
 <p>
   The goals also run without a <code>pom.xml</code>; then name the plugin in full, for example
   <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.6.0:provide</code>, and
@@ -714,7 +719,8 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   <li>
     <code>-Dsanshain.tag=&lt;branch&gt;</code> or <code>SANSHAIN_TAG=&lt;branch&gt;</code> marks a
     <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a> build; provide and
-    require send the tag, the catalog push does not.
+    require send the tag, and so does the catalog push (2.7.0; Sanshain Service 2.20.0 keeps it in
+    that sanshain-branch, an older one gets the push again without it, with a warning).
   </li>
   <li>
     Both set: the goal warns

@@ -47,7 +47,12 @@ sanshain-go --tickets PAY-12 --note "card refunds" provide
 sanshain-go --set ID=42 provide      # fills {{ID}} in the annotations
 sanshain-go require
 sanshain-go catalog
+sanshain-go upgrade                  # moves the pins in sanshain.yaml (2.8.0)
 sanshain-go --config deploy/sanshain.yaml require</code></pre>
+<p>
+  <code>upgrade</code> (2.8.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
+</p>
 <ul>
   <li>
     <strong><code>provide</code></strong> uploads every file of every
@@ -640,8 +645,9 @@ sanshain-go --ga=false --trunk provide   # trunk, but a snapshot despite autoGa<
 <ul>
   <li>
     The <a href="../../start/glossary.html#stream">stream</a> applies to <code>provide</code> and
-    <code>require</code>; <code>catalog</code> sends trunk only, so a tag build's catalog push
-    updates the dev graph alone.
+    <code>require</code>, and to <code>catalog</code>: since 2.8.0 a tag build's catalog push sends
+    its tag, which Sanshain Service 2.20.0 keeps in that sanshain-branch (an older service gets the
+    push again without it, with a warning).
   </li>
   <li>
     Trunk and a tag together: the client prints

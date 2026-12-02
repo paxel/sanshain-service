@@ -52,8 +52,19 @@ sanshain-conan require
 # Push the catalogInfo file (needs Sanshain Service 2.4.0 or later)
 sanshain-conan catalog
 
+# Move the pins in sanshain.yaml (2.7.0, needs Sanshain Service 2.20.0)
+sanshain-conan upgrade
+
 # The same tool as a module, with another config file
 python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
+<p>
+  <code>upgrade</code> (2.7.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the
+  newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement
+  moves to that replacement. Comments and formatting stay; nothing is committed, the change is a
+  diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the
+  proposal under an alert cat; a strict build does not fail on it.
+</p>
 <ul>
   <li>
     <strong>provide</strong> sends each <code>provides</code> entry to <code>/provide</code>,
@@ -104,7 +115,8 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     <strong>catalog</strong> pushes the file named by <code>catalogInfo</code> with
     <code>PUT /catalog/&lt;serviceName&gt;</code> (see
     <a href="../sanshain-yaml.html#the-catalog-phase">the catalog phase</a>). A trunk build sends
-    <code>trunk: true</code>; a tag is never sent. On success the client prints
+    <code>trunk: true</code>, a tag build its tag (2.7.0; Sanshain Service 2.20.0 keeps it in that
+    sanshain-branch, an older one gets the push again without it, with a warning). On success the client prints
     <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>dev</code> on a
     non-trunk build) and one line per resource.
   </li>

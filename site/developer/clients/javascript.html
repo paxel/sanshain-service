@@ -33,7 +33,12 @@ npx sanshain provide --dry-run       # validate only, stores nothing
 npx sanshain require
 npx sanshain require --dry-run
 npx sanshain catalog
-npx sanshain catalog --trunk</code></pre>
+npx sanshain catalog --trunk
+npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</code></pre>
+<p>
+  <code>upgrade</code> (2.9.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
+</p>
 <ul>
   <li>
     <strong><code>provide</code></strong> uploads every entry of <code>provide</code> and
@@ -610,8 +615,9 @@ npx sanshain catalog --trunk</code></pre>
     the body.
   </li>
   <li>
-    <code>catalog</code> sends only trunk. A tag is not sent, so a tag build's push records the dev
-    graph only.
+    <code>catalog</code> sends trunk, and since 2.9.0 the tag of a tag build, which Sanshain Service
+    2.20.0 keeps in that sanshain-branch (an older service gets the push again without it, with a
+    warning).
   </li>
   <li>
     Trunk and a tag together: the client prints

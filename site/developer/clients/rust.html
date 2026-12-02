@@ -41,7 +41,12 @@ cargo sanshain require                  # download the pinned snippets
 cargo sanshain require --trunk
 cargo sanshain catalog --trunk          # push catalog-info.yaml
 cargo sanshain provide --set AREA=7 --set ID=42
-cargo sanshain --best-effort require    # --best-effort may also follow the command</code></pre>
+cargo sanshain --best-effort require    # --best-effort may also follow the command
+cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0)</code></pre>
+<p>
+  <code>upgrade</code> (4.2.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
+</p>
 <p>
   <code>--best-effort</code> is the only global flag: it may come before or after the command.
   Every other flag belongs to its command and goes after it. <code>--trunk</code>,
@@ -583,8 +588,9 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
   <li>
     <strong>Tag</strong> (<code>--tag</code>, <code>SANSHAIN_TAG</code>) names a
     <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>, which goes into
-    provides, bundles and requires. The catalog push never sends a tag, so a tag build's push
-    updates the dev graph only.
+    provides, bundles and requires, and since 4.2.0 into the catalog push, which Sanshain Service
+    2.20.0 keeps in that sanshain-branch (an older service gets the push again without it, with a
+    warning).
   </li>
   <li>
     <strong>Both</strong> declared: the build sends neither and prints
