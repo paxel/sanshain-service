@@ -307,6 +307,76 @@ pub async fn move_proposal(
     )
 }
 
+/// One entry of an upgrade plan request (san-1055): a Pin and the
+/// endpoints `sanshain.yaml` requires of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanRequest {
+    pub producer: String,
+    pub api_type: ApiType,
+    pub version: SemVer,
+    /// `(path, method)`.
+    pub endpoints: Vec<(String, String)>,
+}
+
+/// What one Pin can move to (san-1055).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PlannedUpgrade {
+    pub producername: String,
+    pub api_type: ApiType,
+    pub version: SemVer,
+    /// The Pin exists: the Producer and its version are known.
+    pub found: bool,
+    /// The newest version no required endpoint breaks in, `None` when the
+    /// Pin stays.
+    pub upgrade: Option<SemVer>,
+    pub stability: Option<Stability>,
+    /// Required endpoints that move to their replacement.
+    pub replaced: Vec<EndpointReplacement>,
+    /// Required endpoints deprecated in the upgrade.
+    pub deprecated: Vec<EndpointRef>,
+}
+
+/// The upgrade plan of a `sanshain.yaml` (san-1055): per Pin the version
+/// [`move_proposal`] would name for exactly these endpoints, with the
+/// replacements to follow. Records nothing.
+pub async fn upgrade_plan(
+    repo: &impl SpecRepository,
+    requests: &[PlanRequest],
+) -> Result<Vec<PlannedUpgrade>, AppError> {
+    let mut out = Vec::with_capacity(requests.len());
+    for request in requests {
+        let required: BTreeSet<(String, String)> = request
+            .endpoints
+            .iter()
+            .map(|(path, method)| (path.clone(), method.trim().to_uppercase()))
+            .collect();
+        let moves = pin_moves(
+            repo,
+            &request.producer,
+            request.api_type,
+            request.version,
+            &required,
+            true,
+        )
+        .await?;
+        let proposal = moves.as_ref().and_then(|m| m.proposal.clone());
+        out.push(PlannedUpgrade {
+            producername: request.producer.clone(),
+            api_type: request.api_type,
+            version: request.version,
+            found: moves.is_some(),
+            upgrade: proposal.as_ref().map(|p| p.version),
+            stability: proposal.as_ref().map(|p| p.stability),
+            replaced: proposal
+                .as_ref()
+                .map(|p| p.replaced.clone())
+                .unwrap_or_default(),
+            deprecated: proposal.map(|p| p.deprecated).unwrap_or_default(),
+        });
+    }
+    Ok(out)
+}
+
 /// The newer versions of one Pin against its required endpoints. A GA Pin
 /// counts newer GAs only, a snapshot Pin newer GAs and snapshots. With
 /// `first_free_only` the walk stops at the newest free version (the require

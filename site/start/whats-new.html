@@ -32,6 +32,10 @@
     (<a href="../developer/api-lifecycle.html#free-moves">Free moves</a>).
   </li>
   <li>
+    <code>POST /upgrade-plan</code> answers what every require of a <code>sanshain.yaml</code> can
+    move to, for the clients' <code>upgrade</code> command; it records nothing.
+  </li>
+  <li>
     Only a trunk catalog push writes a system's owner, description, links, tags, source and
     domain. A fix built on an old release no longer turns its old <code>catalog-info.yaml</code>
     into today's (<a href="../developer/sanshain-yaml.html">sanshain.yaml</a>).

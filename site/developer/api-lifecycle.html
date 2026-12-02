@@ -295,6 +295,18 @@ x-sanshain-resolution: served
 x-sanshain-version: 1.5.0
 x-sanshain-stability: ga
 x-sanshain-upgrade: 1.11.0</code></pre>
+<p>
+  A client's <code>upgrade</code> command asks <code>POST /upgrade-plan</code> (2.20.0) for every
+  require of its <code>sanshain.yaml</code> at once and rewrites the pinned versions, and the
+  endpoints that move to a replacement, in the file. It records nothing and never commits: the
+  change is a diff to review and commit.
+</p>
+<pre><code>$ curl -s -X POST "$SANSHAIN_URL/upgrade-plan" -H "Authorization: Bearer $SANSHAIN_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"requires": [{"producername": "orders", "version": "1.5.0",
+         "endpoints": [{"method": "GET", "path": "/orders"}]}]}'
+{"plan": [{"producername": "orders", "api_type": "openapi", "version": "1.5.0", "found": true,
+  "upgrade": "1.11.0", "stability": "ga", "replaced": [], "deprecated": []}]}</code></pre>
 
 <h2>4. Deprecation and migration</h2>
 <p>Once a new major is GA, move Consumers off the old elements:</p>

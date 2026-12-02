@@ -834,6 +834,94 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
 
+  /upgrade-plan:
+    post:
+      operationId: upgradePlan
+      summary: What the requires of a sanshain.yaml can move to
+      x-auth: session-or-api-token
+      security:
+        - bearerToken: []
+      description: |
+        For a client's `upgrade` command (2.20.0): per require of a
+        `sanshain.yaml`, the newest version of the pinned line that breaks
+        none of the endpoints it names, by the rule of `X-Sanshain-Upgrade`:
+        each keeps its shape, changes only additively, or is deprecated with
+        an `x-sanshain-replaced-by` the version has, and then `replaced`
+        names where it moves. Records nothing, so a read-only token may ask.
+        At most 200 requires per call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              requires:
+                - producername: orders
+                  api_type: openapi
+                  version: 1.0.0
+                  endpoints:
+                    - { method: GET, path: /v1/orders }
+            schema:
+              type: object
+              required: [requires]
+              additionalProperties: false
+              properties:
+                requires:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [producername, version, endpoints]
+                    additionalProperties: false
+                    properties:
+                      producername: { type: string }
+                      api_type: { type: string, enum: [openapi, asyncapi, proto], default: openapi }
+                      version: { type: string, description: The pinned version. }
+                      endpoints:
+                        type: array
+                        items:
+                          type: object
+                          required: [method, path]
+                          properties:
+                            method: { type: string }
+                            path: { type: string }
+      responses:
+        "200":
+          description: |
+            `{plan: [{producername, api_type, version, found, upgrade, stability,
+            replaced: [{method, path, replaced_by: {method, path}}], deprecated:
+            [{method, path}]}]}`, one entry per require in the order sent.
+            `found` is false when the Producer or the pinned version is
+            unknown; `upgrade` is `null` when the Pin stays.
+          content:
+            application/json:
+              example:
+                plan:
+                  - producername: orders
+                    api_type: openapi
+                    version: 1.0.0
+                    found: true
+                    upgrade: 1.2.0
+                    stability: ga
+                    replaced:
+                      - method: GET
+                        path: /v1/orders
+                        replaced_by: { method: POST, path: /v2/orders/search }
+                    deprecated:
+                      - { method: GET, path: /v1/orders }
+        "400":
+          description: More than 200 requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: No valid session or API token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "422":
+          description: Request body has the wrong shape.
   /catalog/{systemname}:
     put:
       operationId: pushCatalog

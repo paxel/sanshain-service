@@ -3035,3 +3035,48 @@ async fn upgrades_allow_additive_changes_and_follow_replacements() {
     assert_eq!(at("2.0.0")["endpoints"][0]["change"], "removed");
     assert_eq!(at("2.0.0")["free"], false);
 }
+
+/// san-1055: the upgrade plan answers per require what it can move to, with
+/// the replacements, and records nothing.
+#[tokio::test]
+async fn the_upgrade_plan_answers_per_require_and_records_nothing() {
+    let ctx = setup().await;
+    let deprecated = spec_two_endpoints("1.1.0").replacen(
+        "  /users:\n    get:\n",
+        "  /users:\n    get:\n      deprecated: true\n      x-sanshain-replaced-by: { method: GET, path: /orders }\n",
+        1,
+    );
+    for spec in [spec_two_endpoints("1.0.0"), deprecated] {
+        let (status, body) = provide(&ctx, "svc", "ga", &spec).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/upgrade-plan",
+        Some(json!({"requires": [
+            {"producername": "svc", "version": "1.0.0", "endpoints": [{"method": "get", "path": "/users"}]},
+            {"producername": "svc", "version": "1.1.0", "endpoints": [{"method": "GET", "path": "/orders"}]},
+            {"producername": "ghost", "version": "1.0.0", "endpoints": []}
+        ]})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plan = as_json(&body)["plan"].clone();
+    assert_eq!(plan[0]["upgrade"], "1.1.0");
+    assert_eq!(
+        plan[0]["replaced"],
+        json!([{"method": "GET", "path": "/users", "replaced_by": {"method": "GET", "path": "/orders"}}])
+    );
+    assert_eq!(plan[1]["found"], true);
+    assert!(plan[1]["upgrade"].is_null(), "the newest version stays");
+    assert_eq!(plan[2]["found"], false);
+
+    let (_, _, body) = send(&ctx, "GET", "/report", None, &[]).await;
+    assert_eq!(
+        as_json(&body)["dependency_graph"].as_array().map(Vec::len),
+        Some(0),
+        "nothing recorded"
+    );
+}

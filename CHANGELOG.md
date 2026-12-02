@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The chart push takes the release's values yaml with the chart (`multipart/form-data`, parts `chart` and `values`); the values belong to that snapshot ([san-1046](https://github.com/paxel/sanshain-service/issues/167)).
 - A catalog push takes the build's Sanshain tag (`tag`): its periphery and context land in that sanshain-branch, shown in the release graph, never in the present day ([san-1052](https://github.com/paxel/sanshain-service/issues/173)).
 - `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation names its replacement; the provide refuses one this version does not have, and `review_spec` finds one on an operation that is not deprecated (`replacement_not_deprecated`) ([san-1054](https://github.com/paxel/sanshain-service/issues/175)).
+- `POST /upgrade-plan` answers, per require of a `sanshain.yaml`, the newest version none of its endpoints breaks in and the replacements to follow, without recording anything; the clients' `upgrade` command asks it ([san-1055](https://github.com/paxel/sanshain-service/issues/176)).
 - The chart paste on the Product page takes the values yaml and the Sanshain tag too ([san-1050](https://github.com/paxel/sanshain-service/issues/171)).
 
 ### Changed

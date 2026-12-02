@@ -962,6 +962,57 @@ pub async fn producer_versions(
     Ok(Json(versions))
 }
 
+/// The most Pins one upgrade plan answers (san-1055).
+const MAX_PLANNED_PINS: usize = 200;
+
+/// One require of `sanshain.yaml` in an upgrade plan request (san-1055).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlannedRequire {
+    pub producername: String,
+    #[serde(default)]
+    pub api_type: Option<ApiType>,
+    pub version: SemVer,
+    pub endpoints: Vec<BundleEndpoint>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpgradePlanRequest {
+    pub requires: Vec<PlannedRequire>,
+}
+
+/// `POST /upgrade-plan` (san-1055): per require of a `sanshain.yaml`, the
+/// newest version none of its endpoints breaks in and the replacements to
+/// follow, for a client's `upgrade` command. Records nothing, so a
+/// read-only token may ask.
+pub async fn upgrade_plan(
+    State(state): State<AppState>,
+    Json(payload): Json<UpgradePlanRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    if payload.requires.len() > MAX_PLANNED_PINS {
+        return Err(AppError::BadRequest(format!(
+            "an upgrade plan answers at most {MAX_PLANNED_PINS} requires"
+        )));
+    }
+    let requests: Vec<services::PlanRequest> = payload
+        .requires
+        .into_iter()
+        .map(|r| services::PlanRequest {
+            producer: r.producername,
+            api_type: r.api_type.unwrap_or(ApiType::OpenApi),
+            version: r.version,
+            endpoints: r
+                .endpoints
+                .into_iter()
+                .map(|e| (e.path, e.method))
+                .collect(),
+        })
+        .collect();
+    let plan = services::upgrade_plan(&state.repo, &requests).await?;
+    Ok(Json(serde_json::json!({ "plan": plan })))
+}
+
 /// The catalog push payload (#46): the system's Backstage `catalog-info.yaml`
 /// as text, and whether this is a trunk build (ADR-0004).
 #[derive(Deserialize)]

@@ -67,6 +67,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   version or Producer). A failed require records nothing; resolution never creates entities.
 - `POST /require-bundle`: several endpoints of one Producer at one pin, one merged document,
   shared schemas once; 410 names the missing endpoints.
+- `POST /upgrade-plan` (san-1055, `upgrade_plan` in `move_service.rs`): per require the
+  `X-Sanshain-Upgrade` version + `replaced`; records nothing; read-only token ok; ≤200.
 - ETag + `If-None-Match` → `304`. `X-Sanshain-Deprecated: true` on deprecated endpoints.
 - Free move (san-1031, `src/application/move_service.rs`): `X-Sanshain-Upgrade: <v>` (200 and 304)
   = newest newer version where no endpoint the Consumer requires of the Pin (recorded + this
