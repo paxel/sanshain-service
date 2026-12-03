@@ -221,7 +221,7 @@ test.describe("Sanshain 1.5.0 Features Integration Tests", () => {
     ].join("\n");
     const pushed = await request.put(`/catalog/${name}`, {
       headers: { Authorization: `Bearer ${token}` },
-      data: { catalog_info_yaml: catalog },
+      data: { catalog_info_yaml: catalog, trunk: true },
     });
     expect(pushed.ok()).toBeTruthy();
 

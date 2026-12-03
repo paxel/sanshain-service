@@ -30,7 +30,7 @@ info:
     **Only the canonical names** `producername` and `consumername` are
     accepted; the 1.x aliases `servicename` and `clientname` are rejected as
     unknown fields like every other branch-era leftover.
-  version: "2.19.0"
+  version: "2.20.0"
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.txt
@@ -298,13 +298,19 @@ paths:
       description: |
         A Helm pipeline pushes the umbrella `Chart.yaml` of a Product (2.18.0),
         with a full API token of a Product Maintainer of that Product or a
-        holder of `manage_producers`. The chart's own `version` keys a Product
-        snapshot: each dependency is a member (its `alias`, else its `name`)
+        holder of `manage_producers`. The query parameter `version` (2.20.0),
+        else the chart's own `version`, keys a Product snapshot: each dependency is a member (its `alias`, else its `name`)
         with the chart `version` it asks for, as written; the annotation
         `sanshain/sales-name` is the snapshot's sales name. The same version
         with other content replaces the snapshot, keeping a sales name or scope
         set on the Product page; the same content is a no-op. The highest chart
         version also sets the Product's members, as a pasted chart does.
+
+        With `multipart/form-data` (2.20.0) the body carries the parts `chart`
+        and `values`: the values the release is installed with decide which
+        dependencies are members (a dependency's `condition`, else its `tags`,
+        as in Helm) and belong to the snapshot, so other values are other
+        content. A raw body is the chart alone.
 
         The snapshot's API versions are read from `scope`: `main` (default) or
         a sanshain-branch, optionally `@<rfc3339>`; without an instant the
@@ -313,6 +319,9 @@ paths:
         ```
         curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10" \
           -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml
+        curl -X PUT "$SANSHAIN_URL/products/shop/chart?version=1.3.0" \
+          -H "Authorization: Bearer $SANSHAIN_TOKEN" \
+          -F chart=@Chart.yaml -F values=@values.yaml
         ```
       parameters:
         - name: name
@@ -323,11 +332,33 @@ paths:
           in: query
           required: false
           schema: { type: string }
+        - name: version
+          in: query
+          required: false
+          description: |
+            The release's real chart version (2.20.0), as CI calculates it; it
+            wins over the `version` in the body. SemVer 2.
+          schema: { type: string }
+        - name: tag
+          in: query
+          required: false
+          description: |
+            The release's Sanshain tag (2.20.0), a sanshain-branch: the snapshot
+            reads it live, so provides and requires on the tag after the push
+            count. Not together with `scope`; an unknown branch is `404`.
+          schema: { type: string }
       requestBody:
         required: true
         content:
           application/yaml:
             schema: { type: string }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [chart]
+              properties:
+                chart: { type: string, description: The umbrella Chart.yaml. }
+                values: { type: string, description: The values yaml of the release. }
       responses:
         "200":
           description: |
@@ -386,8 +417,9 @@ paths:
         `X-Sanshain-Version` (the Pin) and `X-Sanshain-Stability`
         (`ga` or `snapshot` — what actually answered), plus an `ETag`;
         `If-None-Match` yields `304 Not Modified` when unchanged. When a newer
-        version serves every endpoint this Consumer requires of the Pin in the
-        same shape, `X-Sanshain-Upgrade` names it (2.18.0): a free move.
+        version breaks none of the endpoints this Consumer requires of the Pin,
+        `X-Sanshain-Upgrade` names it (2.18.0; additive changes and named
+        replacements count since 2.20.0).
       parameters:
         - name: requires_hash
           in: query
@@ -802,6 +834,96 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
 
+  /upgrade-plan:
+    post:
+      operationId: upgradePlan
+      summary: What the requires of a sanshain.yaml can move to
+      x-auth: session-or-api-token
+      security:
+        - bearerToken: []
+      description: |
+        For a client's `upgrade` command (2.20.0): per require of a
+        `sanshain.yaml`, the newest version of the pinned line that breaks
+        none of the endpoints it names, by the rule of `X-Sanshain-Upgrade`:
+        each keeps its shape, changes only additively, or is deprecated with
+        an `x-sanshain-replaced-by` the version has, and then `replaced`
+        names where it moves. Requires of one Pin (same Producer, API type and
+        version) move together: their endpoints count as one set, and each
+        entry names only its own replacements. Records nothing, so a
+        read-only token may ask. At most 200 requires per call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              requires:
+                - producername: orders
+                  api_type: openapi
+                  version: 1.0.0
+                  endpoints:
+                    - { method: GET, path: /v1/orders }
+            schema:
+              type: object
+              required: [requires]
+              additionalProperties: false
+              properties:
+                requires:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [producername, version, endpoints]
+                    additionalProperties: false
+                    properties:
+                      producername: { type: string }
+                      api_type: { type: string, enum: [openapi, asyncapi, proto], default: openapi }
+                      version: { type: string, description: The pinned version. }
+                      endpoints:
+                        type: array
+                        items:
+                          type: object
+                          required: [method, path]
+                          properties:
+                            method: { type: string }
+                            path: { type: string }
+      responses:
+        "200":
+          description: |
+            `{plan: [{producername, api_type, version, found, upgrade, stability,
+            replaced: [{method, path, replaced_by: {method, path}}], deprecated:
+            [{method, path}]}]}`, one entry per require in the order sent.
+            `found` is false when the Producer or the pinned version is
+            unknown; `upgrade` is `null` when the Pin stays.
+          content:
+            application/json:
+              example:
+                plan:
+                  - producername: orders
+                    api_type: openapi
+                    version: 1.0.0
+                    found: true
+                    upgrade: 1.2.0
+                    stability: ga
+                    replaced:
+                      - method: GET
+                        path: /v1/orders
+                        replaced_by: { method: POST, path: /v2/orders/search }
+                    deprecated:
+                      - { method: GET, path: /v1/orders }
+        "400":
+          description: More than 200 requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: No valid session or API token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "422":
+          description: Request body has the wrong shape.
   /catalog/{systemname}:
     put:
       operationId: pushCatalog
@@ -850,8 +972,13 @@ paths:
         or missing `dependsOn` clears it, and a missing owner, description,
         source location or link list leaves that field empty. `trunk: true`
         updates the main graph and the dev graph; otherwise only the dev
-        graph. The context is one present-day fact per system, whatever the
-        stream. Sanshain-branches get the periphery copied when they are cut.
+        graph. The context is one present-day fact per system and only a
+        trunk push writes it (2.20.0). Sanshain-branches get the periphery
+        copied when they are cut; `tag` (2.20.0) names the build's Sanshain
+        tag, and a push on it writes that sanshain-branch's periphery and
+        context (plus the dev graph), never the present day. An unknown tag,
+        or a tag with `trunk`, is recorded in the dev graph only, with a
+        `Sanshain-Warning`. Services before 2.20.0 refuse `tag` (`422`).
         A push whose content matches what is recorded changes nothing.
 
         Any authenticated caller may push — the same bar as `/require`.
@@ -1309,7 +1436,7 @@ paths:
           content:
             application/json:
               example:
-                "version": "2.19.0"
+                "version": "2.20.0"
               schema:
                 type: object
                 properties:
@@ -1448,11 +1575,13 @@ components:
   headers:
     SanshainUpgrade:
       description: |
-        A free move (2.18.0): the newest version of the pinned line that serves
-        every endpoint this Consumer requires of the Pin (recorded and in this
-        call) in the same shape, so generated code stays the same and only
-        descriptions or examples may differ (AsyncAPI and proto: the same
-        bytes). It may cross a major. A GA Pin is offered GAs only; a snapshot
+        An upgrade (2.18.0): the newest version of the pinned line that breaks
+        none of the endpoints this Consumer requires of the Pin (recorded and
+        in this call). Each keeps its shape (descriptions or examples may
+        differ; AsyncAPI and proto: the same bytes), changes only additively
+        (OpenAPI, 2.20.0: e.g. a new response), or is deprecated with an
+        `x-sanshain-replaced-by` that this version has (2.20.0), which the
+        Consumer moves to. It may cross a major. A GA Pin is offered GAs only; a snapshot
         Pin GAs and snapshots. Absent when there is none. Information only:
         what is served is still the Pin, and it is not a `Sanshain-Warning`,
         so a strict build does not fail on it.
@@ -2009,7 +2138,13 @@ components:
           default: false
           description: |
             A trunk build (ADR-0004): the periphery updates the main graph as
-            well as the dev graph.
+            well as the dev graph, and the context is written.
+        tag:
+          type: string
+          description: |
+            The build's Sanshain tag (2.20.0), a sanshain-branch: the push
+            writes that branch's periphery and context instead of the present
+            day. Services before 2.20.0 answer `422` naming the field.
         annotations:
           type: array
           items:
@@ -2028,6 +2163,9 @@ components:
           type: string
         trunk:
           type: boolean
+        tag:
+          type: string
+          description: The Sanshain tag the push was recorded in (2.20.0); absent when none.
         resources:
           type: array
           description: The recorded refs, `resource:<namespace>/<name>`, lower-cased and sorted.

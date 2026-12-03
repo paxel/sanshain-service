@@ -962,6 +962,57 @@ pub async fn producer_versions(
     Ok(Json(versions))
 }
 
+/// The most Pins one upgrade plan answers (san-1055).
+const MAX_PLANNED_PINS: usize = 200;
+
+/// One require of `sanshain.yaml` in an upgrade plan request (san-1055).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlannedRequire {
+    pub producername: String,
+    #[serde(default)]
+    pub api_type: Option<ApiType>,
+    pub version: SemVer,
+    pub endpoints: Vec<BundleEndpoint>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpgradePlanRequest {
+    pub requires: Vec<PlannedRequire>,
+}
+
+/// `POST /upgrade-plan` (san-1055): per require of a `sanshain.yaml`, the
+/// newest version none of its endpoints breaks in and the replacements to
+/// follow, for a client's `upgrade` command. Records nothing, so a
+/// read-only token may ask.
+pub async fn upgrade_plan(
+    State(state): State<AppState>,
+    Json(payload): Json<UpgradePlanRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    if payload.requires.len() > MAX_PLANNED_PINS {
+        return Err(AppError::BadRequest(format!(
+            "an upgrade plan answers at most {MAX_PLANNED_PINS} requires"
+        )));
+    }
+    let requests: Vec<services::PlanRequest> = payload
+        .requires
+        .into_iter()
+        .map(|r| services::PlanRequest {
+            producer: r.producername,
+            api_type: r.api_type.unwrap_or(ApiType::OpenApi),
+            version: r.version,
+            endpoints: r
+                .endpoints
+                .into_iter()
+                .map(|e| (e.path, e.method))
+                .collect(),
+        })
+        .collect();
+    let plan = services::upgrade_plan(&state.repo, &requests).await?;
+    Ok(Json(serde_json::json!({ "plan": plan })))
+}
+
 /// The catalog push payload (#46): the system's Backstage `catalog-info.yaml`
 /// as text, and whether this is a trunk build (ADR-0004).
 #[derive(Deserialize)]
@@ -970,6 +1021,10 @@ pub struct CatalogPushRequest {
     pub catalog_info_yaml: String,
     #[serde(default)]
     pub trunk: bool,
+    /// The build's Sanshain tag (san-1052): its sanshain-branch keeps the
+    /// periphery and the context, the present day does not.
+    #[serde(default)]
+    pub tag: Option<String>,
     /// Annotations (#91) of the system, `scope: system` only.
     #[serde(default)]
     pub annotations: Vec<AnnotationEntry>,
@@ -986,11 +1041,12 @@ pub async fn push_catalog(
 ) -> Result<impl IntoResponse, AppError> {
     let annotations =
         services::accept_annotations(&payload.annotations, services::AnnotatedCall::SystemOnly)?;
-    let result = services::push_catalog(
+    let result = services::push_catalog_on_stream(
         &state.repo,
         &systemname,
         &payload.catalog_info_yaml,
         payload.trunk,
+        payload.tag.as_deref(),
     )
     .await?;
     // The call names the system whether or not its file was readable.
@@ -1016,7 +1072,7 @@ pub async fn push_catalog(
             ),
             service: Some(&result.system),
             action_type: Some("WRITE"),
-            stream: payload.trunk.then_some("trunk"),
+            stream: result.tag.as_deref().or(result.trunk.then_some("trunk")),
             ..Default::default()
         },
     )

@@ -83,7 +83,7 @@ test("a version shows its endpoint changes and a Consumer its free move", async 
 
   await page.goto(`/consumers.html?name=${consumer}`);
   await expect(page.locator('[data-move-proposal="1.1.0"]')).toContainText(
-    "nothing changes for the endpoints you require",
+    "none of the endpoints you require breaks",
     { timeout: 10000 },
   );
   const moves = page.locator("[data-pin-moves]");

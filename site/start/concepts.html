@@ -5,13 +5,25 @@
   track has the details.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.20.0</p>
+  <ul>
+    <li>
+      An OpenAPI <a href="glossary.html#snippet">snippet</a> keeps the top-level <code>security</code> and its schemes, the path's fields, the tags it uses and the top-level <code>x-</code> fields; an endpoint protected by a global rule no longer looks unauthenticated. Snippets stored before are cut again once when 2.20.0 starts.
+    </li>
+  </ul>
+</div>
+
 <h2>Producers and Consumers</h2>
 <p>
   A <a href="glossary.html#producer">Producer</a> publishes its complete API specification: OpenAPI,
   AsyncAPI or gRPC/Proto. A <a href="glossary.html#consumer">Consumer</a> does not take that
   document. It asks for the endpoints, channels or methods it actually calls and receives a document
   that contains nothing else: a <a href="glossary.html#snippet">snippet</a>, cut from the Producer's
-  spec with the schemas it references. Producer and Consumer are roles, not kinds of system: a
+  spec with the schemas it references. An OpenAPI snippet keeps what the spec says around the
+  operation where the Producer wrote it: the top-level <code>security</code> and its schemes, the
+  path's parameters, servers and summary, the tags the operation uses, <code>externalDocs</code>
+  and the <code>x-</code> fields. Producer and Consumer are roles, not kinds of system: a
   system is usually both, and Sanshain lists it once in each role.
 </p>
 <p>

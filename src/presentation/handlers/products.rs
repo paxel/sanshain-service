@@ -7,8 +7,8 @@ use crate::domain::models::User;
 use crate::domain::ports::NewAuditLog;
 use axum::{
     Extension, Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{FromRequest, Multipart, Path, Query, Request, State},
+    http::{StatusCode, header},
     response::IntoResponse,
 };
 use serde::Deserialize;
@@ -140,6 +140,12 @@ pub async fn remove_member(
 #[derive(Deserialize)]
 pub struct ImportChartRequest {
     pub chart_yaml: String,
+    /// The release's values (san-1050), as on the push.
+    #[serde(default)]
+    pub values_yaml: Option<String>,
+    /// The release's Sanshain tag (san-1050), as on the push.
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 fn listed(names: &[String]) -> String {
@@ -164,8 +170,12 @@ pub async fn import_chart(
     let report = services::push_product_chart(
         &state.repo,
         &name,
-        &payload.chart_yaml,
-        None,
+        services::ChartPush {
+            chart_yaml: &payload.chart_yaml,
+            values_yaml: payload.values_yaml.as_deref(),
+            tag: payload.tag.as_deref(),
+            ..Default::default()
+        },
         actor.as_deref(),
         false,
     )
@@ -205,24 +215,68 @@ async fn audit_chart(
 #[derive(Deserialize)]
 pub struct PushChartQuery {
     pub scope: Option<String>,
+    /// The release's real version (san-1045); wins over the chart's own.
+    pub version: Option<String>,
+    /// The release's Sanshain tag (san-1048), read live.
+    pub tag: Option<String>,
+}
+
+/// The parts of a multipart chart push (san-1046): `chart` and, optionally,
+/// `values`.
+async fn chart_parts(mut form: Multipart) -> Result<(String, Option<String>), AppError> {
+    let bad = |e: axum::extract::multipart::MultipartError| AppError::BadRequest(e.body_text());
+    let (mut chart, mut values) = (None, None);
+    while let Some(field) = form.next_field().await.map_err(bad)? {
+        match field.name() {
+            Some("chart") => chart = Some(field.text().await.map_err(bad)?),
+            Some("values") => values = Some(field.text().await.map_err(bad)?),
+            _ => {}
+        }
+    }
+    let chart = chart.ok_or_else(|| {
+        AppError::BadRequest("the multipart form has no part named chart".to_string())
+    })?;
+    Ok((chart, values))
 }
 
 /// `PUT /products/{name}/chart` (san-1033): a Helm pipeline pushes the
-/// umbrella `Chart.yaml` as the body, with a full API token of a Product
+/// umbrella `Chart.yaml` as the body, or as `multipart/form-data` with the
+/// parts `chart` and `values` (san-1046), with a full API token of a Product
 /// Maintainer or a holder of `manage_producers`.
 pub async fn push_chart(
     State(state): State<AppState>,
     user: Option<Extension<User>>,
     Path(name): Path<String>,
     Query(query): Query<PushChartQuery>,
-    body: String,
+    request: Request,
 ) -> Result<impl IntoResponse, AppError> {
+    let multipart = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim_start().starts_with("multipart/form-data"));
+    let (chart, values) = if multipart {
+        let form = Multipart::from_request(request, &state)
+            .await
+            .map_err(|e| AppError::BadRequest(e.body_text()))?;
+        chart_parts(form).await?
+    } else {
+        let body = String::from_request(request, &state)
+            .await
+            .map_err(|e| AppError::BadRequest(e.body_text()))?;
+        (body, None)
+    };
     let actor = user.as_ref().map(|u| u.username.clone());
     let report = services::push_product_chart(
         &state.repo,
         &name,
-        &body,
-        query.scope.as_deref(),
+        services::ChartPush {
+            chart_yaml: &chart,
+            values_yaml: values.as_deref(),
+            version: query.version.as_deref(),
+            scope: query.scope.as_deref(),
+            tag: query.tag.as_deref(),
+        },
         actor.as_deref(),
         true,
     )
@@ -258,6 +312,9 @@ pub struct EditSnapshotRequest {
     pub sales_name: Option<Option<String>>,
     #[serde(default)]
     pub scope: Option<String>,
+    /// Another chart version for the snapshot (san-1045).
+    #[serde(default)]
+    pub chart_version: Option<String>,
 }
 
 /// A field that is present, `null` included, is `Some`.
@@ -268,7 +325,8 @@ where
     Ok(Some(Option::<String>::deserialize(deserializer)?))
 }
 
-/// Set a snapshot's sales name or scope; a later push keeps them.
+/// Set a snapshot's sales name, scope or version; a later push keeps the
+/// sales name and the scope.
 pub async fn edit_snapshot(
     State(state): State<AppState>,
     user: Option<Extension<User>>,
@@ -279,8 +337,11 @@ pub async fn edit_snapshot(
         &state.repo,
         &name,
         &version,
-        payload.sales_name.as_ref().map(|n| n.as_deref()),
-        payload.scope.as_deref(),
+        services::SnapshotEdit {
+            sales_name: payload.sales_name.as_ref().map(|n| n.as_deref()),
+            scope: payload.scope.as_deref(),
+            chart_version: payload.chart_version.as_deref(),
+        },
     )
     .await?;
     record(
@@ -288,7 +349,8 @@ pub async fn edit_snapshot(
         user,
         "EDIT_PRODUCT_SNAPSHOT",
         &format!(
-            "Set snapshot {version} of Product '{name}': sales name {}, scope {}",
+            "Set snapshot {version} of Product '{name}': version {}, sales name {}, scope {}",
+            snapshot.chart_version,
             snapshot.sales_name.as_deref().unwrap_or("none"),
             snapshot.scope
         ),

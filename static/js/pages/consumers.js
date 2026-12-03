@@ -367,14 +367,27 @@ async function showClientDependencies(clientName) {
  */
 function pinMovesHtml(m) {
   if (m.newer.length === 0) return "";
+  /** @type {Record<string, string>} */
   const tone = {
     unchanged: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    compatible: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    replaced: "bg-amber-50 text-amber-700 border-amber-200",
     changed: "bg-indigo-50 text-indigo-700 border-indigo-200",
     removed: "bg-red-50 text-red-700 border-red-200",
   };
   const proposal = m.proposal
     ? `<div class="mt-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800" data-move-proposal="${escapeHtml(m.proposal.version)}">
-        Move to <span class="font-mono font-semibold">${escapeHtml(m.proposal.version)}</span>: nothing changes for the endpoints you require.${
+        Move to <span class="font-mono font-semibold">${escapeHtml(m.proposal.version)}</span>: none of the endpoints you require breaks.${
+          (m.proposal.replaced ?? []).length
+            ? ` Move ${(m.proposal.replaced ?? [])
+                .map((e) =>
+                  escapeHtml(
+                    `${e.method} ${e.path} to ${e.replaced_by.method} ${e.replaced_by.path}`,
+                  ),
+                )
+                .join(", ")}.`
+            : ""
+        }${
           m.proposal.deprecated.length
             ? ` <span class="text-amber-700">Deprecated there: ${m.proposal.deprecated
                 .map((e) => escapeHtml(`${e.method} ${e.path}`))
@@ -393,7 +406,7 @@ function pinMovesHtml(m) {
         <ul class="pl-3 mt-0.5 space-y-0.5">${v.endpoints
           .map(
             (e) =>
-              `<li class="flex items-center gap-2 text-xs"><span class="px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase ${tone[e.change]}">${e.change}</span><span class="font-mono">${escapeHtml(e.method)} ${escapeHtml(e.path)}</span>${e.deprecated ? '<span class="text-[10px] text-amber-600 font-bold uppercase">deprecated</span>' : ""}</li>`,
+              `<li class="flex items-center gap-2 text-xs"><span class="px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase ${tone[e.change] ?? ""}">${escapeHtml(e.change)}</span><span class="font-mono">${escapeHtml(e.method)} ${escapeHtml(e.path)}</span>${e.replaced_by ? `<span class="font-mono text-amber-700">→ ${escapeHtml(`${e.replaced_by.method} ${e.replaced_by.path}`)}</span>` : ""}${e.deprecated ? '<span class="text-[10px] text-amber-600 font-bold uppercase">deprecated</span>' : ""}</li>`,
           )
           .join("")}</ul>
       </li>`,

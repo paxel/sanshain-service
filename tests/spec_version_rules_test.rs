@@ -2642,3 +2642,461 @@ async fn product_snapshots_from_chart_pushes_describe_and_compare_releases() {
     let (status, _) = push_chart(&ctx, "shop", "", &chart("1.3", "")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// san-1045: the pushed `version` wins over the chart's own; the page moves a
+/// snapshot to another version, never onto one that is taken.
+#[tokio::test]
+async fn the_pushed_version_keys_the_snapshot_and_the_page_moves_it() {
+    let ctx = setup().await;
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products",
+        Some(json!({"name": "shop"})),
+        &[],
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let placeholder =
+        "apiVersion: v2\nname: shop\nversion: 0.0.0\ndependencies:\n  - name: orders\n";
+    let (status, body) = push_chart(&ctx, "shop", "?version=3.1.0", placeholder).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["chart_version"], "3.1.0");
+    let unversioned = "apiVersion: v2\nname: shop\ndependencies:\n  - name: orders\n";
+    let (status, body) = push_chart(&ctx, "shop", "?version=3.2.0", unversioned).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["chart_version"], "3.2.0");
+    let (status, body) = push_chart(&ctx, "shop", "", placeholder).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["chart_version"], "0.0.0",
+        "without the parameter the chart's own"
+    );
+    let (status, _) = push_chart(&ctx, "shop", "?version=three", placeholder).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _, body) = send(
+        &ctx,
+        "PUT",
+        "/admin/products/shop/snapshots/3.2.0",
+        Some(json!({"chart_version": "3.3.0"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(as_json(&body)["chart_version"], "3.3.0");
+    let (_, _, body) = send(&ctx, "GET", "/admin/products/shop/snapshots", None, &[]).await;
+    let versions: Vec<String> = as_json(&body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["chart_version"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(versions, ["3.3.0", "3.1.0", "0.0.0"]);
+
+    let (status, _, _) = send(
+        &ctx,
+        "PUT",
+        "/admin/products/shop/snapshots/3.3.0",
+        Some(json!({"chart_version": "3.1.0"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "3.1.0 is taken");
+    let (status, _, _) = send(
+        &ctx,
+        "PUT",
+        "/admin/products/shop/snapshots/3.3.0",
+        Some(json!({"chart_version": "next"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// A multipart chart push: the parts `chart` and, when given, `values`.
+#[cfg(test)]
+async fn push_chart_with_values(
+    ctx: &TestContext,
+    product: &str,
+    query: &str,
+    parts: &[(&str, &str)],
+) -> (StatusCode, Value) {
+    let boundary = "sanshain-test-boundary";
+    let mut body = String::new();
+    for (name, text) in parts {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{name}.yaml\"\r\nContent-Type: application/yaml\r\n\r\n{text}\r\n"
+        ));
+    }
+    body.push_str(&format!("--{boundary}--\r\n"));
+    let request = Request::builder()
+        .method("PUT")
+        .uri(format!("/products/{product}/chart{query}"))
+        .header("Authorization", format!("Bearer {}", ctx.token))
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let response = ctx.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// san-1046, san-1047: the values come with the chart, decide the members
+/// and belong to the snapshot.
+#[tokio::test]
+async fn the_values_pushed_with_the_chart_decide_the_members() {
+    let ctx = setup().await;
+    for producer in ["orders", "billing", "search"] {
+        let payload = json!({"producername": producer, "stability": "ga",
+            "openapi_yaml": spec_two_endpoints("1.0.0")});
+        let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products",
+        Some(json!({"name": "shop"})),
+        &[],
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let chart = "apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - name: orders\n  - name: billing\n    condition: billing.enabled\n  - name: search\n    tags: [search]\n";
+    let off = "billing:\n  enabled: false\ntags:\n  search: false\n";
+    let (status, body) =
+        push_chart_with_values(&ctx, "shop", "", &[("chart", chart), ("values", off)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["outcome"], "created");
+    assert_eq!(body["members"]["added"], json!(["orders"]));
+    let (_, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/1.0.0",
+        None,
+        &[],
+    )
+    .await;
+    let systems: Vec<String> = as_json(&body)["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["system"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(systems, ["orders"]);
+
+    let (_, body) =
+        push_chart_with_values(&ctx, "shop", "", &[("chart", chart), ("values", off)]).await;
+    assert_eq!(body["outcome"], "unchanged");
+    let on = "billing:\n  enabled: true\n";
+    let (_, body) =
+        push_chart_with_values(&ctx, "shop", "", &[("chart", chart), ("values", on)]).await;
+    assert_eq!(
+        body["outcome"], "replaced",
+        "other values are other content"
+    );
+    assert_eq!(body["members"]["added"], json!(["billing", "search"]));
+
+    let (status, _) = push_chart_with_values(&ctx, "shop", "", &[("values", on)]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "no chart part");
+    let (status, _) = push_chart_with_values(
+        &ctx,
+        "shop",
+        "",
+        &[("chart", chart), ("values", "billing: [unclosed")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "unreadable values");
+}
+
+/// san-1048: a chart pushed with a Sanshain tag reads that sanshain-branch
+/// live, so a provide on the tag after the chart counts.
+#[tokio::test]
+async fn a_tagged_chart_reads_its_sanshain_branch_live() {
+    let ctx = setup().await;
+    let payload = json!({"producername": "orders", "stability": "ga", "trunk": true,
+        "openapi_yaml": spec_two_endpoints("1.0.0")});
+    let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    for (uri, payload) in [
+        ("/admin/products", json!({"name": "shop"})),
+        ("/admin/branches", json!({"name": "rel-1"})),
+    ] {
+        let (status, _, body) = send(&ctx, "POST", uri, Some(payload), &[]).await;
+        assert!(status.is_success(), "{uri}: {body}");
+    }
+    let chart = "apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - name: orders\n";
+    let (status, body) = push_chart(&ctx, "shop", "?tag=rel-1", chart).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let payload = json!({"producername": "orders", "stability": "ga", "tag": "rel-1",
+        "openapi_yaml": spec_two_endpoints("1.1.0")});
+    let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+
+    let (status, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/1.0.0",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let sheet = as_json(&body);
+    assert_eq!(sheet["scope"], "rel-1", "live: no instant");
+    let provided: Vec<&str> = sheet["members"][0]["provides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["version"].as_str().unwrap())
+        .collect();
+    assert!(provided.contains(&"1.1.0"), "{sheet}");
+
+    let (status, _) = push_chart(&ctx, "shop", "?tag=rel-1&scope=main", chart).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "tag and scope");
+    let (status, _) = push_chart(&ctx, "shop", "?tag=nope", chart).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "unknown tag");
+    let (status, _) = push_chart(&ctx, "shop", "?tag=main", chart).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "main is no tag");
+}
+
+/// san-1049: the sheet shows each member's latest provide and latest
+/// require, and marks a require of a service that is not in the release.
+#[tokio::test]
+async fn the_sheet_shows_the_latest_lines_and_marks_requires_outside_the_release() {
+    let ctx = setup().await;
+    for (producer, version) in [
+        ("orders", "1.0.0"),
+        ("orders", "1.1.0"),
+        ("billing", "1.0.0"),
+    ] {
+        let payload = json!({"producername": producer, "stability": "ga", "trunk": true,
+            "openapi_yaml": spec_two_endpoints(version)});
+        let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    for (producer, version) in [("orders", "1.1.0"), ("billing", "1.0.0")] {
+        let (status, _, body) = send(
+            &ctx,
+            "GET",
+            &format!("/require?consumername=web&producername={producer}&version={version}&path=/users&method=GET&trunk=true"),
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products",
+        Some(json!({"name": "shop"})),
+        &[],
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let chart = "apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - name: orders\n  - name: web\n";
+    let (status, body) = push_chart(&ctx, "shop", "", chart).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/1.0.0",
+        None,
+        &[],
+    )
+    .await;
+    let sheet = as_json(&body);
+    let member = |name: &str| {
+        sheet["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["system"] == name)
+            .cloned()
+            .unwrap()
+    };
+    let orders = member("orders");
+    assert_eq!(orders["provides"].as_array().unwrap().len(), 1, "{orders}");
+    assert_eq!(orders["provides"][0]["version"], "1.1.0");
+    let web = member("web");
+    let pin = |producer: &str| {
+        web["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["producer"] == producer)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(pin("orders")["outside_release"], false);
+    assert_eq!(pin("orders")["shipped"], "1.1.0");
+    assert_eq!(pin("billing")["outside_release"], true, "{web}");
+    assert!(pin("billing")["shipped"].is_null());
+}
+
+/// san-1050: the page paste takes the values and the Sanshain tag.
+#[tokio::test]
+async fn the_paste_takes_values_and_a_sanshain_tag() {
+    let ctx = setup().await;
+    for producer in ["orders", "billing"] {
+        let payload = json!({"producername": producer, "stability": "ga", "trunk": true,
+            "openapi_yaml": spec_two_endpoints("1.0.0")});
+        let (status, _, body) = send(&ctx, "POST", "/provide", Some(payload), &[]).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    for (uri, payload) in [
+        ("/admin/products", json!({"name": "shop"})),
+        ("/admin/branches", json!({"name": "rel-2"})),
+    ] {
+        let (status, _, body) = send(&ctx, "POST", uri, Some(payload), &[]).await;
+        assert!(status.is_success(), "{uri}: {body}");
+    }
+    let chart = "apiVersion: v2\nname: shop\nversion: 2.0.0\ndependencies:\n  - name: orders\n  - name: billing\n    condition: billing.enabled\n";
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/products/shop/chart",
+        Some(json!({"chart_yaml": chart, "values_yaml": "billing:\n  enabled: false\n", "tag": "rel-2"})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(as_json(&body)["members"]["added"], json!(["orders"]));
+    let (_, _, body) = send(
+        &ctx,
+        "GET",
+        "/admin/products/shop/snapshots/2.0.0",
+        None,
+        &[],
+    )
+    .await;
+    let sheet = as_json(&body);
+    assert_eq!(sheet["scope"], "rel-2");
+    assert_eq!(sheet["members"].as_array().unwrap().len(), 1);
+}
+
+/// san-1053: an upgrade may add to the required endpoints and follows a
+/// deprecation's named replacement; a removal still stops it.
+#[tokio::test]
+async fn upgrades_allow_additive_changes_and_follow_replacements() {
+    let ctx = setup().await;
+    let base = |version: &str, users: &str, extra: &str| {
+        format!(
+            "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: {version}\npaths:\n  /users:\n    get:\n{users}      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  id: {{ type: string }}\n{extra}"
+        )
+    };
+    let added_field = "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: 1.1.0\npaths:\n  /users:\n    get:\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  id: { type: string }\n                  name: { type: string }\n        '404':\n          description: Missing\n".to_string();
+    let replaced = added_field.replace("version: 1.1.0", "version: 1.2.0").replacen(
+        "    get:\n",
+        "    get:\n      deprecated: true\n      x-sanshain-replaced-by: { method: GET, path: /v2/users }\n",
+        1,
+    ) + "  /v2/users:\n    get:\n      responses:\n        '200':\n          description: OK\n";
+    let removed = "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: 2.0.0\npaths:\n  /v2/users:\n    get:\n      responses:\n        '200':\n          description: OK\n".to_string();
+    for (version, spec) in [
+        ("1.0.0", base("1.0.0", "", "")),
+        ("1.1.0", added_field.clone()),
+        ("1.2.0", replaced),
+        ("2.0.0", removed),
+    ] {
+        let (status, body) = provide(&ctx, "svc", "ga", &spec).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{version}: {body}");
+    }
+
+    let (status, headers, _) = require(&ctx, "web", "svc", "1.0.0", "/users", "GET").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers["x-sanshain-upgrade"], "1.2.0",
+        "2.0.0 removes /users without a replacement there"
+    );
+    let (_, _, body) = send(&ctx, "GET", "/admin/consumers/web/moves", None, &[]).await;
+    let moves = as_json(&body);
+    let proposal = &moves[0]["proposal"];
+    assert_eq!(proposal["version"], "1.2.0");
+    assert_eq!(
+        proposal["replaced"],
+        json!([{"method": "GET", "path": "/users", "replaced_by": {"method": "GET", "path": "/v2/users"}}])
+    );
+    let newer = moves[0]["newer"].as_array().unwrap();
+    let at = |v: &str| newer.iter().find(|c| c["version"] == v).cloned().unwrap();
+    assert_eq!(at("1.1.0")["endpoints"][0]["change"], "compatible");
+    assert_eq!(at("1.1.0")["free"], true);
+    assert_eq!(at("1.2.0")["endpoints"][0]["change"], "replaced");
+    assert_eq!(at("2.0.0")["endpoints"][0]["change"], "removed");
+    assert_eq!(at("2.0.0")["free"], false);
+}
+
+/// san-1055: the upgrade plan answers per require what it can move to, with
+/// the replacements, and records nothing.
+#[tokio::test]
+async fn the_upgrade_plan_answers_per_require_and_records_nothing() {
+    let ctx = setup().await;
+    let deprecated = spec_two_endpoints("1.1.0").replacen(
+        "  /users:\n    get:\n",
+        "  /users:\n    get:\n      deprecated: true\n      x-sanshain-replaced-by: { method: GET, path: /orders }\n",
+        1,
+    );
+    for spec in [spec_two_endpoints("1.0.0"), deprecated] {
+        let (status, body) = provide(&ctx, "svc", "ga", &spec).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/upgrade-plan",
+        Some(json!({"requires": [
+            {"producername": "svc", "version": "1.0.0", "endpoints": [{"method": "get", "path": "/users"}]},
+            {"producername": "svc", "version": "1.1.0", "endpoints": [{"method": "GET", "path": "/orders"}]},
+            {"producername": "ghost", "version": "1.0.0", "endpoints": []}
+        ]})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plan = as_json(&body)["plan"].clone();
+    assert_eq!(plan[0]["upgrade"], "1.1.0");
+    assert_eq!(
+        plan[0]["replaced"],
+        json!([{"method": "GET", "path": "/users", "replaced_by": {"method": "GET", "path": "/orders"}}])
+    );
+    assert_eq!(plan[1]["found"], true);
+    assert!(plan[1]["upgrade"].is_null(), "the newest version stays");
+    assert_eq!(plan[2]["found"], false);
+
+    // Two requires of one Pin move together: /orders stays in 1.1.0, but
+    // /users moves to its replacement, so both requires get 1.1.0 or none.
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/upgrade-plan",
+        Some(json!({"requires": [
+            {"producername": "svc", "version": "1.0.0", "endpoints": [{"method": "GET", "path": "/users"}]},
+            {"producername": "svc", "version": "1.0.0", "endpoints": [{"method": "GET", "path": "/orders"}]}
+        ]})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plan = as_json(&body)["plan"].clone();
+    assert_eq!(plan[0]["upgrade"], plan[1]["upgrade"], "{plan}");
+    assert_eq!(plan[1]["upgrade"], "1.1.0");
+    assert_eq!(plan[0]["replaced"].as_array().map(Vec::len), Some(1));
+    assert_eq!(plan[1]["replaced"], json!([]), "only its own endpoints");
+
+    let (_, _, body) = send(&ctx, "GET", "/report", None, &[]).await;
+    assert_eq!(
+        as_json(&body)["dependency_graph"].as_array().map(Vec::len),
+        Some(0),
+        "nothing recorded"
+    );
+}

@@ -2,7 +2,7 @@
 <p class="lede">
   The Maven plugin <code>sanshain-maven-plugin</code> reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and runs provide, require and the
-  catalog push as Maven goals. This page describes version <code>2.5.1</code>; the source is
+  catalog push as Maven goals. This page describes version <code>2.6.0</code>; the source is
   <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>. Under
   Options, the Since line of each option names the plugin version whose changelog entry introduced the
   option.
@@ -11,15 +11,16 @@
 <h2 id="install">Install</h2>
 <p>
   The plugin is on Maven Central as
-  <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.5.1</code>. It needs Java 11 or later and
+  <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.6.0</code>. It needs Java 11 or later and
   Maven 3.6.3 or later, and it speaks Sanshain Service 2.x. The catalog goal and
-  <code>format: openapi</code> need 2.4.0 or later, the build's origin is stored from 2.9.0, and
-  annotations need 2.13.0 or later. Bind the goals in <code>pom.xml</code>:
+  <code>format: openapi</code> need 2.4.0 or later, the build's origin is stored from 2.9.0,
+  annotations need 2.13.0 or later, and the git branches and the require-set hash 2.18.0 or later.
+  Bind the goals in <code>pom.xml</code>:
 </p>
 <pre><code>&lt;plugin&gt;
     &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
     &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-    &lt;version&gt;2.5.1&lt;/version&gt;
+    &lt;version&gt;2.6.0&lt;/version&gt;
     &lt;executions&gt;
         &lt;execution&gt;
             &lt;phase&gt;initialize&lt;/phase&gt;
@@ -47,10 +48,15 @@
 <pre><code>mvn sanshain:provide
 mvn sanshain:require
 mvn sanshain:catalog
+mvn sanshain:upgrade            # moves the pins in sanshain.yaml (2.7.0)
 mvn verify                      # runs the goals bound to initialize</code></pre>
 <p>
+  <code>upgrade</code> (2.7.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
+</p>
+<p>
   The goals also run without a <code>pom.xml</code>; then name the plugin in full, for example
-  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.5.1:provide</code>, and
+  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.6.0:provide</code>, and
   <code>sanshain.yaml</code> is read from the current directory. Properties are Maven properties:
   <code>-Dsanshain.ga=true</code> anywhere on the command line, or the same name in the
   <code>&lt;configuration&gt;</code> of the plugin (the element names are in the
@@ -74,6 +80,13 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     <code>outputDirectory</code>, default <code>target/generated-sources/sanshain</code> under the
     project; the directory is created when missing. An entry without endpoints warns
     <code>No endpoints defined for service: &lt;name&gt;</code> and is skipped.
+    Every require and bundle sends <code>requires_hash</code>, the hash of the
+    <code>requires</code> section, from which the service numbers the Consumer's
+    <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>; a
+    <code>requires</code> section without endpoints sends none. A service before 2.18.0 refuses it;
+    the plugin then warns once, <code>Sanshain Service before 2.18.0 does not take the require-set
+    hash; requiring without it</code>, repeats the call without it and leaves it out for the rest of
+    the goal.
   </li>
   <li>
     <strong>catalog</strong> pushes the file named by <code>catalogInfo</code> to
@@ -223,7 +236,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">P R. This build belongs to the named sanshain-branch. Catalog accepts it but never sends a tag.</p>
+    <p class="option-meaning">P R C. This build belongs to the named sanshain-branch. Catalog sends it since 2.7.0.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.compression</code> (<code>compression</code>)</p>
@@ -420,6 +433,20 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dd>2.4.0</dd>
     </dl>
     <p class="option-meaning">P. Origin: one line of intent.</p>
+  </div>
+  <div class="option">
+    <p class="option-name"><code>sanshain.branch</code> (<code>branch</code>)</p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd><code>SANSHAIN_BRANCH</code></dd>
+      <dt>sanshain.yaml</dt>
+      <dd>—</dd>
+      <dt>Default</dt>
+      <dd>the runner's branch, else the repository's git <code>HEAD</code> file</dd>
+      <dt>Since</dt>
+      <dd>2.6.0</dd>
+    </dl>
+    <p class="option-meaning">P. Origin: the git branch the build was built from. See <a href="#origin">Origin</a>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>-DNAME=value</code></p>
@@ -652,7 +679,8 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   </li>
   <li>
     <strong>Origin</strong>: per field, the property, then the <code>SANSHAIN_*</code> variable,
-    then (build and change URL only) the runner's variable. Empty values count as unset.
+    then (build and change URL and branch only) the runner's variable, then (branch only) the
+    repository's git <code>HEAD</code> file. Empty values count as unset.
   </li>
   <li>
     <strong>Placeholders</strong>: the Maven property <code>NAME</code>, then the JVM system property
@@ -691,7 +719,8 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   <li>
     <code>-Dsanshain.tag=&lt;branch&gt;</code> or <code>SANSHAIN_TAG=&lt;branch&gt;</code> marks a
     <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a> build; provide and
-    require send the tag, the catalog push does not.
+    require send the tag, and so does the catalog push (2.7.0; Sanshain Service 2.20.0 keeps it in
+    that sanshain-branch, an older one gets the push again without it, with a warning).
   </li>
   <li>
     Both set: the goal warns
@@ -715,6 +744,24 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   limits are the service's to check. A service before 2.9.0 refuses the fields; the plugin warns
   <code>Sanshain Service before 2.9.0 does not take the build's origin; providing without it</code>
   and repeats the provide without them.
+</p>
+<p>
+  The origin also carries the git branches, as <code>git_branch</code> and
+  <code>git_target_branch</code>. The source branch is <code>-Dsanshain.branch</code>, then
+  <code>SANSHAIN_BRANCH</code>, then the runner's variable (GitHub <code>GITHUB_HEAD_REF</code> on
+  a pull request build, else <code>GITHUB_REF_NAME</code>; GitLab
+  <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>; Jenkins
+  <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>), and as the last resort the
+  repository's git <code>HEAD</code> file: the plugin walks up from the project directory to
+  <code>.git</code>, follows a <code>.git</code> file's <code>gitdir:</code> line, and takes the
+  branch from <code>ref: refs/heads/&lt;name&gt;</code>. The plugin reads git only for this, the
+  branch name of a provide's origin, from the <code>HEAD</code> file; it never starts a git
+  process. A detached HEAD, no repository or an unreadable file gives no branch, without a
+  warning. The target branch comes from the runner alone: <code>GITHUB_BASE_REF</code>,
+  <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or Jenkins <code>CHANGE_TARGET</code>, else
+  none. A service before 2.18.0 refuses the two fields; the plugin warns
+  <code>Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>
+  and repeats the provide without only those two, the rest of the origin stays.
 </p>
 
 <h2 id="annotations">Annotations</h2>
@@ -927,6 +974,18 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         <a href="#annotations">Annotations</a>).</td>
     </tr>
     <tr>
+      <td>Service too old for the git branches (before 2.18.0)</td>
+      <td><code>Sanshain Service before 2.18.0 does not take the git branch; providing without
+        it</code>; the provide is repeated without <code>git_branch</code> and
+        <code>git_target_branch</code> (see <a href="#origin">Origin</a>).</td>
+    </tr>
+    <tr>
+      <td>Service too old for the require-set hash (before 2.18.0)</td>
+      <td><code>Sanshain Service before 2.18.0 does not take the require-set hash; requiring
+        without it</code>, once; the call is repeated without <code>requires_hash</code> (see
+        <a href="#commands">Commands</a>).</td>
+    </tr>
+    <tr>
       <td>Unknown field in <code>sanshain.yaml</code></td>
       <td>A cat once per goal:
         <code>sanshain.yaml: unknown field 'catalogInf' - ignored</code>; under strict
@@ -1034,7 +1093,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         &lt;plugin&gt;
             &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
             &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-            &lt;version&gt;2.5.1&lt;/version&gt;
+            &lt;version&gt;2.6.0&lt;/version&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;phase&gt;initialize&lt;/phase&gt;
@@ -1108,7 +1167,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         &lt;plugin&gt;
             &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
             &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-            &lt;version&gt;2.5.1&lt;/version&gt;
+            &lt;version&gt;2.6.0&lt;/version&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;phase&gt;initialize&lt;/phase&gt;
@@ -1214,4 +1273,4 @@ mvn verify</code></pre>
   the trunk switch.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-maven-plugin 2.5.1.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-maven-plugin 2.6.0.</p>

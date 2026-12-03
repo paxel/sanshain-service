@@ -8,16 +8,17 @@
 </p>
 
 <div class="callout">
-  <p class="eyebrow">What changed in 2.19.0</p>
+  <p class="eyebrow">What changed in 2.20.0</p>
   <ul>
     <li>
-      The landing page introduces <a href="mcp.html">MCP</a> while it is on, with links to a read-only token and to how an assistant connects.
-    </li>
-    <li>
-      A new token comes with ready-to-paste setup on <a href="#the-account-page">the account page</a>: Maven <code>settings.xml</code> and the shell variables for a full token, Claude Code and VS Code / GitHub Copilot for a read-only one.
+      A Product release takes the version CI calculated (<code>version=</code>), the release's
+      values file (disabled services are no members) and its Sanshain tag, read live; the release
+      sheet shows each member's latest provide and Pin and marks Pins outside the release
+      (<a href="#product-releases">Releases</a>).
     </li>
   </ul>
 </div>
+
 
 <h2>The landing page and the validator</h2>
 <p>
@@ -317,7 +318,17 @@
   range), a sales name and the graph its API versions are read from. Only the highest chart
   version sets the members, so a hotfix of <code>1.2.1</code> after <code>1.3.0</code> stores its
   release and leaves the Product as it is. Pushing the same version with other content replaces
-  the snapshot; the same content changes nothing.
+  the snapshot; the same content changes nothing. CI usually calculates the real version and leaves
+  a placeholder in the committed chart: the push names it with <code>version=</code> (2.20.0), which
+  wins over the chart's own.
+</p>
+<p>
+  An umbrella chart often lists every service and lets the values switch some off. The push sends
+  the release's values file with the chart (2.20.0), and only what Helm would deploy is a member:
+  a dependency's <code>condition</code> (the first of its paths that holds a boolean) decides,
+  else its <code>tags</code> (off when one is set false and none true), else it is on. The values
+  belong to the snapshot, so the same chart with other values replaces it. A paste on the Product
+  page takes the values and the Sanshain tag in fields of their own.
 </p>
 <pre><code># Chart.yaml of the umbrella chart
 apiVersion: v2
@@ -331,23 +342,32 @@ dependencies:
   - name: webshop
     version: ~4.1.0
 
+# values.yaml of the release
+billing:
+  enabled: false
+
 # in the release pipeline, after the chart is published
-curl -X PUT "$SANSHAIN_URL/products/shop/chart?scope=release-2026-10" \
-  -H "Authorization: Bearer $SANSHAIN_TOKEN" --data-binary @Chart.yaml</code></pre>
+curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$CHART_VERSION" \
+  -H "Authorization: Bearer $SANSHAIN_TOKEN" -F chart=@Chart.yaml -F values=@values.yaml</code></pre>
 <p>
-  The <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
+  A release belongs to its Sanshain tag: the push names it with <code>tag=</code> (2.20.0), and the
+  snapshot reads that sanshain-branch <em>live</em>, so a service that provides or requires on the
+  tag after the chart was pushed is still part of the release. Otherwise the
+  <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
   name it, otherwise it is <code>main</code> at the moment of the push, and a scope without an
   instant is frozen when it is set, so a shipped release keeps showing what it shipped. A
-  Maintainer can change the sales name and the scope on the release sheet; a later push of the
-  same chart version keeps both.
+  Maintainer can change the version, the sales name and the scope on the release sheet; a later
+  push of the same chart version keeps the sales name and the scope. A version that already has a
+  snapshot is refused.
 </p>
 <p>
   The <strong>release sheet</strong> describes the snapshot as a whole: per member its chart
-  version, the API versions it provides in the scope, its
-  <a href="sanshain-yaml.html#require-set-versions">require-set version</a> and its Pins. A Pin on
-  another member that does not match what the release ships is marked, "pins
+  version, the latest API version it provides in the scope per API type, its
+  <a href="sanshain-yaml.html#require-set-versions">require-set version</a> and its latest Pin per
+  Producer. A Pin on another member that does not match what the release ships is marked, "pins
   <code>orders 2.3.0</code> · the Product ships <code>2.5.0</code>", with the free move when the
-  member's endpoints are unchanged. The sheet exports CSV and prints. <strong>Compare</strong>
+  member's endpoints are unchanged. A Pin on a service that is no member is marked "not in this
+  release": the member uses an API the release does not ship. The sheet exports CSV and prints. <strong>Compare</strong>
   puts two releases side by side: per member the API versions that moved, with the endpoints each
   moved line added, changed or removed.
 </p>

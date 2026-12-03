@@ -188,6 +188,50 @@ fn has_scheme(url: &str) -> bool {
     })
 }
 
+/// The extension a Producer writes on a deprecated operation to name the
+/// operation that replaces it (san-1054): `{method, path}`.
+pub const REPLACED_BY_EXTENSION: &str = "x-sanshain-replaced-by";
+
+/// The operation that replaces a deprecated one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Replacement {
+    pub method: String,
+    pub path: String,
+}
+
+/// Read an `x-sanshain-replaced-by` value: an object with a `method` and a
+/// `path`.
+fn read_replacement(value: &serde_json::Value) -> Result<Replacement, String> {
+    let field = |name: &str| {
+        value
+            .get(name)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
+    match (field("method"), field("path")) {
+        (Some(method), Some(path)) => Ok(Replacement {
+            method: method.to_uppercase(),
+            path: path.to_string(),
+        }),
+        _ => Err(format!(
+            "{REPLACED_BY_EXTENSION} needs a method and a path, e.g. {{method: POST, path: /v2/orders}}"
+        )),
+    }
+}
+
+/// The replacement the one operation of an endpoint snippet names, if any.
+pub fn snippet_replacement(snippet_yaml: &str) -> Option<Replacement> {
+    let root: serde_json::Value = crate::yaml::from_str(snippet_yaml).ok()?;
+    root.get("paths")?
+        .as_object()?
+        .values()
+        .filter_map(|item| item.as_object())
+        .flat_map(|item| item.values())
+        .find_map(|operation| operation.get(REPLACED_BY_EXTENSION))
+        .and_then(|value| read_replacement(value).ok())
+}
+
 pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
     tracing::debug!("Splitting OpenAPI specification ({} bytes)", yaml_str.len());
     let openapi: OpenAPI = crate::yaml::from_str(yaml_str)
@@ -195,6 +239,9 @@ pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
 
     let component_graph = build_component_graph(&openapi.components);
     let mut endpoints = Vec::new();
+    // `(method path, replacement)` of every operation naming one, checked
+    // against the endpoints of this same document once all are cut.
+    let mut replacements: Vec<(String, Replacement)> = Vec::new();
 
     for (path, path_item_ref) in &openapi.paths.paths {
         let path_item = match path_item_ref {
@@ -204,14 +251,40 @@ pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
 
         let methods = get_methods(path_item);
         for (method, operation) in methods {
+            if let Some(value) = operation.extensions.get(REPLACED_BY_EXTENSION) {
+                let replacement = read_replacement(value)
+                    .map_err(|e| format!("{} {path}: {e}", method.to_uppercase()))?;
+                replacements.push((format!("{} {path}", method.to_uppercase()), replacement));
+            }
+            // Everything the Producer wrote outside the operation stays where it
+            // was written: the snippet is the source document reduced to one
+            // operation, so a global `security` keeps applying unless the
+            // operation overrides it.
             let mut single_endpoint_openapi = OpenAPI {
                 openapi: openapi.openapi.clone(),
                 info: openapi.info.clone(),
                 servers: openapi.servers.clone(),
+                security: openapi.security.clone(),
+                tags: openapi
+                    .tags
+                    .iter()
+                    .filter(|tag| operation.tags.contains(&tag.name))
+                    .cloned()
+                    .collect(),
+                external_docs: openapi.external_docs.clone(),
+                extensions: openapi.extensions.clone(),
                 ..Default::default()
             };
+            single_endpoint_openapi.paths.extensions = openapi.paths.extensions.clone();
 
-            let mut new_path_item = PathItem::default();
+            let mut new_path_item = PathItem {
+                summary: path_item.summary.clone(),
+                description: path_item.description.clone(),
+                servers: path_item.servers.clone(),
+                parameters: path_item.parameters.clone(),
+                extensions: path_item.extensions.clone(),
+                ..Default::default()
+            };
             match method.as_str() {
                 "get" => new_path_item.get = Some(operation.clone()),
                 "post" => new_path_item.post = Some(operation.clone()),
@@ -257,6 +330,19 @@ pub fn split_openapi(yaml_str: &str) -> Result<Vec<EndpointSpec>, String> {
                 yaml_content: endpoint_yaml,
                 deprecated: operation.deprecated,
             });
+        }
+    }
+
+    for (operation, replacement) in &replacements {
+        let target = normalize_path(&replacement.path);
+        if !endpoints
+            .iter()
+            .any(|e| e.method == replacement.method && e.normalized_path == target)
+        {
+            return Err(format!(
+                "{REPLACED_BY_EXTENSION} of {operation} names {} {}, which this version does not have",
+                replacement.method, replacement.path
+            ));
         }
     }
 
@@ -309,7 +395,8 @@ fn extract_used_components_optimized(
 ) -> Option<Components> {
     let all_components = all_components.as_ref()?;
 
-    let mut to_visit: Vec<String> = collect_refs(&partial_spec.paths).into_iter().collect();
+    let mut to_visit: Vec<String> = collect_refs(partial_spec).into_iter().collect();
+    to_visit.extend(security_scheme_keys(partial_spec));
     let mut visited: BTreeSet<String> = BTreeSet::new();
 
     while let Some(ref_key) = to_visit.pop() {
@@ -399,7 +486,32 @@ fn extract_used_components_optimized(
     }
 }
 
+/// The `securitySchemes/<name>` keys every security requirement of `spec`
+/// names, top-level and per operation. A requirement names its scheme instead
+/// of referencing it with `$ref`, so [`collect_refs`] never sees them.
+fn security_scheme_keys(spec: &OpenAPI) -> BTreeSet<String> {
+    let operation_security = spec
+        .paths
+        .paths
+        .values()
+        .filter_map(|item| match item {
+            ReferenceOr::Item(item) => Some(item),
+            ReferenceOr::Reference { .. } => None,
+        })
+        .flat_map(get_methods)
+        .filter_map(|(_, op)| op.security.as_ref());
+    spec.security
+        .iter()
+        .chain(operation_security)
+        .flatten()
+        .flat_map(|requirement| requirement.keys())
+        .map(|name| format!("securitySchemes/{name}"))
+        .collect()
+}
+
 /// Extract all `$ref` strings from a serializable object without YAML round-tripping.
+/// A `discriminator.mapping` value counts too: it is a reference, or a bare
+/// schema name that stands for one.
 fn collect_refs(value: &impl Serialize) -> BTreeSet<String> {
     let mut refs = BTreeSet::new();
     if let Ok(json_value) = serde_json::to_value(value) {
@@ -417,6 +529,19 @@ fn collect_refs_recursive(value: &serde_json::Value, refs: &mut BTreeSet<String>
                 .and_then(|r| r.strip_prefix("#/components/"))
             {
                 refs.insert(stripped.to_string());
+            }
+            if let Some(mapping) = map
+                .get("discriminator")
+                .and_then(|d| d.get("mapping"))
+                .and_then(|m| m.as_object())
+            {
+                for target in mapping.values().filter_map(|t| t.as_str()) {
+                    if let Some(stripped) = target.strip_prefix("#/components/") {
+                        refs.insert(stripped.to_string());
+                    } else if !target.contains(['/', '#', '.']) {
+                        refs.insert(format!("schemas/{target}"));
+                    }
+                }
             }
             for v in map.values() {
                 collect_refs_recursive(v, refs);
@@ -484,6 +609,13 @@ pub fn merge_endpoint_yamls(yamls: &[String]) -> Result<String, String> {
             }
         }
 
+        // Each snippet carries the top-level tags its own operation uses.
+        for tag in spec.tags {
+            if !merged.tags.iter().any(|known| known.name == tag.name) {
+                merged.tags.push(tag);
+            }
+        }
+
         // Merge components (union — same name = same schema within one service)
         if let Some(new_components) = spec.components {
             let merged_components = merged.components.get_or_insert_with(Components::default);
@@ -510,6 +642,7 @@ pub fn merge_endpoint_yamls(yamls: &[String]) -> Result<String, String> {
 
     // Sort paths and component maps for deterministic output regardless of input order.
     merged.paths.paths.sort_keys();
+    merged.tags.sort_by(|a, b| a.name.cmp(&b.name));
     if let Some(ref mut components) = merged.components {
         components.schemas.sort_keys();
         components.responses.sort_keys();
@@ -2742,5 +2875,240 @@ mod server_url_tests {
         );
         assert!(absolute_server_urls("openapi: 3.0.3\npaths: {}\n").is_empty());
         assert!(absolute_server_urls("not: [valid").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+
+    const REPLACED: &str = r#"
+openapi: 3.0.3
+info: { title: Orders, version: 2.0.0 }
+paths:
+  /v1/orders:
+    get:
+      deprecated: true
+      x-sanshain-replaced-by: { method: post, path: /v2/orders/search }
+      responses: { "200": { description: OK } }
+  /v2/orders/search:
+    post:
+      responses: { "200": { description: OK } }
+"#;
+
+    #[test]
+    fn a_replacement_in_the_same_version_is_kept_in_the_snippet() {
+        let endpoints = split_openapi(REPLACED).unwrap();
+        let old = endpoints.iter().find(|e| e.path == "/v1/orders").unwrap();
+        assert_eq!(
+            snippet_replacement(&old.yaml_content),
+            Some(Replacement {
+                method: "POST".to_string(),
+                path: "/v2/orders/search".to_string()
+            })
+        );
+        let new = endpoints.iter().find(|e| e.method == "POST").unwrap();
+        assert_eq!(snippet_replacement(&new.yaml_content), None);
+    }
+
+    #[test]
+    fn a_replacement_the_version_lacks_or_without_a_path_is_refused() {
+        let missing = REPLACED.replace("/v2/orders/search }", "/v3/orders }");
+        let Err(err) = split_openapi(&missing) else {
+            panic!("a missing replacement must be refused")
+        };
+        assert!(err.contains("POST /v3/orders"), "{err}");
+        assert!(err.contains("GET /v1/orders"), "{err}");
+        let pathless = REPLACED.replace(", path: /v2/orders/search", "");
+        let Err(err) = split_openapi(&pathless) else {
+            panic!("a replacement without a path must be refused")
+        };
+        assert!(err.contains("needs a method and a path"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod snippet_context_tests {
+    use super::*;
+
+    const CONTEXT_DOC: &str = r#"openapi: 3.0.3
+info:
+  title: Context
+  version: 1.0.0
+x-audience: partners
+externalDocs:
+  url: https://docs.example/api
+security:
+  - basicAuth: []
+  - bearerAuth: []
+tags:
+  - name: pets
+    description: Everything about pets
+  - name: stores
+    description: Everything about stores
+paths:
+  x-paths-note: shared
+  /pets/{id}:
+    summary: One pet
+    description: A single pet by id
+    x-owner: team-pets
+    servers:
+      - url: /v2
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [pets]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+    delete:
+      security: []
+      responses:
+        '204':
+          description: gone
+  /health:
+    get:
+      security:
+        - apiKey: []
+      responses:
+        '200':
+          description: ok
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+    bearerAuth:
+      type: http
+      scheme: bearer
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Key
+  schemas:
+    Pet:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: '#/components/schemas/Cat'
+          dog: Dog
+    Cat:
+      type: object
+    Dog:
+      type: object
+    Unused:
+      type: object
+"#;
+
+    fn snippet_of(path: &str, method: &str) -> OpenAPI {
+        let endpoints = split_openapi(CONTEXT_DOC).unwrap();
+        let endpoint = endpoints
+            .iter()
+            .find(|e| e.path == path && e.method == method)
+            .unwrap();
+        crate::yaml::from_str(&endpoint.yaml_content).unwrap()
+    }
+
+    #[test]
+    fn split_openapi_keeps_the_top_level_security_and_its_schemes() {
+        let get = snippet_of("/pets/{id}", "GET");
+        let security = get.security.unwrap();
+        assert_eq!(security.len(), 2);
+        assert!(security[0].contains_key("basicAuth"));
+        assert!(security[1].contains_key("bearerAuth"));
+        let schemes: Vec<_> = get
+            .components
+            .unwrap()
+            .security_schemes
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(schemes, vec!["basicAuth", "bearerAuth"]);
+    }
+
+    #[test]
+    fn split_openapi_keeps_an_empty_security_override_beside_the_global_rule() {
+        let delete = snippet_of("/pets/{id}", "DELETE");
+        assert_eq!(delete.security.map(|s| s.len()), Some(2));
+        let ReferenceOr::Item(item) = &delete.paths.paths["/pets/{id}"] else {
+            panic!("path item expected");
+        };
+        assert_eq!(item.delete.as_ref().unwrap().security, Some(vec![]));
+    }
+
+    #[test]
+    fn split_openapi_adds_the_schemes_an_operation_names_itself() {
+        let health = snippet_of("/health", "GET");
+        let schemes: Vec<_> = health
+            .components
+            .unwrap()
+            .security_schemes
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(schemes, vec!["apiKey", "basicAuth", "bearerAuth"]);
+    }
+
+    #[test]
+    fn split_openapi_keeps_the_path_item_fields() {
+        let get = snippet_of("/pets/{id}", "GET");
+        let ReferenceOr::Item(item) = &get.paths.paths["/pets/{id}"] else {
+            panic!("path item expected");
+        };
+        assert_eq!(item.summary.as_deref(), Some("One pet"));
+        assert_eq!(item.description.as_deref(), Some("A single pet by id"));
+        assert_eq!(item.servers[0].url, "/v2");
+        assert_eq!(item.parameters.len(), 1);
+        assert_eq!(item.extensions["x-owner"], "team-pets");
+        assert!(item.delete.is_none());
+    }
+
+    #[test]
+    fn split_openapi_keeps_the_used_tags_external_docs_and_extensions() {
+        let get = snippet_of("/pets/{id}", "GET");
+        let tags: Vec<_> = get.tags.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(tags, vec!["pets"]);
+        assert_eq!(
+            get.tags[0].description.as_deref(),
+            Some("Everything about pets")
+        );
+        assert_eq!(get.external_docs.unwrap().url, "https://docs.example/api");
+        assert_eq!(get.extensions["x-audience"], "partners");
+        assert_eq!(get.paths.extensions["x-paths-note"], "shared");
+        assert!(snippet_of("/health", "GET").tags.is_empty());
+    }
+
+    #[test]
+    fn split_openapi_follows_discriminator_mappings() {
+        let get = snippet_of("/pets/{id}", "GET");
+        let schemas: Vec<_> = get.components.unwrap().schemas.keys().cloned().collect();
+        assert_eq!(schemas, vec!["Cat", "Dog", "Pet"]);
+    }
+
+    #[test]
+    fn merge_endpoint_yamls_unites_the_tags_of_every_snippet() {
+        let doc = CONTEXT_DOC.replace("    delete:\n", "    delete:\n      tags: [stores]\n");
+        let yamls: Vec<String> = split_openapi(&doc)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.path == "/pets/{id}")
+            .map(|e| e.yaml_content)
+            .rev()
+            .collect();
+        let merged: OpenAPI =
+            crate::yaml::from_str(&merge_endpoint_yamls(&yamls).unwrap()).unwrap();
+        let tags: Vec<_> = merged.tags.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(tags, vec!["pets", "stores"]);
+        assert_eq!(merged.security.map(|s| s.len()), Some(2));
     }
 }

@@ -6,6 +6,18 @@
   chapter is what happens on that line, with the exact messages a refusal carries.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.20.0</p>
+  <ul>
+    <li>
+      <code>x-sanshain-replaced-by</code> names a deprecated operation's replacement, and the
+      upgrade proposal allows additive changes and follows replacements; the clients' upgrade
+      command asks <code>POST /upgrade-plan</code> (<a href="#free-moves">Free moves</a>).
+    </li>
+  </ul>
+</div>
+
+
 <h2>In short</h2>
 <ol>
   <li>
@@ -275,11 +287,14 @@
 
 <h3 id="free-moves">Free moves for Consumers</h3>
 <p>
-  A Consumer pins <code>1.5.0</code> and requires two endpoints. If neither changed shape up to
-  <code>1.11.0</code>, moving is free: the generated code stays the same. Sanshain says so (2.18.0)
-  on every require that pins <code>1.5.0</code>, with the header
-  <code>X-Sanshain-Upgrade: 1.11.0</code>, and on the Consumer page. "The same shape" allows other
-  descriptions and examples; for AsyncAPI and proto it means the same text apart from the version.
+  A Consumer pins <code>1.5.0</code> and requires two endpoints. If neither breaks up to
+  <code>1.11.0</code>, it can move. Sanshain says so (2.18.0) on every require that pins
+  <code>1.5.0</code>, with the header <code>X-Sanshain-Upgrade: 1.11.0</code>, and on the Consumer
+  page. An endpoint may keep its shape (other descriptions and examples; for AsyncAPI and proto the
+  same text apart from the version), change only additively (OpenAPI, 2.20.0: a new response, for
+  example), or be deprecated with an <code>x-sanshain-replaced-by</code> this version has (2.20.0),
+  and then the Consumer moves to the replacement. Only the endpoints the Consumer requires count;
+  new endpoints play no role.
   The proposal looks at every endpoint the Consumer requires of that Pin, may cross a major (a
   major that broke someone else's endpoints is no reason to wait), offers a GA Pin only GAs and a
   snapshot Pin GAs and snapshots, and still proposes a version that deprecates one of the
@@ -292,6 +307,18 @@ x-sanshain-resolution: served
 x-sanshain-version: 1.5.0
 x-sanshain-stability: ga
 x-sanshain-upgrade: 1.11.0</code></pre>
+<p>
+  A client's <code>upgrade</code> command asks <code>POST /upgrade-plan</code> (2.20.0) for every
+  require of its <code>sanshain.yaml</code> at once and rewrites the pinned versions, and the
+  endpoints that move to a replacement, in the file. It records nothing and never commits: the
+  change is a diff to review and commit.
+</p>
+<pre><code>$ curl -s -X POST "$SANSHAIN_URL/upgrade-plan" -H "Authorization: Bearer $SANSHAIN_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"requires": [{"producername": "orders", "version": "1.5.0",
+         "endpoints": [{"method": "GET", "path": "/orders"}]}]}'
+{"plan": [{"producername": "orders", "api_type": "openapi", "version": "1.5.0", "found": true,
+  "upgrade": "1.11.0", "stability": "ga", "replaced": [], "deprecated": []}]}</code></pre>
 
 <h2>4. Deprecation and migration</h2>
 <p>Once a new major is GA, move Consumers off the old elements:</p>
@@ -318,6 +345,16 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   <li>
     <strong>Consumers notice</strong>: a require that is answered from a deprecated endpoint carries
     the header <code>X-Sanshain-Deprecated: true</code>.
+  </li>
+  <li>
+    <strong>Name the replacement</strong> (OpenAPI, 2.20.0): <code>x-sanshain-replaced-by</code> on
+    the deprecated operation names the one that replaces it, and the upgrade moves a Consumer onto
+    it. The provide refuses a replacement this same version does not have; a review finds one on
+    an operation that is not deprecated.
+<pre><code>/v1/orders:
+  get:
+    deprecated: true
+    x-sanshain-replaced-by: { method: POST, path: /v2/orders/search }</code></pre>
   </li>
 </ul>
 

@@ -453,7 +453,8 @@ pub fn catalog() -> Result<Vec<Tool>, String> {
              `absolute_server_url` (copied into every Consumer snippet), `unnamed_message` \
              (AsyncAPI, no shared message contract), `removed_without_deprecation` (an endpoint of \
              the previous GA gone without its marker), `missing_summary` (shown in the UI and by \
-             MCP), `missing_version_marker` (proto). No style linting. Releasing stays the \
+             MCP), `replacement_not_deprecated` (an `x-sanshain-replaced-by` on an operation that \
+             is not deprecated), `missing_version_marker` (proto). No style linting. Releasing stays the \
              build's provide with its own token.",
         )?,
     ])

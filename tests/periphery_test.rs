@@ -304,7 +304,7 @@ async fn unknown_fields_are_rejected_by_name() {
         &ctx,
         "PUT",
         "/catalog/orders",
-        Some(json!({"catalog_info_yaml": catalog("orders", &[]), "tag": "rel-1"})),
+        Some(json!({"catalog_info_yaml": catalog("orders", &[]), "branch": "rel-1"})),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "got: {body}");
@@ -682,4 +682,60 @@ async fn nuking_consumers_keeps_the_periphery_of_catalog_only_systems() {
         get_json(&ctx, "/admin/periphery").await,
         json!([{"system": "batch-job", "resource": "resource:default/archive"}])
     );
+}
+
+/// san-1052: a catalog push on a Sanshain tag lands in that sanshain-branch —
+/// its periphery and its context — and leaves the present day alone; an
+/// unknown tag is recorded in dev only, with a warning.
+#[tokio::test]
+async fn a_tagged_push_writes_its_sanshain_branch_and_not_the_present_day() {
+    let ctx = setup().await;
+    let described = |text: &str, refs: &[&str]| {
+        catalog("orders", refs).replace(
+            "metadata:\n  name: orders\n",
+            &format!("metadata:\n  name: orders\n  description: {text}\n"),
+        )
+    };
+    let (status, _) = push(&ctx, "orders", &described("Today.", &["orders-db"]), true).await;
+    assert_eq!(status, StatusCode::OK);
+    create_branch(&ctx, json!({"name": "rel-1"})).await;
+
+    let (status, headers, body) = send(
+        &ctx,
+        "PUT",
+        "/catalog/orders",
+        Some(json!({"catalog_info_yaml": described("Ancient.", &["old-db"]), "tag": "rel-1"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(headers.get("sanshain-warning").is_none());
+    assert_eq!(as_json(&body)["tag"], "rel-1");
+
+    let main = get_json(&ctx, "/report?scope=main").await;
+    assert_eq!(main["systems"]["orders"]["description"], "Today.");
+    let release = get_json(&ctx, "/report?scope=rel-1").await;
+    assert_eq!(release["systems"]["orders"]["description"], "Ancient.");
+    let periphery = get_json(&ctx, "/admin/periphery?scope=rel-1").await;
+    let resources: Vec<&str> = periphery
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["resource"].as_str().unwrap())
+        .collect();
+    assert_eq!(resources, ["resource:default/old-db"], "{periphery}");
+    let trunk = get_json(&ctx, "/admin/periphery?scope=main").await;
+    assert_eq!(trunk[0]["resource"], "resource:default/orders-db");
+
+    let (status, headers, body) = send(
+        &ctx,
+        "PUT",
+        "/catalog/orders",
+        Some(json!({"catalog_info_yaml": described("Ghost.", &[]), "tag": "nope"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(headers.get("sanshain-warning").is_some());
+    assert!(as_json(&body).get("tag").is_none());
+    let main = get_json(&ctx, "/report?scope=main").await;
+    assert_eq!(main["systems"]["orders"]["description"], "Today.");
 }

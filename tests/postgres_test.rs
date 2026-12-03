@@ -628,6 +628,7 @@ async fn test_postgres_periphery_append_only_and_at_an_instant() {
     repo.reconcile_periphery(
         "orders",
         true,
+        None,
         &[db("a"), db("b")],
         "2026-01-01T00:00:00Z",
         Vec::new(),
@@ -637,6 +638,7 @@ async fn test_postgres_periphery_append_only_and_at_an_instant() {
     repo.reconcile_periphery(
         "orders",
         true,
+        None,
         &[db("b"), db("c")],
         "2026-02-01T00:00:00Z",
         Vec::new(),
@@ -647,6 +649,7 @@ async fn test_postgres_periphery_append_only_and_at_an_instant() {
     repo.reconcile_periphery(
         "orders",
         true,
+        None,
         &[db("b"), db("c")],
         "2026-02-02T00:00:00Z",
         Vec::new(),
@@ -800,6 +803,46 @@ async fn test_postgres_system_context_upsert_get_list_delete() {
     assert_eq!(
         all.keys().cloned().collect::<Vec<_>>(),
         vec!["billing".to_string(), "orders".to_string()]
+    );
+
+    // san-1052: a sanshain-branch keeps its own context per system.
+    let rel = repo
+        .insert_branch(
+            "rel",
+            "2026-01-03T00:00:00Z",
+            "root",
+            "trunk",
+            "2026-01-03T00:00:00Z",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    let old = SystemContext {
+        description: Some("Ancient.".to_string()),
+        ..SystemContext::default()
+    };
+    assert!(
+        repo.upsert_branch_system_context(rel, "orders", &old, "2026-01-03T00:00:00Z")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repo
+            .upsert_branch_system_context(rel, "orders", &old, "2026-01-03T00:00:01Z")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        repo.list_branch_system_contexts(rel)
+            .await
+            .unwrap()
+            .get("orders"),
+        Some(&old)
+    );
+    assert_eq!(
+        repo.get_system_context("orders").await.unwrap(),
+        Some(context.clone()),
+        "the present day stays"
     );
 
     // A different content replaces the row in place.

@@ -143,6 +143,94 @@ pub async fn normalize_stored_spec_text(
     Ok(summary)
 }
 
+/// Settings key recording that the stored OpenAPI snippets were cut again with
+/// the context outside the operation (san-1044), so it never runs again.
+pub const OPENAPI_SNIPPETS_RESPLIT_SETTING: &str = "openapi_snippets_resplit_at";
+
+/// What the one-time re-split rewrote.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SnippetResplit {
+    /// True when an earlier run was recorded and nothing was looked at.
+    pub already_done: bool,
+    pub versions: usize,
+    pub endpoints: usize,
+}
+
+/// Cut every stored OpenAPI version's snippets again from its stored document,
+/// once: snippets stored before 2.20.0 lack the top-level `security`, the
+/// security schemes, the path item's fields and the tags. The document, its
+/// hash, timestamps and attribution stay as they are — this is a storage fix,
+/// not a provide. A document that no longer splits is left alone. Recorded
+/// under [`OPENAPI_SNIPPETS_RESPLIT_SETTING`] only after everything succeeded;
+/// a failed run is repeated on the next start (every step is idempotent).
+#[instrument(skip_all)]
+pub async fn resplit_stored_openapi_snippets(
+    repo: &impl SpecRepository,
+) -> Result<SnippetResplit, AppError> {
+    if repo
+        .get_setting(OPENAPI_SNIPPETS_RESPLIT_SETTING)
+        .await?
+        .is_some()
+    {
+        return Ok(SnippetResplit {
+            already_done: true,
+            ..Default::default()
+        });
+    }
+    let mut summary = SnippetResplit::default();
+    for (_, meta, _) in repo.list_all_spec_versions().await? {
+        if meta.api_type != ApiType::OpenApi {
+            continue;
+        }
+        let Some(content) = repo.get_spec_content(meta.id).await? else {
+            continue;
+        };
+        let snippets = match openapi::split_openapi(&content) {
+            Ok(snippets) => snippets,
+            Err(e) => {
+                tracing::warn!(
+                    "Kept the stored snippets of version entry {}: its document no longer splits: {}",
+                    meta.id,
+                    e
+                );
+                continue;
+            }
+        };
+        let endpoint_texts: Vec<(i64, String)> = repo
+            .get_endpoints_for_version(meta.id)
+            .await?
+            .into_iter()
+            .filter_map(|e| {
+                let id = e.id?;
+                let fresh = snippets
+                    .iter()
+                    .find(|s| s.path == e.path && s.method == e.method)?;
+                (fresh.yaml_content != e.yaml_content).then(|| (id, fresh.yaml_content.clone()))
+            })
+            .collect();
+        if endpoint_texts.is_empty() {
+            continue;
+        }
+        repo.rewrite_spec_text(RewriteSpecText {
+            spec_version_id: meta.id,
+            content: &content,
+            content_hash: &meta.content_hash,
+            endpoint_texts: &endpoint_texts,
+        })
+        .await?;
+        summary.versions = summary.versions.saturating_add(1);
+        summary.endpoints = summary.endpoints.saturating_add(endpoint_texts.len());
+    }
+    repo.set_setting(OPENAPI_SNIPPETS_RESPLIT_SETTING, &super::now_iso())
+        .await?;
+    tracing::info!(
+        "Cut the stored OpenAPI snippets again with the context outside the operation: {} version(s), {} snippet(s) rewritten",
+        summary.versions,
+        summary.endpoints
+    );
+    Ok(summary)
+}
+
 /// Resolve the declared stream (ADR-0004/0005). The graph is informational
 /// and never fails a build: `trunk` with `tag`, or a tag naming no existing
 /// sanshain-branch, records the build as if no stream had been declared (dev
@@ -1012,6 +1100,75 @@ mod tests {
         // Recorded: the next start does not look again, even at new CRs.
         seed(&repo, "late", "c: 3\r\n", "y\r\n").await;
         let again = normalize_stored_spec_text(&repo).await.unwrap();
+        assert!(again.already_done);
+        assert_eq!(again.versions, 0);
+    }
+
+    const SECURED_DOC: &str = "openapi: 3.0.3
+info:
+  title: Secured
+  version: 1.0.0
+security:
+  - basicAuth: []
+paths:
+  /a:
+    get:
+      responses:
+        '200':
+          description: ok
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+";
+
+    #[tokio::test]
+    async fn resplit_stored_openapi_snippets_recuts_once_and_keeps_the_document() {
+        let repo = MockRepo::new();
+        let secured = seed(&repo, "secured", SECURED_DOC, "old snippet").await;
+        let broken = seed(&repo, "broken", "not: [an openapi", "kept snippet").await;
+
+        let summary = resplit_stored_openapi_snippets(&repo).await.unwrap();
+        assert_eq!(
+            summary,
+            SnippetResplit {
+                already_done: false,
+                versions: 1,
+                endpoints: 1,
+            }
+        );
+        let snippet = repo.get_endpoints_for_version(secured).await.unwrap()[0]
+            .yaml_content
+            .clone();
+        assert_eq!(
+            snippet,
+            openapi::split_openapi(SECURED_DOC).unwrap()[0].yaml_content
+        );
+        assert!(snippet.contains("basicAuth: []"));
+        assert!(snippet.contains("scheme: basic"));
+        assert_eq!(
+            repo.get_spec_content(secured).await.unwrap().as_deref(),
+            Some(SECURED_DOC)
+        );
+        let entries = repo.list_all_spec_versions().await.unwrap();
+        let hash = entries
+            .iter()
+            .find(|(_, meta, _)| meta.id == secured)
+            .map(|(_, meta, _)| meta.content_hash.clone());
+        assert_eq!(hash.as_deref(), Some("sha256:raw"));
+        assert_eq!(
+            repo.get_endpoints_for_version(broken).await.unwrap()[0].yaml_content,
+            "kept snippet"
+        );
+        assert!(
+            repo.get_setting(OPENAPI_SNIPPETS_RESPLIT_SETTING)
+                .await
+                .unwrap()
+                .is_some()
+        );
+
+        let again = resplit_stored_openapi_snippets(&repo).await.unwrap();
         assert!(again.already_done);
         assert_eq!(again.versions, 0);
     }

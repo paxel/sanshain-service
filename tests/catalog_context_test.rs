@@ -239,7 +239,7 @@ async fn a_push_makes_the_context_visible_on_every_endpoint() {
         &ctx,
         "webapp",
         &catalog_with("webapp", FULL_METADATA, "  owner: user:default/Alice\n"),
-        false,
+        true,
     )
     .await;
 
@@ -293,7 +293,7 @@ async fn spec_system_fills_an_empty_domain_and_never_an_administrators() {
         &ctx,
         "orders",
         &catalog_with("orders", "", "  system: Order-Management\n"),
-        false,
+        true,
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -305,7 +305,7 @@ async fn spec_system_fills_an_empty_domain_and_never_an_administrators() {
         &ctx,
         "orders",
         &catalog_with("orders", "", "  system: Order-Management\n"),
-        false,
+        true,
     )
     .await;
     assert_eq!(audit_count(&ctx).await, 1);
@@ -323,7 +323,7 @@ async fn spec_system_fills_an_empty_domain_and_never_an_administrators() {
         &ctx,
         "orders",
         &catalog_with("orders", "", "  system: shop\n"),
-        false,
+        true,
     )
     .await;
     assert_eq!(domain_of(&ctx).await, "sales");
@@ -333,7 +333,7 @@ async fn spec_system_fills_an_empty_domain_and_never_an_administrators() {
         &ctx,
         "webapp",
         &catalog_with("webapp", "", "  system: shop\n"),
-        false,
+        true,
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -417,7 +417,7 @@ async fn an_empty_depends_on_still_records_the_context() {
             "  description: Orders.\n",
             "  owner: group:shop/team-orders\n",
         ),
-        false,
+        true,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -447,7 +447,7 @@ async fn fields_are_normalised_validated_and_bounded() {
         &ctx,
         "orders",
         &catalog_with("orders", &metadata, "  owner: Team-Orders\n"),
-        false,
+        true,
     )
     .await;
     let context = get_json(&ctx, "/admin/producers/orders").await["context"].clone();
@@ -478,7 +478,7 @@ async fn fields_are_normalised_validated_and_bounded() {
             "  annotations:\n    backstage.io/source-location: file:///srv/orders\n",
             "  owner: 'not a ref'\n",
         ),
-        false,
+        true,
     )
     .await;
     let context = get_json(&ctx, "/admin/producers/orders").await["context"].clone();
@@ -643,7 +643,7 @@ async fn clearing_a_systems_information_removes_context_annotations_and_peripher
         &ctx,
         "orders",
         &catalog_with("orders", FULL_METADATA, "  owner: team-orders\n"),
-        false,
+        true,
     )
     .await;
     assert_eq!(

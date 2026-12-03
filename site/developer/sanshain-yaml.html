@@ -8,6 +8,18 @@
   <a href="clients.html">Clients</a>.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.20.0</p>
+  <ul>
+    <li>
+      Only a trunk catalog push writes a system's owner, description, links, tags, source and
+      domain; a push on a Sanshain tag goes into that sanshain-branch
+      (<a href="#the-catalog-phase">the catalog phase</a>).
+    </li>
+  </ul>
+</div>
+
+
 <h2>What the file declares</h2>
 <ol>
   <li>
@@ -230,7 +242,7 @@ requires:
 
 <h2 id="how-stability-is-decided">How stability is decided</h2>
 <p>
-  Sanshain never sees your git repository and the clients do no git detection. The rule is binary:
+  Sanshain never sees your git repository, and git never decides stability. The rule is binary:
 </p>
 <ul>
   <li>
@@ -415,7 +427,8 @@ requires:
   not the set). Sanshain numbers each new hash of a Consumer 1, 2, 3, … in the order it first sees
   them, from trunk and tag requires only; a plain dev require, a dry run or a failed require numbers
   nothing. Nothing is written by hand, so the number changes exactly when a Pin or an endpoint
-  changes. No released client sends the hash yet; a require without it numbers nothing. The
+  changes. Every client sends the hash (Maven 2.6.0, Rust 4.1.0, Go 2.7.0, the JavaScript CLI
+  2.8.0, Conan 2.6.0); a require without it numbers nothing. The
   Consumer page shows each number with the Pins that arrived under it:
 </p>
 <pre><code># version 3 of shop's require set: orders moved from 2.3.0 to 2.5.0
@@ -636,8 +649,8 @@ requires:
   <code>Sanshain(self).catalog()</code>), because a pure Consumer never provides and a pure Producer
   may never require. Once per build the client reads the file at <code>catalogInfo</code> and calls
   <code>PUT /catalog/&lt;serviceName&gt;</code> with
-  <code>{"catalog_info_yaml": "…", "trunk": true|false}</code>; <code>trunk</code> follows the same
-  switch as provides and requires. Without <code>catalogInfo</code> the client warns and skips, or
+  <code>{"catalog_info_yaml": "…", "trunk": true|false, "tag": "…"}</code>; <code>trunk</code> and
+  <code>tag</code> follow the same switches as provides and requires. Without <code>catalogInfo</code> the client warns and skips, or
   fails under strict. Sanshain reads only the <code>Component</code> whose
   <code>metadata.name</code> equals <code>serviceName</code> (case-insensitive), and of it:
 </p>
@@ -711,7 +724,12 @@ requires:
   Everything else is ignored. Each push replaces the previous state: a resource no longer listed
   leaves the current graph (it stays in the timeline), a file without owner or links leaves those
   empty, and a push whose content has not changed changes nothing. A trunk push updates the main
-  graph and the dev graph; a plain push only the dev graph. The answer is
+  graph and the dev graph; a plain push only the dev graph. Owner, description, links, tags,
+  source and the domain are the system as it is today, so only a trunk push writes them (2.20.0):
+  a fix built on an old release cannot turn its old <code>catalog-info.yaml</code> into today's.
+  A build on a Sanshain tag sends <code>"tag"</code> (2.20.0) with the push, and its periphery and
+  context land in that sanshain-branch, where the release graph shows them; an unknown tag goes
+  to the dev graph with a warning, as on provides and requires. The answer is
   <code>{"system", "trunk", "resources": [...], "recorded": true}</code>. When Sanshain cannot read
   the file as this system's Component (invalid YAML, no or more than one matching Component, usually
   a <code>metadata.name</code> that is not the <code>serviceName</code>), it still answers

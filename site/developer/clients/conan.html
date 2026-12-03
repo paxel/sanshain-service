@@ -1,6 +1,6 @@
 <!-- page: title="Conan client" track="developer" order=3.5 summary="The Conan client sanshain-conan: install, the provide, require and catalog commands, every flag, variable and sanshain.yaml field it reads with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the conanfile.py helper and CI recipes." -->
 <p class="lede">
-  <code>sanshain-conan</code> 2.5.1 is the client for Conan projects (C, C++): a Python package on
+  <code>sanshain-conan</code> 2.6.0 is the client for Conan projects (C, C++): a Python package on
   PyPI with a command line tool and a helper for <code>conanfile.py</code>. Its repository is
   <a href="https://github.com/paxel/sanshain-conan">paxel/sanshain-conan</a>. This page says what
   this client reads and how it behaves; what each <code>sanshain.yaml</code> field means for the
@@ -52,8 +52,19 @@ sanshain-conan require
 # Push the catalogInfo file (needs Sanshain Service 2.4.0 or later)
 sanshain-conan catalog
 
+# Move the pins in sanshain.yaml (2.7.0, needs Sanshain Service 2.20.0)
+sanshain-conan upgrade
+
 # The same tool as a module, with another config file
 python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
+<p>
+  <code>upgrade</code> (2.7.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
+  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the
+  newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement
+  moves to that replacement. Comments and formatting stay; nothing is committed, the change is a
+  diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the
+  proposal under an alert cat; a strict build does not fail on it.
+</p>
 <ul>
   <li>
     <strong>provide</strong> sends each <code>provides</code> entry to <code>/provide</code>,
@@ -91,10 +102,21 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     &lt;apiType&gt;)...</code> and <code>Saved to &lt;file&gt;</code>.
   </li>
   <li>
+    Every require and bundle (the command and the helper) sends <code>requires_hash</code>, the
+    hash of the <code>requires</code> section, from which Sanshain Service 2.18.0 numbers the
+    Consumer's <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>. A
+    <code>requires</code> section without endpoints sends no hash. A service before 2.18.0 refuses
+    it. The client prints
+    <code>⚠ Sanshain Service before 2.18.0 does not take the require-set hash; requiring without
+    it</code> once on standard error, sends the call again without it, and sends none for the rest
+    of the command. This never fails the build, not even in strict mode.
+  </li>
+  <li>
     <strong>catalog</strong> pushes the file named by <code>catalogInfo</code> with
     <code>PUT /catalog/&lt;serviceName&gt;</code> (see
     <a href="../sanshain-yaml.html#the-catalog-phase">the catalog phase</a>). A trunk build sends
-    <code>trunk: true</code>; a tag is never sent. On success the client prints
+    <code>trunk: true</code>, a tag build its tag (2.7.0; Sanshain Service 2.20.0 keeps it in that
+    sanshain-branch, an older one gets the push again without it, with a warning). On success the client prints
     <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>dev</code> on a
     non-trunk build) and one line per resource.
   </li>
@@ -334,6 +356,20 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
       <dd>2.4.0</dd>
     </dl>
     <p class="option-meaning">One line of intent for this provide.</p>
+  </div>
+  <div class="option">
+    <p class="option-name"><code>--branch &lt;name&gt;</code></p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd><code>SANSHAIN_BRANCH</code></dd>
+      <dt>sanshain.yaml</dt>
+      <dd>—</dd>
+      <dt>Default</dt>
+      <dd>the runner's variable, else the repository's git <code>HEAD</code> file</dd>
+      <dt>Since</dt>
+      <dd>2.6.0</dd>
+    </dl>
+    <p class="option-meaning">The git branch this build was built from, sent on provides only (<a href="#origin">Origin</a>).</p>
   </div>
   <div class="option">
     <p class="option-name"><code>--set NAME=value</code></p>
@@ -576,7 +612,7 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     </tr>
     <tr>
       <td>Origin</td>
-      <td>The flag, else the <code>SANSHAIN_*</code> variable, else (for the two URLs) the runner's variable. A blank value counts as unset at every step. Tickets and the note never come from the runner.</td>
+      <td>The flag, else the <code>SANSHAIN_*</code> variable, else (for the two URLs and the branch) the runner's variable, else (for the branch) the repository's git <code>HEAD</code> file. A blank value counts as unset at every step. Tickets and the note never come from the runner. The target branch comes from the runner only.</td>
     </tr>
     <tr>
       <td>Placeholders</td>
@@ -599,7 +635,9 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
   <li>
     Every provide is a <a href="../../start/glossary.html#snapshot">snapshot</a> unless
     <code>--ga</code> or <code>SANSHAIN_GA=true</code> is set, or <code>autoGa: true</code> meets a
-    build that declares trunk or a tag. The client does no git or branch detection.
+    build that declares trunk or a tag. The client reads git only for the branch name of a
+    provide's origin, as the last resort, from the repository's <code>HEAD</code> file; it never
+    starts a git process.
   </li>
   <li>
     With <code>autoGa: true</code>, a trunk or tag build is GA. The token's user then needs the
@@ -631,19 +669,37 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
 </p>
 <ul>
   <li>
-    The flags are <code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code> and
-    <code>--note</code>. They are given before the command.
+    The flags are <code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code>,
+    <code>--note</code> and <code>--branch</code>. They are given before the command.
   </li>
   <li>
     The variables are <code>SANSHAIN_BUILD_URL</code>, <code>SANSHAIN_CHANGE_URL</code>,
-    <code>SANSHAIN_TICKETS</code> and <code>SANSHAIN_NOTE</code>.
+    <code>SANSHAIN_TICKETS</code>, <code>SANSHAIN_NOTE</code> and <code>SANSHAIN_BRANCH</code>.
   </li>
   <li>
-    If neither gives a value, the runner's variables fill the two URLs on GitHub Actions, GitLab CI
-    and Jenkins. Nothing is read from git.
+    If neither gives a value, the runner's variables fill the two URLs and the branch on GitHub
+    Actions, GitLab CI and Jenkins.
   </li>
   <li>
-    The <code>conanfile.py</code> helper reads only the environment.
+    The branch (<code>git_branch</code>, Sanshain Service 2.18.0 or later) is
+    <code>--branch</code>, else <code>SANSHAIN_BRANCH</code>, else <code>GITHUB_HEAD_REF</code> on
+    a pull request build, else <code>GITHUB_REF_NAME</code>, else
+    <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>, else
+    <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>. As the last resort the client reads
+    the repository's git <code>HEAD</code> file: it walks up from the working directory to
+    <code>.git</code>, follows a <code>.git</code> file's <code>gitdir:</code> line, and takes the
+    branch from <code>ref: refs/heads/&lt;name&gt;</code>. It never starts a git process. A
+    detached HEAD, no repository or an unreadable file gives no branch, without a warning.
+  </li>
+  <li>
+    The target branch (<code>git_target_branch</code>) is <code>GITHUB_BASE_REF</code>, else
+    <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code>, else <code>CHANGE_TARGET</code>, else none.
+    It has no flag and no variable of its own.
+  </li>
+  <li>
+    The <code>conanfile.py</code> helper reads only the environment, and for the branch, as the
+    last resort, the git <code>HEAD</code> file of the repository the folder of
+    <code>sanshain.yaml</code> belongs to.
   </li>
   <li>
     Only provides carry the origin. Retires, requires and catalog pushes do not, and only fields
@@ -654,6 +710,13 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     <code>⚠ Sanshain Service before 2.9.0 does not take the build's origin; providing without
     it</code> on standard error and sends the provide again without them. This repeats for each
     provide and never fails the build, not even in strict mode.
+  </li>
+  <li>
+    A service before 2.18.0 refuses the two branch fields. The client prints
+    <code>⚠ Sanshain Service before 2.18.0 does not take the git branch; providing without
+    it</code> on standard error and sends the provide again with only those two fields left out;
+    the rest of the origin stays. This repeats for each provide and never fails the build, not
+    even in strict mode.
   </li>
 </ul>
 
@@ -939,6 +1002,14 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
       <td>Warns once on standard error and repeats the call without them (see <a href="#annotations">Annotations</a>).</td>
     </tr>
     <tr>
+      <td>Git branch against a service before 2.18.0</td>
+      <td>Warns on standard error and provides without the two branch fields (see <a href="#origin">Origin</a>).</td>
+    </tr>
+    <tr>
+      <td>Require-set hash against a service before 2.18.0</td>
+      <td>Warns once on standard error and repeats the require without it (see <a href="#commands">Commands</a>).</td>
+    </tr>
+    <tr>
       <td>Catalog file Sanshain cannot read as this project's Component</td>
       <td>
         Nothing is recorded, and the service's <code>Sanshain-Warning</code> is printed. Exit 0;
@@ -1052,8 +1123,8 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   <li>
     Messages go to Conan's output with the prefix <code>Sanshain: </code>. A
     <code>Sanshain-Warning</code> becomes <code>output.warning</code> and, under strict, a
-    <code>StrictError</code>. The fallback warnings for an older service (origin, annotations) are
-    printed on standard error.
+    <code>StrictError</code>. The fallback warnings for an older service (origin, git branch,
+    annotations, require-set hash) are printed on standard error.
   </li>
 </ul>
 
@@ -1122,4 +1193,4 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   A trunk build can push the catalog with <code>SANSHAIN_TRUNK=true sanshain-conan catalog</code>.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-conan 2.5.1.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-conan 2.6.0.</p>

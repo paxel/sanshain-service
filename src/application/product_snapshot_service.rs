@@ -155,35 +155,105 @@ fn valid_sales_name(raw: Option<&str>) -> Result<Option<String>, AppError> {
     Ok(Some(name.to_string()))
 }
 
-/// Push (or paste) an umbrella `Chart.yaml` into a Product. With a chart
-/// `version` it creates or replaces the snapshot of that version (the same
-/// content is a no-op; a sales name or scope set on the page survives); the
-/// highest chart version also decides the Product's members. A chart without
-/// a version is refused on a push (`require_version`) and, pasted, only sets
-/// the members, as before.
-#[instrument(skip(repo, chart_yaml))]
+/// One chart push or paste: the umbrella `Chart.yaml` and what the caller
+/// says about it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChartPush<'a> {
+    pub chart_yaml: &'a str,
+    /// The values the release is installed with (san-1046): they decide
+    /// which dependencies are members, and belong to this snapshot.
+    pub values_yaml: Option<&'a str>,
+    /// The release's real version (san-1045): it wins over the chart's own
+    /// `version`, which CI often leaves at a placeholder.
+    pub version: Option<&'a str>,
+    pub scope: Option<&'a str>,
+    /// The release's Sanshain tag (san-1048): the snapshot reads that
+    /// sanshain-branch live, not frozen at the push.
+    pub tag: Option<&'a str>,
+}
+
+/// The scope a push stores: a Sanshain tag is read live (the branch name
+/// without an instant); otherwise `scope`, frozen at `now`. A tag and a
+/// scope together are refused.
+async fn pushed_scope(
+    repo: &impl SpecRepository,
+    scope: Option<&str>,
+    tag: Option<&str>,
+    now: &str,
+) -> Result<String, AppError> {
+    let Some(tag) = tag.map(str::trim).filter(|t| !t.is_empty()) else {
+        return frozen_scope(repo, scope, now).await;
+    };
+    if scope.is_some_and(|s| !s.trim().is_empty()) {
+        return Err(AppError::BadRequest(
+            "name either a Sanshain tag or a scope, not both".to_string(),
+        ));
+    }
+    if tag.contains('@') {
+        return Err(AppError::BadRequest(
+            "a Sanshain tag names a sanshain-branch, without an instant".to_string(),
+        ));
+    }
+    match ReportScope::parse(Some(tag))? {
+        ReportScope::Branch { name, at: None } => {
+            repo.find_branch(&name)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("no sanshain-branch '{name}'")))?;
+            Ok(name)
+        }
+        _ => Err(AppError::BadRequest(format!(
+            "'{tag}' is no sanshain-branch: main, dev and trunk are not Sanshain tags"
+        ))),
+    }
+}
+
+/// The snapshot version: the caller's, else the chart's; blank counts as none.
+fn snapshot_version(given: Option<&str>, chart: Option<&str>) -> Option<String> {
+    given
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .or(chart)
+        .map(str::to_string)
+}
+
+/// Push (or paste) an umbrella `Chart.yaml` into a Product. With a version
+/// (the pushed one, else the chart's own) it creates or replaces the snapshot
+/// of that version (the same content is a no-op; a sales name or scope set on
+/// the page survives); the highest chart version also decides the Product's
+/// members. Without a version it is refused on a push (`require_version`)
+/// and, pasted, only sets the members, as before.
+#[instrument(skip(repo, push), fields(version = ?push.version, scope = ?push.scope))]
 pub async fn push_product_chart(
     repo: &impl SpecRepository,
     product: &str,
-    chart_yaml: &str,
-    scope: Option<&str>,
+    push: ChartPush<'_>,
     actor: Option<&str>,
     require_version: bool,
 ) -> Result<ChartPushReport, AppError> {
+    let ChartPush {
+        chart_yaml,
+        values_yaml,
+        version: given_version,
+        scope,
+        tag,
+    } = push;
+    let values_yaml = values_yaml.filter(|v| !v.trim().is_empty());
     let found = require_product(repo, product).await?;
     let yaml = chart_yaml.to_string();
+    let values = values_yaml.map(str::to_string);
     let release = super::run_cpu_bound(move || {
-        crate::helm::read_chart(&yaml).map_err(|e| AppError::BadRequest(e.to_string()))
+        crate::helm::read_chart(&yaml, values.as_deref())
+            .map_err(|e| AppError::BadRequest(e.to_string()))
     })
     .await?;
-    let Some(version) = release.version.clone() else {
+    let Some(version) = snapshot_version(given_version, release.version.as_deref()) else {
         if require_version {
             return Err(AppError::BadRequest(
-                "Chart.yaml has no version — a Product snapshot is keyed by the chart's version"
+                "Chart.yaml has no version and none was pushed — a Product snapshot is keyed by the chart's version"
                     .to_string(),
             ));
         }
-        let members = import_product_chart(repo, product, chart_yaml).await?;
+        let members = import_product_chart(repo, product, chart_yaml, values_yaml).await?;
         return Ok(ChartPushReport {
             chart_version: None,
             outcome: None,
@@ -193,8 +263,16 @@ pub async fn push_product_chart(
     let parsed = ChartVersion::parse(&version).map_err(AppError::BadRequest)?;
     let sales_name = valid_sales_name(release.sales_name.as_deref())?;
     let now = super::now_iso();
-    let scope = frozen_scope(repo, scope, &now).await?;
-    let hash = content_hash(&super::spec_service::normalize_spec_text(chart_yaml));
+    let scope = pushed_scope(repo, scope, tag, &now).await?;
+    let normalized = super::spec_service::normalize_spec_text(chart_yaml);
+    // The values belong to the snapshot: other values are other content.
+    let hash = match values_yaml {
+        None => content_hash(&normalized),
+        Some(values) => content_hash(&format!(
+            "{normalized}\n---\n{}",
+            super::spec_service::normalize_spec_text(values)
+        )),
+    };
     let snapshots = repo.list_product_snapshots(found.id).await?;
     let existing = snapshots.iter().find(|s| s.chart_version == version);
     let outcome = match existing {
@@ -249,7 +327,7 @@ pub async fn push_product_chart(
         .filter_map(|s| ChartVersion::parse(&s.chart_version).ok())
         .all(|other| other <= parsed);
     let members = if highest && outcome != SnapshotOutcome::Unchanged {
-        Some(import_product_chart(repo, product, chart_yaml).await?)
+        Some(import_product_chart(repo, product, chart_yaml, values_yaml).await?)
     } else {
         None
     };
@@ -304,16 +382,54 @@ async fn require_snapshot(
         .ok_or_else(|| AppError::NotFound(format!("Product '{product}' has no snapshot {version}")))
 }
 
-/// Set a snapshot's sales name or scope on the page; each one set is kept by
-/// later pushes of the same chart version. A blank sales name clears it.
+/// What the page changes on a snapshot; `None` leaves a field as it is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SnapshotEdit<'a> {
+    /// `Some(None)` or blank clears the sales name.
+    pub sales_name: Option<Option<&'a str>>,
+    pub scope: Option<&'a str>,
+    /// Another chart version for the snapshot (san-1045); `409` when that
+    /// version already has a snapshot.
+    pub chart_version: Option<&'a str>,
+}
+
+/// Set a snapshot's sales name, scope or version on the page; a sales name
+/// or scope set is kept by later pushes of the same chart version. A blank
+/// sales name clears it.
 pub async fn edit_product_snapshot(
     repo: &impl SpecRepository,
     product: &str,
     version: &str,
-    sales_name: Option<Option<&str>>,
-    scope: Option<&str>,
+    edit: SnapshotEdit<'_>,
 ) -> Result<ProductSnapshot, AppError> {
+    let SnapshotEdit {
+        sales_name,
+        scope,
+        chart_version,
+    } = edit;
     let (product_id, mut snapshot) = require_snapshot(repo, product, version).await?;
+    if let Some(to) = chart_version.map(str::trim).filter(|v| *v != version) {
+        ChartVersion::parse(to).map_err(AppError::BadRequest)?;
+        let taken = repo
+            .list_product_snapshots(product_id)
+            .await?
+            .iter()
+            .any(|s| s.chart_version == to);
+        if taken {
+            return Err(AppError::Conflict(format!(
+                "Product '{product}' already has a snapshot {to}"
+            )));
+        }
+        if !repo
+            .rename_product_snapshot(product_id, version, to)
+            .await?
+        {
+            return Err(AppError::NotFound(format!(
+                "Product '{product}' has no snapshot {version}"
+            )));
+        }
+        snapshot.chart_version = to.to_string();
+    }
     if let Some(name) = sales_name {
         snapshot.sales_name = valid_sales_name(name)?;
         snapshot.sales_name_override = true;
@@ -346,6 +462,9 @@ pub struct SheetPin {
     pub mismatch: bool,
     /// A free move (san-1031) for a mismatched Pin.
     pub proposal: Option<SemVer>,
+    /// The Producer is no member of the snapshot (san-1049): the member
+    /// uses an API the release does not ship.
+    pub outside_release: bool,
 }
 
 /// One member row of the release sheet.
@@ -370,6 +489,9 @@ pub struct ReleaseSheet {
     pub members: Vec<SheetMember>,
 }
 
+/// A member's latest Pin per (Producer, API type).
+type LatestPins = BTreeMap<(String, &'static str), (SemVer, ApiType)>;
+
 /// The release sheet of one snapshot.
 #[instrument(skip(repo))]
 pub async fn product_release_sheet(
@@ -381,39 +503,50 @@ pub async fn product_release_sheet(
     let scope = ReportScope::parse(Some(&snapshot.scope))?;
     let instant = snapshot.scope.split_once('@').map(|(_, at)| at.to_string());
     let scoped = get_graph_scope(repo, &scope).await?;
+    // The latest provide per API type (san-1049): what the release ships.
     let mut provides: BTreeMap<String, Vec<ProvidedVersion>> = BTreeMap::new();
     for producer in scoped.producers {
-        provides.insert(
-            producer.name,
-            producer
-                .versions
-                .into_iter()
-                .map(|v| ProvidedVersion {
+        let mut latest: Vec<ProvidedVersion> = Vec::new();
+        for v in producer.versions {
+            match latest.iter_mut().find(|l| l.api_type == v.api_type) {
+                Some(line) if line.version >= v.version => {}
+                Some(line) => {
+                    line.version = v.version;
+                    line.stability = v.stability;
+                }
+                None => latest.push(ProvidedVersion {
                     api_type: v.api_type,
                     version: v.version,
                     stability: v.stability,
-                })
-                .collect(),
-        );
+                }),
+            }
+        }
+        provides.insert(producer.name, latest);
     }
     let report = generate_scoped_report(repo, ReportScope::parse(Some(&snapshot.scope))?).await?;
-    let mut pins: BTreeMap<String, BTreeMap<(String, &'static str, SemVer), ApiType>> =
-        BTreeMap::new();
+    // The latest require per Producer and API type (san-1049).
+    let mut pins: BTreeMap<String, LatestPins> = BTreeMap::new();
     for edge in report.dependency_graph {
-        pins.entry(edge.client).or_default().insert(
-            (edge.service, edge.api_type.as_str(), edge.version),
-            edge.api_type,
-        );
+        pins.entry(edge.client)
+            .or_default()
+            .entry((edge.service, edge.api_type.as_str()))
+            .and_modify(|(version, _)| {
+                if edge.version > *version {
+                    *version = edge.version;
+                }
+            })
+            .or_insert((edge.version, edge.api_type));
     }
     let in_snapshot: std::collections::BTreeSet<&str> =
         snapshot.members.iter().map(|m| m.system.as_str()).collect();
     let mut members = Vec::with_capacity(snapshot.members.len());
     for member in &snapshot.members {
         let mut sheet_pins = Vec::new();
-        for ((producer, _, pinned), api_type) in
+        for ((producer, _), (pinned, api_type)) in
             pins.get(&member.system).cloned().unwrap_or_default()
         {
-            let shipped = if in_snapshot.contains(producer.as_str()) {
+            let outside_release = !in_snapshot.contains(producer.as_str());
+            let shipped = if !outside_release {
                 provides
                     .get(&producer)
                     .and_then(|lines| lines.iter().find(|l| l.api_type == api_type))
@@ -434,6 +567,7 @@ pub async fn product_release_sheet(
                 shipped,
                 mismatch,
                 proposal,
+                outside_release,
             });
         }
         let require_set = repo

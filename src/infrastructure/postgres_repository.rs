@@ -772,6 +772,25 @@ impl SpecRepository for PostgresSpecRepository {
         Ok(())
     }
 
+    async fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<bool, RepositoryError> {
+        let done = sqlx::query(
+            "UPDATE product_snapshots SET chart_version = $1 \
+             WHERE product_id = $2 AND chart_version = $3",
+        )
+        .bind(to)
+        .bind(product_id)
+        .bind(from)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(done.rows_affected() > 0)
+    }
+
     async fn record_require_set(
         &self,
         consumer: &str,
@@ -4147,6 +4166,7 @@ impl SpecRepository for PostgresSpecRepository {
         &self,
         system: &str,
         trunk: bool,
+        branch: Option<i64>,
         resources: &[String],
         now_iso: &str,
         outbox: Vec<NewWebhookEvent>,
@@ -4155,6 +4175,9 @@ impl SpecRepository for PostgresSpecRepository {
         if trunk {
             tracks.push(PeripheryTrack::Trunk);
         }
+        if let Some(branch) = branch {
+            tracks.push(PeripheryTrack::Branch(branch));
+        }
         let mut changed = false;
         let mut tx = self
             .pool
@@ -4162,12 +4185,13 @@ impl SpecRepository for PostgresSpecRepository {
             .await
             .map_err(|e| RepositoryError::Internal(e.to_string()))?;
         for track in tracks {
-            let (track, _) = periphery_track_key(track);
+            let (track, branch_id) = periphery_track_key(track);
             let open: Vec<(String,)> = sqlx::query_as(
                 "SELECT resource_ref FROM peripheral_dependencies \
-                 WHERE track = $1 AND branch_id IS NULL AND system_name = $2 AND valid_to IS NULL",
+                 WHERE track = $1 AND COALESCE(branch_id, 0) = $2 AND system_name = $3 AND valid_to IS NULL",
             )
             .bind(track)
+            .bind(branch_id.unwrap_or(0))
             .bind(system)
             .fetch_all(&mut *tx)
             .await
@@ -4176,11 +4200,12 @@ impl SpecRepository for PostgresSpecRepository {
                 if !resources.contains(resource) {
                     sqlx::query(
                         "UPDATE peripheral_dependencies SET valid_to = $1 \
-                         WHERE track = $2 AND branch_id IS NULL AND system_name = $3 \
-                           AND resource_ref = $4 AND valid_to IS NULL",
+                         WHERE track = $2 AND COALESCE(branch_id, 0) = $3 AND system_name = $4 \
+                           AND resource_ref = $5 AND valid_to IS NULL",
                     )
                     .bind(now_iso)
                     .bind(track)
+                    .bind(branch_id.unwrap_or(0))
                     .bind(system)
                     .bind(resource)
                     .execute(&mut *tx)
@@ -4196,11 +4221,12 @@ impl SpecRepository for PostgresSpecRepository {
                 sqlx::query(
                     "INSERT INTO peripheral_dependencies \
                        (track, branch_id, system_name, resource_ref, valid_from) \
-                     VALUES ($1, NULL, $2, $3, $4) \
+                     VALUES ($1, $2, $3, $4, $5) \
                      ON CONFLICT (track, (COALESCE(branch_id, 0)), system_name, resource_ref) \
                      WHERE valid_to IS NULL DO NOTHING",
                 )
                 .bind(track)
+                .bind(branch_id)
                 .bind(system)
                 .bind(resource)
                 .bind(now_iso)
@@ -4317,6 +4343,56 @@ impl SpecRepository for PostgresSpecRepository {
             "SELECT system_name, owner_kind, owner_name, description, source_location, links_json, tags_json \
              FROM system_context ORDER BY system_name",
         )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        rows.into_iter().map(system_context_from_row).collect()
+    }
+
+    async fn upsert_branch_system_context(
+        &self,
+        branch_id: i64,
+        system: &str,
+        context: &SystemContext,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        let current = self.list_branch_system_contexts(branch_id).await?;
+        if current.get(system) == Some(context) {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO branch_system_context \
+                   (branch_id, system_name, owner_kind, owner_name, description, source_location, links_json, tags_json, updated_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+                 ON CONFLICT (branch_id, system_name) DO UPDATE SET \
+                   owner_kind = EXCLUDED.owner_kind, owner_name = EXCLUDED.owner_name, \
+                   description = EXCLUDED.description, source_location = EXCLUDED.source_location, \
+                   links_json = EXCLUDED.links_json, tags_json = EXCLUDED.tags_json, updated_at = EXCLUDED.updated_at",
+        )
+        .bind(branch_id)
+        .bind(system)
+        .bind(context.owner.as_ref().map(|o| o.kind.as_str()))
+        .bind(context.owner.as_ref().map(|o| o.name.as_str()))
+        .bind(context.description.as_deref())
+        .bind(context.source_location.as_deref())
+        .bind(links_json(context)?)
+        .bind(tags_json(context)?)
+        .bind(now_iso)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(true)
+    }
+
+    async fn list_branch_system_contexts(
+        &self,
+        branch_id: i64,
+    ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
+        let rows: Vec<SystemContextRow> = sqlx::query_as(
+            "SELECT system_name, owner_kind, owner_name, description, source_location, links_json, tags_json \
+             FROM branch_system_context WHERE branch_id = $1 ORDER BY system_name",
+        )
+        .bind(branch_id)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| RepositoryError::Internal(e.to_string()))?;

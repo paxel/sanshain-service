@@ -424,6 +424,16 @@ pub trait SpecRepository: Send + Sync {
         snapshot: &ProductSnapshot,
     ) -> impl Future<Output = Result<(), RepositoryError>> + Send;
 
+    /// Move a Product snapshot to another chart version (san-1045). `false`
+    /// when the Product has no snapshot of `from`; the caller makes sure `to`
+    /// is free.
+    fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
+
     /// Record a Pin under a Consumer's require-set hash (san-1032): a hash
     /// seen for the first time gets the Consumer's next number. Returns the
     /// number.
@@ -1411,11 +1421,13 @@ pub trait SpecRepository: Send + Sync {
     /// Reconcile a system's periphery to exactly `resources`, append-only
     /// (ADR-0005): a resource no longer listed is closed, a new one opened, an
     /// unchanged one left. Always the dev set; with `trunk` the trunk set too,
-    /// in the same transaction. Answers whether any row was closed or opened.
+    /// with `branch` that sanshain-branch's set (san-1052), in the same
+    /// transaction. Answers whether any row was closed or opened.
     fn reconcile_periphery(
         &self,
         system: &str,
         trunk: bool,
+        branch: Option<i64>,
         resources: &[String],
         now_iso: &str,
         outbox: Vec<NewWebhookEvent>,
@@ -1443,6 +1455,22 @@ pub trait SpecRepository: Send + Sync {
     /// Every system's context, by name.
     fn list_system_contexts(
         &self,
+    ) -> impl Future<Output = Result<BTreeMap<String, SystemContext>, RepositoryError>> + Send;
+
+    /// Replace a system's context in one sanshain-branch (san-1052), written
+    /// by a catalog push on that Sanshain tag. Answers whether it changed.
+    fn upsert_branch_system_context(
+        &self,
+        branch_id: i64,
+        system: &str,
+        context: &SystemContext,
+        now_iso: &str,
+    ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
+
+    /// Every system context a sanshain-branch holds, by name (san-1052).
+    fn list_branch_system_contexts(
+        &self,
+        branch_id: i64,
     ) -> impl Future<Output = Result<BTreeMap<String, SystemContext>, RepositoryError>> + Send;
 
     /// Forget a system's context — when it has no role left.

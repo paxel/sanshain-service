@@ -122,6 +122,8 @@ pub struct MockRepo {
     pub periphery: Mutex<Vec<MockPeripheryRow>>,
     /// In-memory `system_context` rows (#48), by system name.
     pub system_contexts: Mutex<BTreeMap<String, SystemContext>>,
+    /// Branch contexts (san-1052) by (branch id, system).
+    pub branch_system_contexts: Mutex<BTreeMap<(i64, String), SystemContext>>,
     /// In-memory `spec_version_origin` rows, by version-line entry id.
     pub version_origins: Mutex<BTreeMap<i64, VersionOrigin>>,
     /// In-memory `spec_version_annotation` rows (#91): id, then name to value.
@@ -233,6 +235,7 @@ impl MockRepo {
             harvested_subscriptions: Mutex::new(Vec::new()),
             periphery: Mutex::new(Vec::new()),
             system_contexts: Mutex::new(BTreeMap::new()),
+            branch_system_contexts: Mutex::new(BTreeMap::new()),
             version_origins: Mutex::new(BTreeMap::new()),
             version_annotations: Mutex::new(BTreeMap::new()),
             system_annotations: Mutex::new(BTreeMap::new()),
@@ -702,6 +705,26 @@ impl SpecRepository for MockRepo {
             None => list.push(snapshot.clone()),
         }
         Ok(())
+    }
+
+    async fn rename_product_snapshot(
+        &self,
+        product_id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<bool, RepositoryError> {
+        let mut all = self
+            .product_snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(snapshot) = all
+            .get_mut(&product_id)
+            .and_then(|list| list.iter_mut().find(|s| s.chart_version == from))
+        else {
+            return Ok(false);
+        };
+        snapshot.chart_version = to.to_string();
+        Ok(true)
     }
 
     async fn record_require_set(
@@ -3556,6 +3579,7 @@ impl SpecRepository for MockRepo {
         &self,
         system: &str,
         trunk: bool,
+        branch: Option<i64>,
         resources: &[String],
         now_iso: &str,
         outbox: Vec<NewWebhookEvent>,
@@ -3563,6 +3587,9 @@ impl SpecRepository for MockRepo {
         let mut tracks = vec![PeripheryTrack::Dev];
         if trunk {
             tracks.push(PeripheryTrack::Trunk);
+        }
+        if let Some(branch) = branch {
+            tracks.push(PeripheryTrack::Branch(branch));
         }
         let mut changed = false;
         let mut rows = self
@@ -3641,6 +3668,39 @@ impl SpecRepository for MockRepo {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone())
+    }
+
+    async fn upsert_branch_system_context(
+        &self,
+        branch_id: i64,
+        system: &str,
+        context: &SystemContext,
+        _now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        let mut rows = self
+            .branch_system_contexts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let key = (branch_id, system.to_string());
+        if rows.get(&key) == Some(context) {
+            return Ok(false);
+        }
+        rows.insert(key, context.clone());
+        Ok(true)
+    }
+
+    async fn list_branch_system_contexts(
+        &self,
+        branch_id: i64,
+    ) -> Result<BTreeMap<String, SystemContext>, RepositoryError> {
+        Ok(self
+            .branch_system_contexts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|((branch, _), _)| *branch == branch_id)
+            .map(|((_, system), context)| (system.clone(), context.clone()))
+            .collect())
     }
 
     async fn delete_system_context(&self, system: &str) -> Result<(), RepositoryError> {

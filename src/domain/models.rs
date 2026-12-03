@@ -1443,6 +1443,10 @@ pub struct GraphScopeData {
 pub struct CatalogPushResult {
     pub system: String,
     pub trunk: bool,
+    /// The Sanshain tag the push was recorded in (san-1052), when its
+    /// sanshain-branch exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
     pub resources: Vec<String>,
     /// The `component:` refs recorded (ADR-0010), drawn as missing while no
     /// Sanshain system of that name exists.
