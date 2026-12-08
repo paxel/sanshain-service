@@ -1,6 +1,6 @@
 <!-- page: title="Conan client" track="developer" order=3.5 summary="The Conan client sanshain-conan: install, the provide, require, catalog and upgrade commands, every flag, variable and sanshain.yaml field it reads with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the conanfile.py helper and CI recipes." -->
 <p class="lede">
-  <code>sanshain-conan</code> 2.7.0 is the client for Conan projects (C, C++): a Python package on
+  <code>sanshain-conan</code> 2.8.0 is the client for Conan projects (C, C++): a Python package on
   PyPI with a command line tool and a helper for <code>conanfile.py</code>. Its repository is
   <a href="https://github.com/paxel/sanshain-conan">paxel/sanshain-conan</a>. This page says what
   this client reads and how it behaves; what each <code>sanshain.yaml</code> field means for the
@@ -89,8 +89,10 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     document is written as one file. The file is
     <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;.yaml</code>, or <code>.proto</code> for
     <code>apiType: proto</code> or <code>grpc</code> (a bundle sends <code>grpc</code> as
-    <code>api_type: proto</code>). The
-    client writes the bytes exactly as received and creates the directory if needed. It prints
+    <code>api_type: proto</code>). Since 2.8.0 an entry's <code>outputFile</code> names the file
+    instead, as written inside <code>outputDirectory</code> (see <a href="#options">Options</a>).
+    The client writes the bytes exactly as received and creates the directory if needed. It never
+    deletes a file: after a rename the old file stays. It prints
     <code>Requiring N endpoints from &lt;serviceName&gt; (version: &lt;pin&gt;, type:
     &lt;apiType&gt;)...</code> and <code>Saved to &lt;file&gt;</code>.
   </li>
@@ -556,6 +558,20 @@ Sanshain: user-service 1.2.0 -&gt; 1.4.0 breaks none of your endpoints. Run 'san
       <dt>Environment</dt>
       <dd>—</dd>
       <dt>sanshain.yaml</dt>
+      <dd><code>requires[].outputFile</code></dd>
+      <dt>Default</dt>
+      <dd><code>&lt;serviceName&gt;.yaml</code>, <code>&lt;serviceName&gt;.proto</code> for proto</dd>
+      <dt>Since</dt>
+      <dd>2.8.0</dd>
+    </dl>
+    <p class="option-meaning">The complete name of the file the require writes, extension included, used as written inside <code>outputDirectory</code>, for one endpoint and a bundle alike. A plain name only: a value with <code>/</code> or <code>\</code>, <code>.</code>, <code>..</code>, a blank value or one that is not a string is a configuration error when <code>sanshain.yaml</code> is read, before any call. <code>outputFile:</code> with no value counts as absent. Since 2.8.0, two entries that would write the same file are refused the same way, naming both, with or without <code>outputFile</code>; before, the later one overwrote the earlier.</p>
+  </div>
+  <div class="option">
+    <p class="option-name">—</p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd>—</dd>
+      <dt>sanshain.yaml</dt>
       <dd><code>compression</code>, <code>force</code>, <code>insecure</code>, <code>combine</code> (top level), <code>provides[].combine</code></dd>
       <dt>Default</dt>
       <dd>—</dd>
@@ -809,7 +825,9 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
     single endpoint and <code>&lt;serviceName&gt;|&lt;version&gt;|bundle</code> for a bundle. With
     <code>format</code> set, <code>|format=&lt;format&gt;</code> is appended, and then always
     <code>|out=&lt;outputDirectory&gt;</code> (as written in <code>sanshain.yaml</code>, with forward
-    slashes), so the same endpoint required into two directories is fetched for each.
+    slashes), so the same endpoint required into two directories is fetched for each. With
+    <code>outputFile</code> set (2.8.0), <code>|file=&lt;outputFile&gt;</code> follows, so a renamed
+    file is fetched in full; the keys of entries without it are unchanged.
   </li>
 </ul>
 <pre><code>{
@@ -1094,6 +1112,24 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
       </td>
     </tr>
     <tr>
+      <td><code>requires</code> entry with an invalid <code>outputFile</code> (2.8.0)</td>
+      <td>
+        <code>requires[0] (user-service): 'outputFile' 'gen/api.yaml' must be a plain file name
+        inside outputDirectory, without / or \ and not . or ..</code> (blank:
+        <code>requires[0] (user-service): 'outputFile' must not be blank</code>; not a string:
+        <code>requires[0] (user-service): 'outputFile' must be a string, not 5</code>). Exit 1,
+        before any request, or a warning under best effort.
+      </td>
+    </tr>
+    <tr>
+      <td>Two <code>requires</code> entries write the same file (2.8.0)</td>
+      <td>
+        <code>requires[0] (user-service) and requires[1] (user-service) both write
+        gen/user-service.yaml — give one of them another outputFile</code>, with or without
+        <code>outputFile</code>. Exit 1, before any request, or a warning under best effort.
+      </td>
+    </tr>
+    <tr>
       <td>Trunk and tag both declared</td>
       <td>Warns and sends neither. Under strict, exits 1 before any request.</td>
     </tr>
@@ -1249,4 +1285,4 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   A trunk build can push the catalog with <code>SANSHAIN_TRUNK=true sanshain-conan catalog</code>.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-conan 2.7.0.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-conan 2.8.0.</p>
