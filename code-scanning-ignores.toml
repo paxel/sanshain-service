@@ -39,63 +39,6 @@ RUSTSEC-2026-0440 (astral-tokio-tar is unmaintained). Both are accepted in osv-s
 with the reason the service is not exposed and why no update removes them; Scorecard does not \
 read that file. The OSV gate fails on any advisory that is not accepted there."""
 
-# CodeQL in the unit tests inside src/. Every finding below is in the file's `#[cfg(test)]`
-# module, which is not part of the released binary; tests/ and benches/ are kept out of the
-# analysis by .github/codeql.yml, a test module inside a source file cannot be.
-[[IgnoredAlerts]]
-tool = "CodeQL"
-rule = "rust/hard-coded-cryptographic-value"
-path = "src/application/auth_service.rs"
-ignoreUntil = 2027-02-18
-reason = """The passwords are fixtures of the unit tests in this file's test module: they are \
-given to accounts of an in-memory repository that exists for one test. No shipped code path \
-reads them."""
-
-[[IgnoredAlerts]]
-tool = "CodeQL"
-rule = "rust/hard-coded-cryptographic-value"
-path = "src/application/sign_in_service.rs"
-ignoreUntil = 2027-02-18
-reason = """The passwords are fixtures of the unit tests in this file's test module: they are \
-given to accounts of an in-memory repository that exists for one test. No shipped code path \
-reads them."""
-
-[[IgnoredAlerts]]
-tool = "CodeQL"
-rule = "rust/hard-coded-cryptographic-value"
-path = "src/application/service_account_service.rs"
-ignoreUntil = 2027-02-18
-reason = """The passwords are fixtures of the unit tests in this file's test module: they are \
-given to accounts of an in-memory repository that exists for one test. No shipped code path \
-reads them."""
-
-[[IgnoredAlerts]]
-tool = "CodeQL"
-rule = "rust/hard-coded-cryptographic-value"
-path = "src/infrastructure/local_auth_provider.rs"
-ignoreUntil = 2027-02-18
-reason = """The passwords are fixtures of the unit tests in this file's test module: they are \
-given to accounts of an in-memory repository that exists for one test. No shipped code path \
-reads them."""
-
-[[IgnoredAlerts]]
-tool = "CodeQL"
-rule = "rust/hard-coded-cryptographic-value"
-path = "src/application/webhook_delivery.rs"
-ignoreUntil = 2027-02-18
-reason = """The keys are fixtures of the unit tests in this file's test module, which sign a \
-body with a known secret to compare the HMAC-SHA256 signature with a known value. A webhook's \
-real secret comes from its row in the database."""
-
-[[IgnoredAlerts]]
-tool = "CodeQL"
-rule = "rust/cleartext-logging"
-path = "src/application/service_account_service.rs"
-ignoreUntil = 2027-02-18
-reason = """The finding is the message of an assertion in the test module: it names which of \
-three fixed fixture passwords a service account was wrongly let in with. It runs in the unit \
-test only and prints no password of a user."""
-
 # SonarQube Cloud. These were silenced in sonar-project.properties
 # (sonar.issue.ignore.multicriteria) before the move to gates; they stand here now, one entry
 # per file, so a new file with the same finding is still reported.
