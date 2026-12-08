@@ -385,6 +385,17 @@ requires:
       <td>Where the answered document is written.</td>
     </tr>
     <tr>
+      <td><code>outputFile</code></td>
+      <td>no</td>
+      <td>the client's name</td>
+      <td>
+        The name of the file the answer is written to inside <code>outputDirectory</code>, used
+        exactly as written, extension included. A plain name only: a value with <code>/</code> or
+        <code>\</code>, <code>.</code>, <code>..</code> or a blank one is refused when the file is
+        read. Maven 2.8.0, Rust 4.3.0, Go 2.9.0, JavaScript 2.10.0, Conan 2.8.0.
+      </td>
+    </tr>
+    <tr>
       <td><code>endpoints</code></td>
       <td>yes</td>
       <td>—</td>
@@ -423,8 +434,8 @@ requires:
   A Producer's versions come from its spec. A Consumer's come from this section (Sanshain Service
   2.18.0): a require can send <code>requires_hash</code>, a hash the client computes over each
   entry's <code>serviceName</code>, <code>version</code>, <code>apiType</code> and
-  <code>endpoints</code>, sorted (<code>outputDirectory</code> and <code>format</code> change files,
-  not the set). Sanshain numbers each new hash of a Consumer 1, 2, 3, … in the order it first sees
+  <code>endpoints</code>, sorted (<code>outputDirectory</code>, <code>outputFile</code> and
+  <code>format</code> change files, not the set). Sanshain numbers each new hash of a Consumer 1, 2, 3, … in the order it first sees
   them, from trunk and tag requires only; a plain dev require, a dry run or a failed require numbers
   nothing. Nothing is written by hand, so the number changes exactly when a Pin or an endpoint
   changes. Every client sends the hash (Maven 2.6.0, Rust 4.1.0, Go 2.7.0, the JavaScript CLI
@@ -745,6 +756,14 @@ requires:
   <a href="../start/glossary.html#etag">ETag</a>; the clients store it and send
   <code>If-None-Match</code> next time, so an unchanged pin answers <code>304</code> and no file is
   rewritten. A GA pin never changes; a snapshot pin can, and the ETag is what detects that.
+</p>
+<p>
+  Without <code>outputFile</code> each client names the file itself (its page says how), and in
+  some clients the name changes when an entry goes from one endpoint to several. With
+  <code>outputFile</code> the name stays what the entry says. Two entries that would write the
+  same file are refused when <code>sanshain.yaml</code> is read, naming both, before any call. A
+  client never deletes a file: after a rename the old file stays in <code>outputDirectory</code>
+  until you remove it.
 </p>
 
 <p class="checked">Checked against v2.6.0.</p>

@@ -1,7 +1,7 @@
 <!-- page: title="Rust client" track="developer" order=3.2 summary="The cargo-sanshain subcommand and the sanshain library: install, commands, every flag, variable and sanshain.yaml field with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the library API for build scripts, and CI recipes." -->
 <p class="lede">
   <code>cargo-sanshain</code> is the <code>cargo sanshain</code> subcommand, and
-  <code>sanshain</code> is the Rust library behind it. Both are at 4.2.0 and live in
+  <code>sanshain</code> is the Rust library behind it. Both are at 4.3.0 and live in
   <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>. The two crates always share
   one version number. Version 4.x speaks Sanshain Service 2.x. Under Options, the Since line of each
   option gives the client version it arrived in, as the repository's changelog names it.
@@ -80,9 +80,13 @@ cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0
     <code>/require/grpc</code>. Two or more endpoints arrive as one merged document through
     <code>POST /require-bundle</code>. The file is written to
     <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;.yaml</code>, or <code>.proto</code> for
-    <code>apiType: proto</code> (or <code>grpc</code>), and the directories are created. Give each entry its own
-    <code>outputDirectory</code>: two entries for the same Producer in one directory write the same
-    file. Every require and bundle sends <code>requires_hash</code>, the hash of the
+    <code>apiType: proto</code> (or <code>grpc</code>), for a single require and a bundle alike, and
+    the directories are created. Since 4.3.0 the entry's <code>outputFile</code> names the file
+    instead: the complete name, extension included, used as written inside
+    <code>outputDirectory</code>. Two entries that would write the same file, with or without
+    <code>outputFile</code>, are refused when <code>sanshain.yaml</code> is read, naming both; before
+    4.3.0 the later one overwrote the earlier. The client never deletes a file, so after a rename
+    the old file stays. Every require and bundle sends <code>requires_hash</code>, the hash of the
     <code>requires</code> section, from which Sanshain Service 2.18.0 numbers the Consumer's
     <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>; a
     <code>requires</code> section without endpoints sends none. A service before 2.18.0 refuses
@@ -261,6 +265,26 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dd>3.0.0</dd>
     </dl>
     <p class="option-meaning">Only <code>openapi</code>, and only with <code>apiType: asyncapi</code>.</p>
+  </div>
+  <div class="option">
+    <p class="option-name">—</p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd>—</dd>
+      <dt>sanshain.yaml</dt>
+      <dd><code>requires[].outputFile</code></dd>
+      <dt>Default</dt>
+      <dd><code>&lt;serviceName&gt;.yaml</code>, <code>&lt;serviceName&gt;.proto</code> for proto</dd>
+      <dt>Since</dt>
+      <dd>4.3.0</dd>
+    </dl>
+    <p class="option-meaning">
+      The complete name of the file the require writes inside <code>outputDirectory</code>,
+      extension included, used as written, for a single require and a bundle alike. A plain name
+      only: a value containing <code>/</code> or <code>\</code>, equal to <code>.</code> or
+      <code>..</code>, blank, or not a string is refused when <code>sanshain.yaml</code> is read,
+      before any request. <code>outputFile:</code> with no value counts as absent.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -979,6 +1003,26 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       </td>
     </tr>
     <tr>
+      <td><code>outputFile</code> not a plain file name</td>
+      <td>
+        <code>configuration error: requires[&lt;n&gt;] (&lt;serviceName&gt;): outputFile '&lt;name&gt;' is not a plain file name — it names a file inside outputDirectory; a directory belongs in outputDirectory</code>;
+        for a blank value
+        <code>… 'outputFile' is blank — name the file, as in outputFile: user-service.yaml, or leave the field out</code>,
+        and for a value that is not a string
+        <code>… 'outputFile' must be a file name, as in outputFile: user-service.yaml</code>. Before
+        any request. Exit 1, or a warning under <code>--best-effort</code> or
+        <code>SANSHAIN_BEST_EFFORT</code>.
+      </td>
+    </tr>
+    <tr>
+      <td>Two requires writing the same file</td>
+      <td>
+        <code>configuration error: requires[&lt;i&gt;] (&lt;serviceName&gt;): writes the same file &lt;path&gt; as requires[&lt;j&gt;] (&lt;serviceName&gt;) — give one of them its own 'outputFile' or 'outputDirectory'</code>,
+        before any request (since 4.3.0; before, the later entry overwrote the earlier). Exit 1, or
+        a warning under <code>--best-effort</code> or <code>SANSHAIN_BEST_EFFORT</code>.
+      </td>
+    </tr>
+    <tr>
       <td>No <code>sanshain.yaml</code>, no URL</td>
       <td>
         <code>configuration error: cannot read sanshain.yaml: &lt;cause&gt; — every Sanshain client reads its configuration from sanshain.yaml in the project root</code>;
@@ -1077,7 +1121,9 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
         Calls: <code>provide(name, &amp;entry, Stability)</code> returns a
         <code>ProvideResponse</code> (version, stability, content hash, changes, harvested
         subscriptions). <code>retire(name, ApiType)</code> returns a <code>RetiredProtocol</code>.
-        <code>require(name, &amp;entry)</code> writes the file and returns its path.
+        <code>require(name, &amp;entry)</code> writes the file and returns its path; since 4.3.0
+        <code>RequireEntry</code> has the public field <code>output_file</code>
+        (<code>outputFile</code>, an <code>Option&lt;String&gt;</code>) that names it.
         <code>catalog(name, &amp;path)</code> returns a <code>CatalogResponse</code> with
         <code>recorded</code> and the resources.
       </li>
@@ -1233,4 +1279,4 @@ jobs:
   without any configuration.
 </p>
 
-<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.2.0.</p>
+<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.3.0.</p>

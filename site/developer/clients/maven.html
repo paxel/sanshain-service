@@ -2,7 +2,7 @@
 <p class="lede">
   The Maven plugin <code>sanshain-maven-plugin</code> reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and runs provide, require and the
-  catalog push as Maven goals. This page describes version <code>2.7.0</code>; the source is
+  catalog push as Maven goals. This page describes version <code>2.8.0</code>; the source is
   <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>. Under
   Options, the Since line of each option names the plugin version whose changelog entry introduced the
   option.
@@ -11,7 +11,7 @@
 <h2 id="install">Install</h2>
 <p>
   The plugin is on Maven Central as
-  <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.7.0</code>. It needs Java 11 or later and
+  <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.8.0</code>. It needs Java 11 or later and
   Maven 3.6.3 or later, and it speaks Sanshain Service 2.x. The catalog goal and
   <code>format: openapi</code> need 2.4.0 or later, the build's origin is stored from 2.9.0,
   annotations need 2.13.0 or later, the git branches and the require-set hash 2.18.0 or later, and
@@ -21,7 +21,7 @@
 <pre><code>&lt;plugin&gt;
     &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
     &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-    &lt;version&gt;2.7.0&lt;/version&gt;
+    &lt;version&gt;2.8.0&lt;/version&gt;
     &lt;executions&gt;
         &lt;execution&gt;
             &lt;phase&gt;initialize&lt;/phase&gt;
@@ -55,7 +55,7 @@ mvn sanshain:upgrade            # moves the pins in sanshain.yaml (2.7.0)
 mvn verify                      # runs the goals bound to initialize</code></pre>
 <p>
   The goals also run without a <code>pom.xml</code>; then name the plugin in full, for example
-  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.7.0:provide</code>, and
+  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.8.0:provide</code>, and
   <code>sanshain.yaml</code> is read from the current directory. Properties are Maven properties:
   <code>-Dsanshain.ga=true</code> anywhere on the command line, or the same name in the
   <code>&lt;configuration&gt;</code> of the plugin (the element names are in the
@@ -77,7 +77,17 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     <code>&lt;serviceName&gt;_bundle.yaml</code>. A proto entry is saved with
     <code>.proto</code> (<code>apiType: proto</code> or <code>grpc</code>). The file goes to
     <code>outputDirectory</code>, default <code>target/generated-sources/sanshain</code> under the
-    project; the directory is created when missing. An entry without endpoints warns
+    project; the directory is created when missing. Since 2.8.0 an entry's <code>outputFile</code>
+    names the file instead: the complete name with its extension, used as written inside
+    <code>outputDirectory</code>, for a single require and a bundle alike, so adding an endpoint no
+    longer renames it. It must be a plain name: a value that is blank or contains <code>/</code>
+    or <code>\</code>, or is <code>.</code> or <code>..</code>, is refused when
+    <code>sanshain.yaml</code> is read, before any call; <code>outputFile:</code> with no value
+    counts as absent. Two entries that would write the same file in the same
+    <code>outputDirectory</code>, with or without <code>outputFile</code>, are refused the same
+    way, naming both; before 2.8.0 the later one overwrote the earlier. The plugin never deletes a
+    file: after a rename the old file stays, and the renamed one is fetched in full (see
+    <a href="#caching">Caching</a>). An entry without endpoints warns
     <code>No endpoints defined for service: &lt;name&gt;</code> and is skipped.
     Every require and bundle sends <code>requires_hash</code>, the hash of the
     <code>requires</code> section, from which the service numbers the Consumer's
@@ -609,6 +619,20 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Environment</dt>
       <dd>—</dd>
       <dt>sanshain.yaml</dt>
+      <dd><code>requires[].outputFile</code></dd>
+      <dt>Default</dt>
+      <dd><code>&lt;serviceName&gt;_&lt;path&gt;_&lt;method&gt;.yaml</code>, <code>&lt;serviceName&gt;_bundle.yaml</code> for two or more endpoints; <code>.proto</code> for proto</dd>
+      <dt>Since</dt>
+      <dd>2.8.0</dd>
+    </dl>
+    <p class="option-meaning">R. The complete file name inside <code>outputDirectory</code>, used as written; a plain name only (see <a href="#commands">Commands</a>).</p>
+  </div>
+  <div class="option">
+    <p class="option-name">—</p>
+    <dl class="option-facts">
+      <dt>Environment</dt>
+      <dd>—</dd>
+      <dt>sanshain.yaml</dt>
       <dd><code>requires[].apiType</code></dd>
       <dt>Default</dt>
       <dd><code>openapi</code></dd>
@@ -824,7 +848,10 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   <code>&lt;producer&gt;|&lt;version&gt;|bundle</code> for a bundle, then
   <code>|format=openapi</code> when the entry sets <code>format</code>, then
   <code>|out=&lt;outputDirectory&gt;</code>, the output directory relative to the project
-  directory, so the same endpoint required into two directories is written to both:
+  directory, so the same endpoint required into two directories is written to both, then (since
+  2.8.0) <code>|file=&lt;outputFile&gt;</code> when the entry sets <code>outputFile</code>, so a
+  renamed file has no ETag and is fetched in full; without <code>outputFile</code> the key is the
+  one of earlier releases:
 </p>
 <pre><code>{
   "requires": {
@@ -1069,6 +1096,23 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         means proto)</code> (a require's line starts <code>requires[0] (&lt;producer&gt;):</code>),
         before any call.</td>
     </tr>
+    <tr>
+      <td><code>outputFile</code> not a plain file name</td>
+      <td>An <code>Invalid sanshain.yaml for Sanshain 2.0:</code> line, before any call:
+        <code>requires[0] (users): 'outputFile' 'sub/users.yaml' is not a plain file name — it may
+        not contain '/' or '\'; set the directory with outputDirectory</code>;
+        <code>requires[0] (users): 'outputFile' '..' is not a file name — give the file name the
+        require writes</code> (also for <code>.</code>);
+        <code>requires[0] (users): 'outputFile' is empty — give the file name the require writes, or
+        remove it</code> for a blank value.</td>
+    </tr>
+    <tr>
+      <td>Two <code>requires</code> entries write the same file</td>
+      <td>An <code>Invalid sanshain.yaml for Sanshain 2.0:</code> line naming both, before any call:
+        <code>requires[1] (orders): writes api.yaml into the same outputDirectory as requires[0]
+        (users) — give one of them its own outputFile or outputDirectory</code>. Since 2.8.0; before,
+        the later entry overwrote the earlier.</td>
+    </tr>
   </tbody>
 </table>
 
@@ -1142,7 +1186,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         &lt;plugin&gt;
             &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
             &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-            &lt;version&gt;2.7.0&lt;/version&gt;
+            &lt;version&gt;2.8.0&lt;/version&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;phase&gt;initialize&lt;/phase&gt;
@@ -1216,7 +1260,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         &lt;plugin&gt;
             &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
             &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-            &lt;version&gt;2.7.0&lt;/version&gt;
+            &lt;version&gt;2.8.0&lt;/version&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;phase&gt;initialize&lt;/phase&gt;
@@ -1254,7 +1298,9 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   more endpoints; the bundle carries each shared schema once, so the generator emits no duplicate
   classes. A single endpoint is
   <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;_api_v1_users_{id}_GET.yaml</code> for
-  <code>GET /api/v1/users/{id}</code>. A <code>304</code> leaves the file untouched, so the
+  <code>GET /api/v1/users/{id}</code>. With <code>outputFile</code> (2.8.0) it is
+  <code>&lt;outputDirectory&gt;/&lt;outputFile&gt;</code> either way, and adding an endpoint does
+  not move it. A <code>304</code> leaves the file untouched, so the
   generator sees the same input.
 </p>
 
@@ -1322,4 +1368,4 @@ mvn verify</code></pre>
   the trunk switch.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-maven-plugin 2.7.0.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-maven-plugin 2.8.0.</p>
