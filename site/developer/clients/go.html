@@ -1,8 +1,8 @@
-<!-- page: title="Go client" track="developer" order=3.3 summary="The sanshain-go CLI: install, the provide, require and catalog commands, every flag, variable and sanshain.yaml field it reads with its precedence, stability and streams, origin, annotations, the ETag state file, strict mode and best effort, failure modes, go generate wiring and CI recipes." -->
+<!-- page: title="Go client" track="developer" order=3.3 summary="The sanshain-go CLI: install, the provide, require, catalog and upgrade commands, every flag, variable and sanshain.yaml field it reads with its precedence, stability and streams, origin, annotations, the ETag state file, strict mode and best effort, failure modes, go generate wiring and CI recipes." -->
 <p class="lede">
   <code>sanshain-go</code> is the command-line client for Go projects: it reads
-  <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require and the
-  catalog push. This page documents version <code>2.7.0</code> from
+  <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require, the
+  catalog push and the upgrade plan. This page documents version <code>2.8.0</code> from
   <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a>. The Since line of each
   option names the client version an option arrived in.
 </p>
@@ -22,10 +22,11 @@
     binaries need macOS 12 or later.
   </li>
   <li>The command is <code>sanshain-go</code>; <code>sanshain-go --version</code> prints
-    <code>sanshain-go 2.7.0</code>.</li>
+    <code>sanshain-go 2.8.0</code>.</li>
   <li>Client 2.x speaks Sanshain Service 2.x. The catalog push and <code>format: openapi</code> need
     2.4.0 or later, the origin 2.9.0, annotations 2.13.0, the git branches and the require-set
-    hash 2.18.0; against an older service the client reacts as described under <a href="#failure-modes">Failure modes</a>.</li>
+    hash 2.18.0, the catalog push's tag and <code>upgrade</code> 2.20.0; against an older service
+    the client reacts as described under <a href="#failure-modes">Failure modes</a>.</li>
 </ul>
 
 <h2 id="commands">Commands</h2>
@@ -49,10 +50,6 @@ sanshain-go require
 sanshain-go catalog
 sanshain-go upgrade                  # moves the pins in sanshain.yaml (2.8.0)
 sanshain-go --config deploy/sanshain.yaml require</code></pre>
-<p>
-  <code>upgrade</code> (2.8.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
-  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
-</p>
 <ul>
   <li>
     <strong><code>provide</code></strong> uploads every file of every
@@ -86,6 +83,14 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
     the client prints
     <code>⚠ Sanshain Service before 2.18.0 does not take the require-set hash; requiring without it</code>
     on stderr once, repeats the call without it and sends none for the rest of the run.
+    Since 2.8.0, when Sanshain answers a require with <code>X-Sanshain-Upgrade</code> (a newer
+    version none of the required endpoints breaks in; also on a <code>304</code>), the client
+    prints, after all entries, an alert cat once and one line per proposal:
+    <pre><code> /\_/\   !
+( o.o )  !  upgrade available
+ &gt; ^ &lt;   !
+Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of your endpoints. Run 'sanshain-go upgrade' to move sanshain.yaml.</code></pre>
+    This is information, not a <code>Sanshain-Warning</code>: a strict build does not fail on it.
   </li>
   <li>
     <strong><code>catalog</code></strong> sends the file named by <code>catalogInfo</code> as
@@ -93,6 +98,30 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
     <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>dev</code> without
     trunk) and one line per resource. See
     <a href="../sanshain-yaml.html#the-catalog-phase">the catalog phase</a> for what Sanshain reads.
+    Since 2.8.0 the push sends the build's tag (<code>--tag</code>, <code>SANSHAIN_TAG</code>),
+    which Sanshain Service 2.20.0 keeps in that sanshain-branch. An older service refuses it; the
+    client prints
+    <code>⚠ Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>
+    on stderr and repeats the push without the tag.
+  </li>
+  <li>
+    <strong><code>upgrade</code></strong> (since 2.8.0, needs Sanshain Service 2.20.0) sends every
+    <code>requires</code> entry to <code>POST /upgrade-plan</code>, which records nothing, and moves
+    <code>sanshain.yaml</code>: the <code>version</code> of every require goes to the newest one
+    none of its endpoints breaks in, and an endpoint deprecated with a named replacement goes to
+    that replacement (method and path). Only these values change; comments, order and formatting
+    stay. The client commits nothing: the change is a diff to review. It prints the alert cat,
+    one line <code>&lt;producer&gt; &lt;old&gt; -&gt; &lt;new&gt;</code> per moved require, an
+    indented <code>&lt;METHOD&gt; &lt;path&gt; -&gt; &lt;METHOD&gt; &lt;path&gt;</code> per moved
+    endpoint, and <code>Sanshain: &lt;config&gt; changed; review the diff and commit it.</code>
+    When nothing moves it prints
+    <code>Sanshain: every require is on its newest compatible version.</code>, without requires
+    <code>Sanshain: sanshain.yaml has no requires to move.</code>, leaves the file alone and exits
+    0, also under strict mode.
+    <code>upgrade</code> has no flags of its own; it reads the file named by <code>--config</code>.
+    Against a service before 2.20.0 it prints
+    <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> and
+    exits 0.
   </li>
 </ul>
 <p>
@@ -523,7 +552,7 @@ sanshain-go --config deploy/sanshain.yaml require</code></pre>
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Print <code>sanshain-go 2.7.0</code> and exit, before any configuration is read.</p>
+    <p class="option-meaning">Print <code>sanshain-go 2.8.0</code> and exit, before any configuration is read.</p>
   </div>
 </div>
 <p>
@@ -723,7 +752,7 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
     The check runs for every command, also for an entry the command would not send.</li>
   <li><code>provide</code> sends both scopes; <code>require</code> (the <code>annotations</code>
     query parameter), the bundle and <code>catalog</code> send the <code>system</code> entries; a
-    retire sends none.</li>
+    retire and <code>upgrade</code> send none.</li>
   <li>A service before 2.13.0 refuses them; the client repeats the call without them, sends none for
     the rest of the run and prints once on stderr
     <code>⚠ Sanshain Service before 2.13.0 does not take annotations; sending without them</code>.</li>
@@ -791,7 +820,8 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
   <li>A <a href="../../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a> on any
     answer: <code>Error: strict: Sanshain warned: &lt;first warning&gt;</code>, right after the call.
     Without strict mode each warning is printed as <code>⚠ &lt;text&gt;</code> and the build goes
-    on. The two "Sanshain Service before …" notices are not Sanshain warnings and never fail.</li>
+    on. The "Sanshain Service before …" notices are not Sanshain warnings and never fail, nor
+    does an upgrade proposal on a require (see <a href="#commands">Commands</a>).</li>
 </ul>
 <p>
   Best effort is switched on by <code>--best-effort</code>, <code>SANSHAIN_BEST_EFFORT=true</code>
@@ -821,7 +851,7 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
   The client prints <code>Error: &lt;message&gt;</code> and exits 1, or with best effort
   <code>Warning: &lt;message&gt;</code> and exits 0. A malformed flag, such as <code>--set AREA</code>
   without <code>=</code>, exits 2 with the usage. Messages and <code>⚠</code> lines go to stdout;
-  only the unknown-field notice and the two "Sanshain Service before …" notices go to stderr.
+  only the unknown-field notice and the "Sanshain Service before …" notices go to stderr.
 </p>
 <table>
   <thead>
@@ -919,6 +949,40 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
       <td>The call is repeated without them, with a notice on stderr (see
         <a href="#origin">Origin</a>, <a href="#annotations">Annotations</a>,
         <a href="#commands">Commands</a>). The command succeeds.</td>
+    </tr>
+    <tr>
+      <td>Service before 2.20.0: catalog tag</td>
+      <td>
+        <code>⚠ Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>
+        on stderr; the push is repeated without the tag. The command succeeds, also under strict
+        mode.
+      </td>
+    </tr>
+    <tr>
+      <td>Service before 2.20.0: <code>upgrade</code></td>
+      <td>
+        A <code>404</code> on the upgrade plan prints
+        <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>.
+        Exit 0.
+      </td>
+    </tr>
+    <tr>
+      <td>Upgrade plan refused</td>
+      <td>
+        Any other error status:
+        <code>upgrade plan failed with status &lt;code&gt;: &lt;body&gt;</code>.
+        <code>sanshain.yaml</code> is not changed. Exit 1, or a warning under best effort.
+      </td>
+    </tr>
+    <tr>
+      <td><code>upgrade</code> cannot find what it moves</td>
+      <td>
+        A value the plan moves is not found in the file's text:
+        <code>&lt;METHOD&gt; &lt;path&gt; is not in require &lt;first line of the entry&gt;</code>,
+        <code>version is not in require …</code> or
+        <code>require &lt;n&gt; is not in sanshain.yaml</code>. Nothing is written. Exit 1,
+        or a warning under best effort.
+      </td>
     </tr>
     <tr>
       <td>Catalog file not readable as the system's Component</td>
@@ -1106,4 +1170,4 @@ sanshain-provide:
   <code>CHANGE_URL</code> by itself.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-go 2.7.0.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-go 2.8.0.</p>

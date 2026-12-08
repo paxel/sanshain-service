@@ -1,7 +1,7 @@
-<!-- page: title="JavaScript client" track="developer" order=3.4 summary="The sanshain npm package: install, the provide, require and catalog commands, every option with its default and the version it arrived in, precedence, stability and streams, origin, annotations, the ETag cache, strict mode and best effort, failure modes, the library exports, the GitHub Action and CI recipes." -->
+<!-- page: title="JavaScript client" track="developer" order=3.4 summary="The sanshain npm package: install, the provide, require, catalog and upgrade commands, every option with its default and the version it arrived in, precedence, stability and streams, origin, annotations, the ETag cache, strict mode and best effort, failure modes, the library exports, the GitHub Action and CI recipes." -->
 <p class="lede">
   <code>sanshain</code> is the npm package for Node builds: a CLI, a library for Node code and a
-  composite GitHub Action, version <code>2.8.0</code>, from
+  composite GitHub Action, version <code>2.9.0</code>, from
   <a href="https://github.com/paxel/sanshain-js">paxel/sanshain-js</a>. It reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require and
   catalog. This page covers what this client reads, its defaults and how it behaves. The Since
@@ -35,10 +35,6 @@ npx sanshain require --dry-run
 npx sanshain catalog
 npx sanshain catalog --trunk
 npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</code></pre>
-<p>
-  <code>upgrade</code> (2.9.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
-  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
-</p>
 <ul>
   <li>
     <strong><code>provide</code></strong> uploads every entry of <code>provide</code> and
@@ -54,6 +50,16 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
     <strong><code>catalog</code></strong> pushes the Backstage file named by
     <code>catalogInfo</code> (see <a href="../sanshain-yaml.html#the-catalog-phase">The catalog
     phase</a>). It has no <code>--dry-run</code>.
+  </li>
+  <li>
+    <strong><code>upgrade</code></strong> (since 2.9.0, needs Sanshain Service 2.20.0) asks
+    <code>POST /upgrade-plan</code> for every <code>requires</code> entry and edits
+    <code>sanshain.yaml</code> (the <code>--config</code> file): the <code>version</code> of a
+    require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with
+    a named replacement moves to that replacement (its <code>path</code>, and its
+    <code>method</code> when that changes). Only those values change; comments, order and
+    formatting stay. It never commits: the change is a diff to review. It has no options of its own
+    and no <code>--dry-run</code>; see <a href="#upgrade">The upgrade command</a>.
   </li>
 </ul>
 <p>
@@ -190,7 +196,7 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
       <dt>Since</dt>
       <dd>2.3.0</dd>
     </dl>
-    <p class="option-meaning">This build belongs to a sanshain-branch (release or hotfix pipeline).</p>
+    <p class="option-meaning">This build belongs to a sanshain-branch (release or hotfix pipeline). Provide and require send it, and since 2.9.0 the catalog push too.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>--build-url &lt;url&gt;</code></p>
@@ -484,7 +490,7 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning">Print the version (<code>2.8.0</code>) or the help.</p>
+    <p class="option-meaning">Print the version (<code>2.9.0</code>) or the help.</p>
   </div>
 </div>
 <p>
@@ -616,8 +622,10 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
   </li>
   <li>
     <code>catalog</code> sends trunk, and since 2.9.0 the tag of a tag build, which Sanshain Service
-    2.20.0 keeps in that sanshain-branch (an older service gets the push again without it, with a
-    warning).
+    2.20.0 keeps in that sanshain-branch instead of the present day. A service before 2.20.0 refuses
+    the tag; the client then pushes again without it and warns
+    <code>Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>.
+    Strict mode does not fail on this warning.
   </li>
   <li>
     Trunk and a tag together: the client prints
@@ -821,7 +829,9 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
 </ul>
 <p>
   Without strict mode, each warning Sanshain sends is printed on its own line, starting with a
-  warning sign, and the build carries on.
+  warning sign, and the build carries on. An upgrade proposal on a require (see
+  <a href="#upgrade">The upgrade command</a>) is information, not a warning: a strict build does
+  not fail on it.
 </p>
 
 <h2 id="failure-modes">Failure modes</h2>
@@ -944,6 +954,29 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
       </td>
     </tr>
     <tr>
+      <td>Service too old for the catalog tag (before 2.20.0)</td>
+      <td>
+        It warns <code>Sanshain Service before 2.20.0 does not take the catalog tag; pushed without
+        it</code> and repeats the catalog push without the tag. Strict mode does not fail.
+      </td>
+    </tr>
+    <tr>
+      <td>Service too old for <code>upgrade</code> (before 2.20.0)</td>
+      <td>
+        A <code>404</code> on <code>POST /upgrade-plan</code>: it warns <code>Sanshain has no upgrade
+        plan (needs 2.20.0); sanshain.yaml unchanged</code>, writes nothing and exits 0.
+      </td>
+    </tr>
+    <tr>
+      <td>Failed <code>upgrade</code></td>
+      <td>
+        <code>Error during upgrade: &lt;reason&gt;</code>, exit 1, also under best effort, which
+        softens only a missing or broken <code>sanshain.yaml</code>. A require or endpoint of the
+        plan that the client cannot find in the file (e.g. <code>require 2 is not in
+        sanshain.yaml</code>) fails before anything is written.
+      </td>
+    </tr>
+    <tr>
       <td>Unknown fields in <code>sanshain.yaml</code></td>
       <td>
         It prints once on stderr <code>sanshain.yaml: unknown field 'catalogInf' - ignored</code>,
@@ -1046,6 +1079,44 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
   </li>
 </ul>
 
+<h2 id="upgrade">The upgrade command</h2>
+<p>
+  Since 2.9.0, a require (single endpoint or bundle) that Sanshain Service 2.20.0 answers with
+  <code>X-Sanshain-Upgrade</code> has a newer version none of its required endpoints breaks in.
+  After all entries ran, <code>require</code> prints an alert cat once, then one line per proposal:
+</p>
+<pre><code> /\_/\   !
+( o.o )  !  upgrade available
+ &gt; ^ &lt;   !
+Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;upgrade&gt; breaks none of your endpoints. Run 'npx sanshain upgrade' to move sanshain.yaml.</code></pre>
+<p>
+  This is information, not a warning: a strict build does not fail on it, and nothing changes
+  until <code>npx sanshain upgrade</code> runs. That command reads <code>sanshain.yaml</code>
+  (also with <code>-c</code>), sends each require's producer, API type, version and endpoints to
+  <code>POST /upgrade-plan</code>, which records nothing, and rewrites only the values that move:
+</p>
+<ul>
+  <li>
+    No <code>requires</code>: <code>Sanshain: sanshain.yaml has no requires to move.</code>, no
+    call, exit 0.
+  </li>
+  <li>
+    Nothing to move: <code>Sanshain: every require is on its newest compatible version.</code>,
+    the file stays as it is.
+  </li>
+  <li>
+    Something moves: the file is written, then the alert cat, a line
+    <code>&lt;producer&gt; &lt;old&gt; -&gt; &lt;new&gt;</code> per moved require, under it
+    <code>&lt;METHOD&gt; &lt;path&gt; -&gt; &lt;METHOD&gt; &lt;path&gt;</code> per replaced endpoint,
+    and <code>Sanshain: &lt;file&gt; changed; review the diff and commit it.</code> The client
+    never commits.
+  </li>
+  <li>
+    A service before 2.20.0 has no upgrade plan: <code>Sanshain has no upgrade plan (needs
+    2.20.0); sanshain.yaml unchanged</code>, exit 0.
+  </li>
+</ul>
+
 <h2 id="library">The library</h2>
 <p>
   The package entry exports the client, the cache, the configuration helpers and the CLI program.
@@ -1068,9 +1139,12 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
         <code>require(consumername, producername, version, path, method, dry_run?, api_type?, etag?,
         stream?, format?, annotations?)</code>,
         <code>requireBundle(payload, compression, etag?, format?)</code> and
-        <code>pushCatalog(systemname, catalogInfoYaml, stream?, compression, annotations?)</code>.
+        <code>pushCatalog(systemname, catalogInfoYaml, stream?, compression, annotations?)</code>,
+        and since 2.9.0 <code>upgradePlan(requires)</code> (the upgrade plan, or
+        <code>null</code> from a service without one).
         <code>takeWarnings()</code> returns the <code>Sanshain-Warning</code> values received so
-        far and clears them.
+        far and clears them; <code>takeUpgrades()</code> does the same for the
+        <code>X-Sanshain-Upgrade</code> proposals of requires (since 2.9.0).
       </td>
     </tr>
     <tr>
@@ -1103,6 +1177,16 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
       </td>
     </tr>
     <tr>
+      <td>
+        <code>ALERT_CAT</code>, <code>upgradeNotice(proposal)</code>, <code>yamlMoves(plan)</code>,
+        <code>applyYamlMoves(text, moves)</code>
+      </td>
+      <td>
+        Since 2.9.0, the upgrade command's parts: the alert cat, the line a require prints for a
+        proposal, the moves of a plan, and <code>sanshain.yaml</code>'s text with them applied.
+      </td>
+    </tr>
+    <tr>
       <td><code>program</code>, <code>StrictFailure</code></td>
       <td>The commander program behind the CLI, and the error type of a strict failure.</td>
     </tr>
@@ -1110,8 +1194,9 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
 </table>
 <p>
   The payload and result types (<code>ProvidePayload</code>, <code>ProvideResponseBody</code>,
-  <code>RequireResult</code>, <code>Stream</code>, <code>Origin</code>, <code>Annotation</code> and
-  more) ship as TypeScript declarations.
+  <code>RequireResult</code>, <code>Stream</code>, <code>Origin</code>, <code>Annotation</code>,
+  <code>UpgradeProposal</code>, <code>PlannedUpgrade</code> and more) ship as TypeScript
+  declarations.
 </p>
 <pre><code>const { SanshainClient, VersionConflictError } = require('sanshain');
 
@@ -1217,6 +1302,13 @@ async function publish(spec) {
   <li>
     The build and pull-request URLs come from GitHub's own variables. The Action has no outputs.
   </li>
+  <li>
+    The Action's <code>action.yml</code> still pins <code>sanshain@2.8.0</code>, and its
+    <code>command</code> input names <code>provide</code>, <code>require</code> or
+    <code>catalog</code>. Until the pin is raised, nothing of 2.9.0 runs through the Action: no
+    <code>upgrade</code>, no tag on the catalog push and no upgrade proposal on a require. Run the
+    CLI for those.
+  </li>
 </ul>
 
 <h2 id="ci-recipes">CI recipes</h2>
@@ -1292,4 +1384,4 @@ async function publish(spec) {
     }
 }</code></pre>
 
-<p class="checked">Checked against v2.13.0 and sanshain 2.8.0.</p>
+<p class="checked">Checked against v2.13.0 and sanshain 2.9.0.</p>
