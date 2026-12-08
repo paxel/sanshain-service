@@ -1,7 +1,7 @@
 <!-- page: title="Rust client" track="developer" order=3.2 summary="The cargo-sanshain subcommand and the sanshain library: install, commands, every flag, variable and sanshain.yaml field with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the library API for build scripts, and CI recipes." -->
 <p class="lede">
   <code>cargo-sanshain</code> is the <code>cargo sanshain</code> subcommand, and
-  <code>sanshain</code> is the Rust library behind it. Both are at 4.1.0 and live in
+  <code>sanshain</code> is the Rust library behind it. Both are at 4.2.0 and live in
   <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>. The two crates always share
   one version number. Version 4.x speaks Sanshain Service 2.x. Under Options, the Since line of each
   option gives the client version it arrived in, as the repository's changelog names it.
@@ -12,8 +12,8 @@
 <p>
   Both crates need Rust 1.89 or later (edition 2024). CI builds and tests with 1.89. They are
   published on crates.io only; there are no prebuilt binaries. The subcommand runs as
-  <code>cargo sanshain</code> and has three commands: <code>provide</code>, <code>require</code>
-  and <code>catalog</code>.
+  <code>cargo sanshain</code> and has four commands: <code>provide</code>, <code>require</code>,
+  <code>catalog</code> and <code>upgrade</code>.
 </p>
 <p>A build that embeds the client, for example in <code>build.rs</code>, depends on the library instead:</p>
 <p class="example-caption"><code>Cargo.toml</code></p>
@@ -28,6 +28,11 @@ sanshain = "4"</code></pre>
     The origin of a provide needs 2.9.0, annotations need 2.13.0, and the git branches of a provide
     and the require-set hash need 2.18.0. An older service refuses those fields; the client then
     repeats the call without them and warns.
+  </li>
+  <li>
+    The tag of a catalog push, the upgrade proposal of a require and <code>upgrade</code> need
+    2.20.0. An older service gets the catalog push again without the tag and warns, sends no
+    proposal, and leaves <code>upgrade</code> without a plan.
   </li>
   <li>Everything else works with any 2.x service.</li>
 </ul>
@@ -44,13 +49,10 @@ cargo sanshain provide --set AREA=7 --set ID=42
 cargo sanshain --best-effort require    # --best-effort may also follow the command
 cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0)</code></pre>
 <p>
-  <code>upgrade</code> (4.2.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
-  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement moves to that replacement. Comments and formatting stay; nothing is committed, the change is a diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the proposal under an alert cat; a strict build does not fail on it.
-</p>
-<p>
   <code>--best-effort</code> is the only global flag: it may come before or after the command.
   Every other flag belongs to its command and goes after it. <code>--trunk</code>,
-  <code>--tag</code> and <code>--set</code> exist on all three commands. <code>--ga</code> and the
+  <code>--tag</code> and <code>--set</code> exist on <code>provide</code>, <code>require</code> and
+  <code>catalog</code>; <code>upgrade</code> takes no flag of its own. <code>--ga</code> and the
   origin flags exist on <code>provide</code> only. There are no short forms, apart from
   <code>-h</code>/<code>--help</code> and <code>-V</code>/<code>--version</code>.
 </p>
@@ -87,6 +89,14 @@ cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0
     it: the call is repeated without it, the hash is left out for the rest of the run, and the
     command prints once
     <code>warning: Sanshain Service before 2.18.0 does not take the require-set hash; requiring without it</code>.
+    Since 4.2.0, a require that Sanshain Service 2.20.0 answers with
+    <code>X-Sanshain-Upgrade</code> names a newer version none of its endpoints breaks in. After the
+    last entry the command prints the alert cat once and one line per proposal:
+    <pre><code> /\_/\   !
+( o.o )  !  upgrade available
+ &gt; ^ &lt;   !
+Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of your endpoints. Run 'cargo sanshain upgrade' to move sanshain.yaml.</code></pre>
+    This is information, not a warning: a strict build does not fail on it.
   </li>
   <li>
     <strong><code>catalog</code></strong> pushes the file named by <code>catalogInfo</code> with
@@ -94,6 +104,27 @@ cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0
     <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>(dev)</code> off
     trunk), followed by one line per resource. See
     <a href="../sanshain-yaml.html#the-catalog-phase">The catalog phase</a> for what Sanshain reads.
+    Since 4.2.0 the push carries the build's tag, which Sanshain Service 2.20.0 keeps in that
+    sanshain-branch. A service before 2.20.0 refuses it: the push goes again without it, and the
+    command prints
+    <code>warning: Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>.
+  </li>
+  <li>
+    <strong><code>upgrade</code></strong> (since 4.2.0, needs Sanshain Service 2.20.0) sends every
+    <code>requires</code> entry to <code>POST /upgrade-plan</code> and moves
+    <code>sanshain.yaml</code>: the <code>version</code> of every require to the newest one none of
+    its endpoints breaks in, and a deprecated endpoint's <code>method</code> and
+    <code>path</code> to its named replacement. Only those values change; comments, order and
+    formatting stay. It never commits: it prints the alert cat, one line
+    <code>&lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt;</code> per moved require with one
+    indented line <code>&lt;method&gt; &lt;path&gt; -&gt; &lt;method&gt; &lt;path&gt;</code> per moved
+    endpoint, and
+    <code>Sanshain: sanshain.yaml changed; review the diff and commit it.</code> When nothing moves
+    it prints <code>Sanshain: every require is on its newest compatible version.</code>, and without
+    requires <code>Sanshain: sanshain.yaml has no requires to move.</code>, also in strict mode. A
+    service before 2.20.0 has no upgrade plan: the command prints
+    <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> and
+    exits 0, also in strict mode. Best effort does not soften a failed plan call.
   </li>
 </ul>
 <p>
@@ -674,7 +705,8 @@ cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0
   </li>
   <li>
     <code>--set NAME=value</code> is repeatable and splits at the first <code>=</code>, so the value
-    may contain more. It exists on all three commands. <code>SANSHAIN_SET_NAME</code> is the
+    may contain more. It exists on <code>provide</code>, <code>require</code> and
+    <code>catalog</code>. <code>SANSHAIN_SET_NAME</code> is the
     fallback (see <a href="#precedence">Precedence</a>).
   </li>
   <li>
@@ -885,6 +917,31 @@ cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0
       </td>
     </tr>
     <tr>
+      <td>Service before 2.20.0: catalog tag</td>
+      <td>
+        The push goes again without the tag:
+        <code>warning: Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>.
+        Exit 0; strict mode does not fail on it.
+      </td>
+    </tr>
+    <tr>
+      <td>Service before 2.20.0: <code>upgrade</code></td>
+      <td>
+        <code>sanshain.yaml</code> is not touched:
+        <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>.
+        Exit 0; strict mode does not fail on it.
+      </td>
+    </tr>
+    <tr>
+      <td><code>upgrade</code>: plan refused or file not matching</td>
+      <td>
+        <code>upgrade plan failed (&lt;status&gt;): &lt;message&gt;</code>, or, when a moved
+        require, version or endpoint is not found in the file,
+        <code>configuration error: require &lt;n&gt; is not in sanshain.yaml</code> (or
+        <code>… is not in require …</code>); nothing is written. Exit 1, also under best effort.
+      </td>
+    </tr>
+    <tr>
       <td>Catalog file Sanshain cannot read</td>
       <td>
         Nothing is recorded and the previous state stays. Sanshain's reason is printed as
@@ -1027,6 +1084,29 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
     </ul>
   </li>
   <li>
+    <strong>Upgrades</strong> (since 4.2.0).
+    <ul>
+      <li>
+        <code>client.take_upgrades()</code> hands over the <code>X-Sanshain-Upgrade</code>
+        proposals of the requires since its last call, as <code>UpgradeProposal</code>s
+        (<code>producer</code>, <code>version</code>, <code>upgrade</code>); its
+        <code>Display</code> is the line the subcommand prints, and <code>ALERT_CAT</code> is the
+        cat above it.
+      </li>
+      <li>
+        <code>client.upgrade_plan(&amp;config.requires)</code> asks Sanshain Service 2.20.0 and
+        returns per require a <code>PlannedUpgrade</code> (<code>upgrade</code>, the newer version
+        or none, and the <code>replaced</code> endpoints), or <code>None</code> before 2.20.0. It
+        records nothing.
+      </li>
+      <li>
+        <code>yaml_moves(&amp;plan)</code> turns the plan into <code>YamlMove</code>s, and
+        <code>apply_yaml_moves(&amp;text, &amp;moves)</code> returns the text of
+        <code>sanshain.yaml</code> with only those values changed. Writing it is the caller's.
+      </li>
+    </ul>
+  </li>
+  <li>
     <strong>Deciding.</strong>
     <ul>
       <li>
@@ -1058,14 +1138,15 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
   <li>
     <strong>Warnings.</strong> <code>client.take_warnings()</code> hands over every
     <code>Sanshain-Warning</code> line received since its last call, from successes and failures
-    alike; the library never prints or fails on them. Four messages are the exception: the library
+    alike; the library never prints or fails on them. Five messages are the exception: the library
     writes them to stderr itself. They are the origin warning (repeated for each provide on a
     service before 2.9.0), the annotations warning (once per <code>Client</code>, on a service
-    before 2.13.0), the git branch warning (repeated for each provide on a service before 2.18.0)
-    and the require-set hash warning (once per <code>Client</code>, on a service before 2.18.0).
-    They are also public as <code>ORIGIN_DROPPED_WARNING</code>,
-    <code>ANNOTATIONS_DROPPED_WARNING</code>, <code>GIT_BRANCH_DROPPED_WARNING</code> and
-    <code>REQUIRES_HASH_DROPPED_WARNING</code>.
+    before 2.13.0), the git branch warning (repeated for each provide on a service before 2.18.0),
+    the require-set hash warning (once per <code>Client</code>, on a service before 2.18.0) and,
+    since 4.2.0, the catalog tag warning (for each tagged catalog push on a service before
+    2.20.0). They are also public as <code>ORIGIN_DROPPED_WARNING</code>,
+    <code>ANNOTATIONS_DROPPED_WARNING</code>, <code>GIT_BRANCH_DROPPED_WARNING</code>,
+    <code>REQUIRES_HASH_DROPPED_WARNING</code> and <code>CATALOG_TAG_DROPPED_WARNING</code>.
   </li>
   <li>
     <strong>Errors.</strong> Every call returns <code>sanshain::Result</code>. The
@@ -1152,4 +1233,4 @@ jobs:
   without any configuration.
 </p>
 
-<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.1.0.</p>
+<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.2.0.</p>

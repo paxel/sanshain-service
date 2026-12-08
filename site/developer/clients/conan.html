@@ -1,6 +1,6 @@
-<!-- page: title="Conan client" track="developer" order=3.5 summary="The Conan client sanshain-conan: install, the provide, require and catalog commands, every flag, variable and sanshain.yaml field it reads with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the conanfile.py helper and CI recipes." -->
+<!-- page: title="Conan client" track="developer" order=3.5 summary="The Conan client sanshain-conan: install, the provide, require, catalog and upgrade commands, every flag, variable and sanshain.yaml field it reads with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the conanfile.py helper and CI recipes." -->
 <p class="lede">
-  <code>sanshain-conan</code> 2.6.0 is the client for Conan projects (C, C++): a Python package on
+  <code>sanshain-conan</code> 2.7.0 is the client for Conan projects (C, C++): a Python package on
   PyPI with a command line tool and a helper for <code>conanfile.py</code>. Its repository is
   <a href="https://github.com/paxel/sanshain-conan">paxel/sanshain-conan</a>. This page says what
   this client reads and how it behaves; what each <code>sanshain.yaml</code> field means for the
@@ -36,7 +36,8 @@ class MyProject(ConanFile):
 
 <h2 id="commands">Commands</h2>
 <p>
-  There are three commands: <code>provide</code>, <code>require</code> and <code>catalog</code>.
+  There are four commands: <code>provide</code>, <code>require</code>, <code>catalog</code> and
+  <code>upgrade</code>.
   Every flag belongs to the tool, not to the command, so flags go <strong>before</strong> the command.
   A flag after the command is refused with a usage error (exit code 2). If no command is given, the
   tool prints its help and exits 1.
@@ -57,14 +58,6 @@ sanshain-conan upgrade
 
 # The same tool as a module, with another config file
 python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
-<p>
-  <code>upgrade</code> (2.7.0, needs Sanshain Service 2.20.0) asks the upgrade plan for
-  <code>sanshain.yaml</code> and writes nothing else: the version of every require moves to the
-  newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement
-  moves to that replacement. Comments and formatting stay; nothing is committed, the change is a
-  diff to review. A require that Sanshain answers with <code>X-Sanshain-Upgrade</code> prints the
-  proposal under an alert cat; a strict build does not fail on it.
-</p>
 <ul>
   <li>
     <strong>provide</strong> sends each <code>provides</code> entry to <code>/provide</code>,
@@ -102,6 +95,16 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     &lt;apiType&gt;)...</code> and <code>Saved to &lt;file&gt;</code>.
   </li>
   <li>
+    A require that Sanshain Service answers with an <code>X-Sanshain-Upgrade</code> header (2.7.0)
+    carries an upgrade proposal: a newer version none of the entry's endpoints breaks in. After all entries the client prints an alert cat once and one line per
+    proposal:
+    <pre><code> /\_/\   !
+( o.o )  !  upgrade available
+ &gt; ^ &lt;   !
+Sanshain: user-service 1.2.0 -&gt; 1.4.0 breaks none of your endpoints. Run 'sanshain-conan upgrade' to move sanshain.yaml.</code></pre>
+    It is information, not a warning: a strict build does not fail on it.
+  </li>
+  <li>
     Every require and bundle (the command and the helper) sends <code>requires_hash</code>, the
     hash of the <code>requires</code> section, from which Sanshain Service 2.18.0 numbers the
     Consumer's <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>. A
@@ -115,10 +118,32 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
     <strong>catalog</strong> pushes the file named by <code>catalogInfo</code> with
     <code>PUT /catalog/&lt;serviceName&gt;</code> (see
     <a href="../sanshain-yaml.html#the-catalog-phase">the catalog phase</a>). A trunk build sends
-    <code>trunk: true</code>, a tag build its tag (2.7.0; Sanshain Service 2.20.0 keeps it in that
-    sanshain-branch, an older one gets the push again without it, with a warning). On success the client prints
+    <code>trunk: true</code>, a tag build its tag (2.7.0): Sanshain Service 2.20.0 keeps the push
+    in that sanshain-branch. A service before 2.20.0 refuses the tag; the client prints
+    <code>⚠ Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>
+    on standard error and pushes again without it. This never fails the build, not even in strict
+    mode. On success the client prints
     <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>dev</code> on a
     non-trunk build) and one line per resource.
+  </li>
+  <li>
+    <strong>upgrade</strong> (2.7.0, needs Sanshain Service 2.20.0) sends every
+    <code>requires</code> entry to <code>POST /upgrade-plan</code> and moves
+    <code>sanshain.yaml</code> by the plan: the <code>version</code> of every require moves to the
+    newest one none of its endpoints breaks in, and an endpoint deprecated with a named replacement
+    moves to that replacement (its <code>method</code> and <code>path</code>). The file is edited
+    as text, so comments, order, formatting and line endings stay; only those values change.
+    Nothing is downloaded, and nothing is committed: the change is a diff to review. The command
+    has no flags of its own; <code>--config</code> names the file it edits. It prints the alert cat,
+    one line <code>&lt;serviceName&gt; &lt;old&gt; -&gt; &lt;new&gt;</code> per moved require,
+    <code>  &lt;METHOD&gt; &lt;path&gt; -&gt; &lt;METHOD&gt; &lt;path&gt;</code> per moved endpoint,
+    and <code>Sanshain: &lt;config path&gt; changed; review the diff and commit it.</code>. With
+    nothing to move it prints
+    <code>Sanshain: every require is on its newest compatible version.</code>, without
+    <code>requires</code> <code>Sanshain: sanshain.yaml has no requires to move.</code>; both exit
+    0. A service before 2.20.0 has no upgrade plan: the client prints
+    <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> on standard
+    error and exits 0.
   </li>
 </ul>
 <p>
@@ -257,7 +282,7 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">This build belongs to a <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>. A blank value counts as unset.</p>
+    <p class="option-meaning">This build belongs to a <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>. Sent on provides and requires, and since 2.7.0 on the catalog push. A blank value counts as unset.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>--best-effort</code></p>
@@ -648,7 +673,8 @@ python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
   <li>
     <code>--trunk</code> / <code>SANSHAIN_TRUNK</code> marks a trunk build, and
     <code>--tag</code> / <code>SANSHAIN_TAG</code> a sanshain-branch build. On provides and
-    requires the stream is sent with the call. On the catalog push only trunk is sent.
+    requires the stream is sent with the call. On the catalog push only trunk was sent before
+    2.7.0; since then the tag is sent too.
   </li>
   <li>
     If both are declared, the client warns
@@ -1010,6 +1036,29 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
       <td>Warns once on standard error and repeats the require without it (see <a href="#commands">Commands</a>).</td>
     </tr>
     <tr>
+      <td>Catalog tag against a service before 2.20.0</td>
+      <td>Warns on standard error and pushes again without the tag (see <a href="#commands">Commands</a>). Never fails, not even under strict.</td>
+    </tr>
+    <tr>
+      <td><code>upgrade</code> against a service before 2.20.0</td>
+      <td>
+        <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> on
+        standard error, exit 0.
+      </td>
+    </tr>
+    <tr>
+      <td><code>upgrade</code>: the upgrade plan fails</td>
+      <td>
+        <code>Error: Upgrade plan failed with status &lt;n&gt;: &lt;body&gt;</code> (an unreadable
+        answer: <code>Error: Could not read the upgrade plan</code>), exit 1, or exit 0 under best
+        effort. <code>sanshain.yaml</code> is unchanged.
+      </td>
+    </tr>
+    <tr>
+      <td><code>X-Sanshain-Upgrade</code> on a require</td>
+      <td>Prints the proposal under the alert cat (see <a href="#commands">Commands</a>). Exit 0, also under strict.</td>
+    </tr>
+    <tr>
       <td>Catalog file Sanshain cannot read as this project's Component</td>
       <td>
         Nothing is recorded, and the service's <code>Sanshain-Warning</code> is printed. Exit 0;
@@ -1098,7 +1147,9 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
     <code>conan install .</code> prepares the specs and the native build needs no Conan. A failed
     entry logs <code>Sanshain: Error requiring &lt;serviceName&gt;: &lt;error&gt;</code> and
     raises. With <code>bestEffort: true</code> it warns
-    <code>Sanshain: Continuing (best effort)</code> and goes on.
+    <code>Sanshain: Continuing (best effort)</code> and goes on. Since 2.7.0 it logs the upgrade
+    proposals of <code>X-Sanshain-Upgrade</code> like the command, as Conan info lines (the alert
+    cat, then one notice per proposal); a strict build does not fail on them.
   </li>
   <li>
     <strong><code>provide()</code></strong> provides and retires like the command and logs
@@ -1110,9 +1161,14 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
     tests (<code>sanshain-conan provide</code>), not in a recipe method.
   </li>
   <li>
-    <strong><code>catalog()</code></strong> pushes <code>catalogInfo</code>. A failed push raises,
+    <strong><code>catalog()</code></strong> pushes <code>catalogInfo</code>, with the tag of
+    <code>SANSHAIN_TAG</code> since 2.7.0, like the command. A failed push raises,
     or with <code>bestEffort: true</code> warns <code>Sanshain: &lt;error&gt;</code> and
     <code>Sanshain: Continuing (best effort)</code>.
+  </li>
+  <li>
+    The helper has no <code>upgrade</code>: moving <code>sanshain.yaml</code> is the command's
+    (<code>sanshain-conan upgrade</code>).
   </li>
   <li>
     The helper has no skip checks for a missing <code>serviceName</code>, <code>provides</code> or
@@ -1124,7 +1180,7 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
     Messages go to Conan's output with the prefix <code>Sanshain: </code>. A
     <code>Sanshain-Warning</code> becomes <code>output.warning</code> and, under strict, a
     <code>StrictError</code>. The fallback warnings for an older service (origin, git branch,
-    annotations, require-set hash) are printed on standard error.
+    annotations, require-set hash, catalog tag) are printed on standard error.
   </li>
 </ul>
 
@@ -1193,4 +1249,4 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   A trunk build can push the catalog with <code>SANSHAIN_TRUNK=true sanshain-conan catalog</code>.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-conan 2.6.0.</p>
+<p class="checked">Checked against v2.13.0 and sanshain-conan 2.7.0.</p>
