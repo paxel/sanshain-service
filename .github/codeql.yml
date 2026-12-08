@@ -5,12 +5,13 @@
 # output, absent in a fresh checkout and named for a local run.
 #
 # tests and benches are test code: the passwords, tokens and keys there are fixtures of
-# throwaway instances, which CodeQL reports as hard-coded credentials one by one. The unit
-# tests inside src/ cannot be left out by path; their findings are accepted per file in
-# code-scanning-ignores.toml.
+# throwaway instances, which CodeQL reports as hard-coded credentials one by one. A unit test
+# module inside src/ with such fixtures lives in a file of its own, `<module>/tests.rs`, so
+# it can be left out by path too.
 paths-ignore:
   - static/vendor
   - node_modules
   - site-dist
   - tests
   - benches
+  - src/**/tests.rs
