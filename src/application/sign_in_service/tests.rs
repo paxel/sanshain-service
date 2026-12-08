@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::application::auth_service::hash_password;
 use crate::application::mock_repo::MockRepo;
