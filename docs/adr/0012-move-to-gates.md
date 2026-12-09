@@ -74,8 +74,9 @@ with `RUSTC_BOOTSTRAP=1` instead of nightly, three minutes each as before.
 and built output, and the test directories `tests` and `benches` out of the analysis. The
 tests hold the passwords, tokens and keys of throwaway instances, which CodeQL reported one
 by one as hard-coded credentials: 102 of the 184 open CodeQL alerts, which close with the
-config and need no entry. The unit tests inside `src/` cannot be left out by path; their
-findings are accepted per file.
+config and need no entry. A unit test module inside `src/` with such fixtures lives in a
+file of its own, `<module>/tests.rs`, which `src/**/tests.rs` leaves out too; that closed the
+other 82 with no entry either.
 
 **Release.** The shared gate and the provenance workflow come first; the binaries are
 named `sanshain-linux-x86_64` and `sanshain-linux-aarch64` when they are built, as the
@@ -96,9 +97,8 @@ the licences of webpki-roots and webpki-root-certs (CDLA-Permissive-2.0), and of
 and its glob matcher (BlueOak-1.0.0), which come with eslint. `fuzz/osv-scanner.toml`
 repeats what applies to the fuzz crate's lockfile and adds libfuzzer-sys (NCSA). In
 `code-scanning-ignores.toml`: the three Scorecard findings of a single maintainer,
-Scorecard's count of the two accepted advisories, CodeQL's findings in the unit tests of
-five source files, and the twelve SonarQube Cloud findings `sonar-project.properties` used
-to silence, one entry per file. All until 2027-02-18.
+Scorecard's count of the two accepted advisories, and the twelve SonarQube Cloud findings
+`sonar-project.properties` used to silence, one entry per file. All until 2027-02-18.
 
 **Base images.** The `Dockerfile` pins both base images by digest, which closes Scorecard's
 finding. `Dockerfile.release.template`, which builds the released image, keeps `alpine:3.24`
