@@ -1,85 +1,20 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.19 to 2.20.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, what a Product Maintainer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.20 to 2.21.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
 <p class="lede">
-  2.20.0 completes OpenAPI snippets with what the spec says around the operation, its security
-  first; ties Product releases and tagged catalog pushes to their Sanshain tag; and proposes
-  upgrades that keep a Consumer's endpoints working, with an upgrade command in every client. This
-  page is the short version of the
+  2.21.0 is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
 <p>
-  The database migrations run at start, forward only, as always. One behaviour changes for builds:
-  a catalog push that is not a trunk build no longer writes a system's owner, description, links,
-  tags, source or domain. A pipeline that pushes the catalog without <code>trunk</code> keeps
-  feeding the dev graph, but the system's details only follow its trunk builds.
-</p>
-<p>
-  On its first start, 2.20.0 cuts the stored OpenAPI snippets of every version once more from the
-  stored spec. The served snippets and their ETags change, so every Consumer gets a new snippet on
-  its next require; the versions, their content hashes and their history stay as they are.
+  Nothing stops a working setup. The database migrations run at start, forward only, as always.
 </p>
 
 <h2>For operators</h2>
-<p>Nothing new to see or to set in 2.20.0.</p>
+<p>Nothing new to see or to set in 2.21.0.</p>
 
 <h2>For Producers and Consumers</h2>
-<ul>
-  <li>
-    A Producer names the replacement of a deprecated operation with
-    <code>x-sanshain-replaced-by</code>; the provide checks it exists
-    (<a href="../developer/api-lifecycle.html">API lifecycle</a>).
-  </li>
-  <li>
-    The upgrade proposal (<code>X-Sanshain-Upgrade</code>) now also offers versions that add to
-    the endpoints a Consumer requires, and moves a deprecated endpoint to its named replacement
-    (<a href="../developer/api-lifecycle.html#free-moves">Free moves</a>).
-  </li>
-  <li>
-    <code>POST /upgrade-plan</code> answers what every require of a <code>sanshain.yaml</code> can
-    move to, for the clients' <code>upgrade</code> command; it records nothing.
-  </li>
-  <li>
-    Only a trunk catalog push writes a system's owner, description, links, tags, source and
-    domain. A fix built on an old release no longer turns its old <code>catalog-info.yaml</code>
-    into today's (<a href="../developer/sanshain-yaml.html">sanshain.yaml</a>).
-  </li>
-  <li>
-    A catalog push on a Sanshain tag (<code>tag</code>) writes the periphery and the context of
-    that sanshain-branch; the release graph shows them, the present day stays as it is.
-  </li>
-  <li>
-    An OpenAPI snippet keeps what the spec says around the operation: the top-level
-    <code>security</code> with its schemes, the path's parameters, servers and summary, the tags it
-    uses, <code>externalDocs</code> and the <code>x-</code> fields. An endpoint protected by a global
-    <code>security</code> rule no longer reaches a Consumer looking unauthenticated
-    (<a href="concepts.html#producers-and-consumers">Concepts</a>).
-  </li>
-</ul>
-
-<h2>For Product Maintainers</h2>
-<ul>
-  <li>
-    The Helm pipeline names the release's real version with <code>version=</code> on the chart
-    push; it wins over the placeholder in the committed chart. The release sheet changes a
-    snapshot's version too
-    (<a href="../developer/web-ui.html#product-releases">Product releases</a>).
-  </li>
-  <li>
-    The push carries the release's values file with the chart. Services the values switch off
-    (Helm's <code>condition</code> and <code>tags</code>) are no longer members of the snapshot or
-    the Product.
-  </li>
-  <li>
-    <code>tag=</code> on the push ties a release to its Sanshain tag: the release sheet reads what
-    is provided and required on that tag, live, instead of <code>main</code> at the push.
-  </li>
-  <li>
-    The release sheet shows each member's latest provide and latest Pin, and marks a Pin on a
-    service outside the release as "not in this release".
-  </li>
-</ul>
+<p>Nothing new in 2.21.0 yet.</p>
 
 <h2>Security</h2>
-<p>No security changes in 2.20.0.</p>
+<p>No security changes in 2.21.0.</p>
