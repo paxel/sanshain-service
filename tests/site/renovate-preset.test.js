@@ -12,27 +12,25 @@ import jsonata from "jsonata";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /**
  * @typedef {{
- *   customManagers: {
+ *   customManagers: [{
  *     fileFormat: string;
  *     managerFilePatterns: string[];
  *     matchStrings: string[];
  *     datasourceTemplate: string;
  *     versioningTemplate: string;
- *   }[];
+ *   }];
  *   customDatasources: {
  *     sanshain: { defaultRegistryUrlTemplate: string; format: string; transformTemplates: string[] };
  *   };
- *   packageRules: { matchDatasources: string[]; prBodyNotes: string[] }[];
+ *   packageRules: [{ matchDatasources: string[]; prBodyNotes: string[] }];
  * }} Preset
  */
 const preset = /** @type {Preset} */ (
   JSON.parse(fs.readFileSync(path.join(root, "renovate/sanshain.json"), "utf8"))
 );
 const manager = preset.customManagers[0];
-assert.ok(manager);
 const datasource = preset.customDatasources.sanshain;
 const rule = preset.packageRules[0];
-assert.ok(rule);
 const apiYaml = fs.readFileSync(path.join(root, "api.yaml"), "utf8");
 
 /**
