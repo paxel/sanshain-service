@@ -49,3 +49,32 @@ for (const client of CLIENT_PAGES) {
     }
   });
 }
+
+/** The text of the `<pre><code>` blocks of a page, unescaped. */
+function codeBlocks(/** @type {string} */ html) {
+  return [...html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)].map((m) =>
+    (m[1] ?? "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"),
+  );
+}
+
+void test("the Renovate page extends the preset at the release tag and copies its manager", () => {
+  const html = page("developer/renovate.html");
+  const root = path.resolve(SITE, "..");
+  const preset = /** @type {{ customManagers: Record<string, unknown>[] }} */ (
+    JSON.parse(fs.readFileSync(path.join(root, "renovate/sanshain.json"), "utf8"))
+  );
+  const version = /^version = "([^"]+)"$/m.exec(
+    fs.readFileSync(path.join(root, "Cargo.toml"), "utf8"),
+  );
+  assert.ok(version);
+  const [config, repo] = codeBlocks(html);
+  assert.ok(
+    config?.includes(`github>paxel/sanshain-service//renovate/sanshain#v${String(version[1])}(`),
+  );
+  const copy = /** @type {{ customManagers: Record<string, unknown>[] }} */ (
+    JSON.parse(repo ?? "")
+  );
+  const own = { ...preset.customManagers[0], managerFilePatterns: undefined };
+  assert.deepEqual({ ...copy.customManagers[0], managerFilePatterns: undefined }, own);
+  assert.match(html, /<p class="checked">Checked against v[\d.]+/);
+});
