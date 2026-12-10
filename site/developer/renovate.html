@@ -1,0 +1,95 @@
+<!-- page: title="Renovate" track="developer" order=10 summary="Let a self-hosted Renovate move the versions pinned in sanshain.yaml across every repository: the preset, the one global config with the instance's URL and a read-only token, what the pull requests propose and what they link." -->
+<p class="lede">
+  A self-hosted <a href="https://docs.renovatebot.com/">Renovate</a> can move the versions a
+  <code>sanshain.yaml</code> pins, the way it moves every other dependency. The service ships the
+  preset; the team that runs Renovate sets it up once in the global config, and the repositories
+  change nothing.
+</p>
+
+<h2>The global config</h2>
+<p>
+  The preset lives in this repository as <code>renovate/sanshain.json</code>. The global config of
+  the bot extends it at a release tag, with the instance's URL as its argument, and gives Renovate
+  a token for that host:
+</p>
+<p class="example-caption"><code>config.js</code> of the self-hosted Renovate</p>
+<pre><code>module.exports = {
+  extends: [
+    "github&gt;paxel/sanshain-service//renovate/sanshain#v2.21.0(https://sanshain.corp.com)",
+  ],
+  hostRules: [
+    { matchHost: "sanshain.corp.com", token: process.env.SANSHAIN_TOKEN },
+  ],
+};</code></pre>
+<ul>
+  <li>
+    <strong>The URL</strong> is the argument in brackets, without a trailing slash. Renovate asks
+    <code>GET /producers/{producername}/versions</code> there, and the pull requests link the
+    instance's Producers page.
+  </li>
+  <li>
+    <strong>The token</strong> goes out as <code>Authorization: Bearer</code>. Listing versions
+    records nothing, so a <code>read_only</code> token is enough
+    (<a href="recipes.html#mint-a-read-only-token">Mint a read-only token</a>); best one of a
+    service account (<a href="ci-integration.html#api-tokens">API tokens</a>).
+  </li>
+  <li>
+    <strong>The tag</strong> decides which preset the repositories get. A change to the preset
+    reaches them only when the global config names a newer tag, never with a merge on its own.
+  </li>
+</ul>
+
+<h2>What the pull requests propose</h2>
+<ul>
+  <li>
+    Renovate reads every <code>sanshain.yaml</code> of a repository, at any depth, and each
+    <code>requires</code> entry is a dependency on its Producer's version line, of the entry's
+    <code>apiType</code> (<code>openapi</code> when none is set).
+  </li>
+  <li>
+    It proposes the newer GA versions of that line; snapshots never. A new major comes in a pull
+    request of its own, as Renovate does for every dependency.
+  </li>
+  <li>
+    One pull request per Producer. Entries that pin the same Producer at the same version move
+    together.
+  </li>
+  <li>
+    Every pull request links the diff on the Producers page from the pinned version to the
+    proposed one, so a reviewer sees what changed in the spec before merging.
+  </li>
+</ul>
+<p>
+  Renovate proposes every newer GA version, whether or not it keeps the endpoints the repository
+  requires. The require in the pull request's build is the check: a version that no longer has an
+  endpoint answers <code>410</code> and the build fails. Which versions keep every endpoint working
+  is what <code>X-Sanshain-Upgrade</code> and the clients' <code>upgrade</code> command answer
+  (<a href="api-lifecycle.html#free-moves">Free moves</a>).
+</p>
+
+<h2>Another file name</h2>
+<p>
+  A repository whose build reads its configuration from another file (the Maven plugin's
+  <code>configFile</code>) adds a second manager in its own <code>renovate.json</code>: the
+  preset's, with the pattern for that file. Renovate adds it to the preset's, which stays as it is.
+</p>
+<p class="example-caption"><code>renovate.json</code> of that repository</p>
+<pre><code>{
+  "customManagers": [
+    {
+      "customType": "jsonata",
+      "description": "The requires entries of every sanshain.yaml",
+      "fileFormat": "yaml",
+      "managerFilePatterns": [
+        "/(^|/)sanshain-prod\\.yaml$/"
+      ],
+      "matchStrings": [
+        "requires[$type(version) = 'string'].{ 'depName': serviceName, 'packageName': serviceName &amp; '/versions?api_type=' &amp; ($exists(apiType) ? apiType : 'openapi'), 'currentValue': version }"
+      ],
+      "datasourceTemplate": "custom.sanshain",
+      "versioningTemplate": "semver"
+    }
+  ]
+}</code></pre>
+
+<p class="checked">Checked against v2.21.0 and Renovate 45.25.2.</p>

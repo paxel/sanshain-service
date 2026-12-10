@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Moves the version of every requires entry in sanshain.yaml to newer GA versions of the Producer's version line. Argument: the base URL of the Sanshain Service.",
+  "customManagers": [
+    {
+      "customType": "jsonata",
+      "description": "The requires entries of every sanshain.yaml",
+      "fileFormat": "yaml",
+      "managerFilePatterns": ["/(^|/)sanshain\\.yaml$/"],
+      "matchStrings": [
+        "requires[$type(version) = 'string'].{ 'depName': serviceName, 'packageName': serviceName & '/versions?api_type=' & ($exists(apiType) ? apiType : 'openapi'), 'currentValue': version }"
+      ],
+      "datasourceTemplate": "custom.sanshain",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "customDatasources": {
+    "sanshain": {
+      "defaultRegistryUrlTemplate": "{{arg0}}/producers/{{{packageName}}}",
+      "format": "json",
+      "transformTemplates": [
+        "{ 'releases': [$[stability = 'ga'].{ 'version': version, 'releaseTimestamp': created_at }] }"
+      ]
+    }
+  },
+  "packageRules": [
+    {
+      "matchDatasources": ["custom.sanshain"],
+      "prBodyNotes": [
+        "[What changed between {{{currentVersion}}} and {{{newVersion}}}]({{arg0}}/producers.html?service={{{depName}}}&api_type={{{replace '^.*api_type=' '' packageName}}}&from={{{currentVersion}}}&to={{{newVersion}}})"
+      ]
+    }
+  ]
+}
