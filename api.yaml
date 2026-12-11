@@ -82,9 +82,10 @@ paths:
         for a version that has gone GA is rejected — a released number can
         never carry a snapshot again.
 
-        **Semver honesty**: a GA Provide whose changes relative to the highest
-        GA below it are breaking without a major bump is rejected 409 with the
-        highest major of the line plus one as `proposed_version`. Snapshots are never compatibility-checked.
+        **Semver honesty**: a Provide (GA or snapshot, since 2.22.0) whose
+        changes relative to the highest GA below it in the same major are
+        breaking without a major bump is rejected 409 with the highest major
+        of the line plus one as `proposed_version`.
       requestBody:
         required: true
         content:
