@@ -3377,3 +3377,60 @@ async fn the_compatibility_report_without_a_ga_has_nothing_to_compare() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
+
+/// Copy the `paths` and `components.schemas` of a proposal into a document.
+#[cfg(test)]
+fn apply_proposal(doc: &mut Value, yaml: &str) {
+    let snippet: Value = sanshain_service::yaml::from_str(yaml).unwrap();
+    if let Some(paths) = snippet["paths"].as_object() {
+        for (path, item) in paths {
+            let slot = &mut doc["paths"][path.as_str()];
+            if !slot.is_object() {
+                *slot = json!({});
+            }
+            for (key, value) in item.as_object().unwrap() {
+                slot[key.as_str()] = value.clone();
+            }
+        }
+    }
+    if let Some(schemas) = snippet["components"]["schemas"].as_object() {
+        for (name, schema) in schemas {
+            doc["components"]["schemas"][name.as_str()] = schema.clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_document_with_the_proposals_applied_is_provided() {
+    let ctx = setup().await;
+    let (status, _) = provide(&ctx, "svc", "ga", &report_spec("1.0.0", false, true, true)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let broken = report_spec("1.1.0", true, false, false);
+    let (status, body) = report(
+        &ctx,
+        &ctx.token,
+        json!({"producername": "svc", "content": broken, "stability": "snapshot"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["producername"], "svc");
+    let mut doc: Value = sanshain_service::yaml::from_str(&broken).unwrap();
+    for proposal in body["proposals"].as_array().unwrap() {
+        apply_proposal(&mut doc, proposal["yaml"].as_str().unwrap());
+    }
+    let fixed = sanshain_service::yaml::to_string(&doc).unwrap();
+
+    // The same number now passes: the change is on /v2/users, the old
+    // operations stay, deprecated.
+    let (status, body) = provide(&ctx, "svc", "snapshot", &fixed).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}\n{fixed}");
+    let (status, body) = report(
+        &ctx,
+        &ctx.token,
+        json!({"producername": "svc", "content": fixed, "stability": "snapshot"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["breaks"], json!([]), "{body}");
+}

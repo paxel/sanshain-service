@@ -1521,11 +1521,23 @@ pub fn endpoint_version_proposals(
         crate::yaml::from_str(new_yaml).map_err(|e| format!("Failed to parse new YAML: {}", e))?;
 
     let mut touched: BTreeSet<(String, String)> = BTreeSet::new();
+    // What every operation of the GA reaches, worked out once.
+    let reach = if breaks.iter().any(|b| b.component.is_some()) {
+        operation_reach(&old)
+    } else {
+        Vec::new()
+    };
     for found in breaks {
         if let Some(operation) = &found.operation {
             touched.insert((operation.path.clone(), operation.method.to_lowercase()));
         } else if let Some(component) = &found.component {
-            touched.extend(operations_reaching(&old, &format!("schemas/{component}")));
+            let target = format!("schemas/{component}");
+            touched.extend(
+                reach
+                    .iter()
+                    .filter(|(_, reached)| reached.contains(&target))
+                    .map(|(operation, _)| operation.clone()),
+            );
         } else if found.kind == BreakKind::PathRemoved {
             for (method, operation) in path_operations(&old, &found.location) {
                 if !is_deprecated(operation) {
@@ -1576,7 +1588,7 @@ pub fn endpoint_version_proposals(
                         serde_json::json!({ "method": upper, "path": new_path }),
                     );
                 }
-                paths.insert(path.clone(), serde_json::json!({ method.as_str(): kept }));
+                paths.insert(path.clone(), kept_item(&old, &new, &path, &method, kept));
                 let mut item = serde_json::Map::new();
                 if let Some(parameters) = path_item_parameters(&new, &path) {
                     item.insert("parameters".to_string(), parameters.clone());
@@ -1605,7 +1617,7 @@ pub fn endpoint_version_proposals(
                 if let Some(fields) = kept.as_object_mut() {
                     fields.insert("deprecated".to_string(), serde_json::Value::Bool(true));
                 }
-                paths.insert(path.clone(), serde_json::json!({ method.as_str(): kept }));
+                paths.insert(path.clone(), kept_item(&old, &new, &path, &method, kept));
                 let text = format!(
                     "Keep {upper} {path} as the GA has it, marked deprecated, instead of removing it. Once a GA carried the deprecation, a later version may remove it without a new major."
                 );
@@ -1813,13 +1825,12 @@ fn rename_schema_refs(value: &mut serde_json::Value, renamed: &HashMap<String, S
     }
 }
 
-/// Every `(path, method)` of `root` whose operation, with its path item's
-/// parameters, reaches the component `target` (`schemas/User`) through any
-/// chain of `$ref`s.
-fn operations_reaching(root: &serde_json::Value, target: &str) -> Vec<(String, String)> {
-    let mut reaching = Vec::new();
+/// Every `(path, method)` of `root` with the components its operation, with
+/// its path item's parameters, reaches through any chain of `$ref`s.
+fn operation_reach(root: &serde_json::Value) -> Vec<((String, String), BTreeSet<String>)> {
+    let mut reach = Vec::new();
     let Some(paths) = root.get("paths").and_then(|p| p.as_object()) else {
-        return reaching;
+        return reach;
     };
     for (path, item) in paths {
         for (method, operation) in path_operations(root, path) {
@@ -1828,12 +1839,37 @@ fn operations_reaching(root: &serde_json::Value, target: &str) -> Vec<(String, S
             if let Some(parameters) = item.get("parameters") {
                 collect_refs_recursive(parameters, &mut refs);
             }
-            if reachable_components(root, refs).contains(target) {
-                reaching.push((path.clone(), method.to_string()));
-            }
+            reach.push((
+                (path.clone(), method.to_string()),
+                reachable_components(root, refs),
+            ));
         }
     }
-    reaching
+    reach
+}
+
+/// The path item a proposal keeps: the GA's operation and, when the
+/// submitted document changed them, the GA's path-level parameters, which
+/// every operation of the path shares.
+fn kept_item(
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    path: &str,
+    method: &str,
+    kept: serde_json::Value,
+) -> serde_json::Value {
+    let mut item = serde_json::Map::new();
+    let old_parameters = path_item_parameters(old, path);
+    if old_parameters != path_item_parameters(new, path) {
+        item.insert(
+            "parameters".to_string(),
+            old_parameters
+                .cloned()
+                .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+        );
+    }
+    item.insert(method.to_string(), kept);
+    serde_json::Value::Object(item)
 }
 
 /// The components `start` names, and every one they reach in turn.
@@ -3727,6 +3763,66 @@ components:
             serde_json::json!({"method": "GET", "path": "/v2/users"})
         );
         assert_eq!(doc["paths"]["/orders"]["get"]["deprecated"], true);
+    }
+
+    #[test]
+    fn a_path_level_parameter_comes_back_as_the_ga_has_it() {
+        let ga = "openapi: 3.0.3
+info: { title: T, version: 1.0.0 }
+paths:
+  /orders:
+    parameters:
+      - { name: tenant, in: query, required: false, schema: { type: string } }
+    get:
+      responses:
+        '200': { description: OK }
+";
+        let broken = ga
+            .replace("required: false", "required: true")
+            .replace("version: 1.0.0", "version: 1.1.0");
+        let breaks = collect_backward_breaks(ga, &broken).unwrap();
+        assert_eq!(breaks.len(), 1, "{breaks:?}");
+        let proposals = endpoint_version_proposals(ga, &broken, &breaks).unwrap();
+        assert_eq!(proposals[0].new_path.as_deref(), Some("/v2/orders"));
+        let mut doc: serde_json::Value = crate::yaml::from_str(&broken).unwrap();
+        apply(&mut doc, &proposals[0]);
+        assert_eq!(doc["paths"]["/orders"]["parameters"][0]["required"], false);
+        assert_eq!(
+            doc["paths"]["/v2/orders"]["parameters"][0]["required"],
+            true
+        );
+        let fixed = crate::yaml::to_string(&doc).unwrap();
+        assert_eq!(check_backward_compatibility(ga, &fixed), Ok(()), "{fixed}");
+    }
+
+    #[test]
+    fn a_taken_name_moves_the_changed_schema_to_the_next_number() {
+        let broken: BTreeSet<String> = ["User".to_string()].into();
+        let old = serde_json::json!({"components": {"schemas": {"User": {}, "UserV2": {}}}});
+        let new = serde_json::json!({"components": {"schemas": {"User": {}, "UserV3": {}}}});
+        let renamed = renamed_components(&old, &new, &broken);
+        assert_eq!(renamed.get("User").map(String::as_str), Some("UserV4"));
+    }
+
+    #[test]
+    fn renaming_follows_refs_into_lists() {
+        let renamed: HashMap<String, String> = [("User".to_string(), "UserV2".to_string())].into();
+        let mut schema = serde_json::json!({
+            "oneOf": [
+                {"$ref": "#/components/schemas/User"},
+                {"$ref": "#/components/schemas/Other"},
+            ],
+        });
+        rename_schema_refs(&mut schema, &renamed);
+        assert_eq!(
+            schema,
+            serde_json::json!({
+                "oneOf": [
+                    {"$ref": "#/components/schemas/UserV2"},
+                    {"$ref": "#/components/schemas/Other"},
+                ],
+            })
+        );
     }
 
     #[test]
