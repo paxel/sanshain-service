@@ -204,7 +204,7 @@
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -H "Content-Type: application/json" \
   -d "$(jq -n --rawfile c openapi.yaml \
         '{producername: "orders", api_type: "openapi", stability: "snapshot", content: $c}')"</code></pre>
-<pre><code>{ "producer": "orders", "api_type": "openapi", "version": "1.1.0", "stability": "snapshot",
+<pre><code>{ "producername": "orders", "api_type": "openapi", "version": "1.1.0", "stability": "snapshot",
   "accepted": false, "rule": "breaking_without_major", "proposed_version": "2.0.0",
   "baseline": { "version": "1.0.0", "stability": "ga" }, "impact": "major",
   "explanation": "2 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible. Or keep the 1 broken operation as the GA has it and put each change on a new path: see proposals.",

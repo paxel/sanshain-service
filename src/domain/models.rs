@@ -314,17 +314,6 @@ pub enum Impact {
     Major,
 }
 
-impl Impact {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Impact::None => "none",
-            Impact::Patch => "patch",
-            Impact::Minor => "minor",
-            Impact::Major => "major",
-        }
-    }
-}
-
 /// One kind of breaking change the compatibility walks of `openapi.rs`,
 /// `asyncapi.rs` and `proto.rs` find (san-1061). The compatibility page of
 /// the site lists every kind; a test holds the two equal.

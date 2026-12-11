@@ -964,7 +964,7 @@ paths:
       responses:
         "200":
           description: |
-            `{producer, api_type, version, stability, accepted, rule, message,
+            `{producername, api_type, version, stability, accepted, rule, message,
             proposed_version, baseline: {version, stability}, impact,
             explanation, breaks: [{kind, location, message, operation: {method,
             path}, component}]}`. `rule`, `message` and `proposed_version` are
@@ -987,7 +987,7 @@ paths:
           content:
             application/json:
               example:
-                producer: orders
+                producername: orders
                 api_type: openapi
                 version: 1.1.0
                 stability: snapshot

@@ -36,7 +36,7 @@ pub struct ReportBaseline {
 /// The answer of `POST /compatibility-report`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CompatibilityReport {
-    pub producer: String,
+    pub producername: String,
     pub api_type: ApiType,
     pub version: SemVer,
     pub stability: Stability,
@@ -136,9 +136,15 @@ fn explain(
                 .to_string()
         }
         None => match baseline {
-            Some(ga) if breaks > 0 => format!(
+            Some(ga) if breaks > 0 && version.major > ga.major => format!(
                 "Version {version} raises the major above GA {ga}, so the {} below are allowed.",
                 count(breaks, "breaking change", "breaking changes")
+            ),
+            // Accepted in the same major with breaks: only a re-provide of
+            // the stored bytes, a no-op that no rule is asked about.
+            Some(ga) if breaks > 0 => format!(
+                "Version {version} is stored with these bytes already, so the provide is a no-op and no rule is checked; against GA {ga} the {} below would break.",
+                count(breaks, "change", "changes")
             ),
             Some(ga) => format!("No change breaks a Consumer of GA {ga}."),
             None => format!("There is no GA below {version} to compare against."),
@@ -192,31 +198,42 @@ pub async fn compatibility_report(
         } => (false, Some(rule), Some(message), proposed),
     };
 
-    let baseline = report_baseline(&line, version, rule);
     let refused = rule.is_some();
-    let (impact, breaks, proposals) = match &baseline {
-        Some(ga) => {
-            let ga_content = repo.get_spec_content(ga.id).await?.unwrap_or_default();
+    // A GA without stored content is not compared, as on a provide.
+    let mut baseline = report_baseline(&line, version, rule);
+    let ga_content = match &baseline {
+        Some(ga) => repo.get_spec_content(ga.id).await?,
+        None => None,
+    };
+    if ga_content.is_none() {
+        baseline = None;
+    }
+    let (impact, breaks, proposals, unreadable) = match (&baseline, ga_content) {
+        (Some(ga), Some(ga_content)) => {
             let inserts =
                 diff_endpoints(&repo.get_endpoints_for_version(ga.id).await?, &endpoints).inserts;
             let new_content = content.clone();
             super::run_cpu_bound(move || {
-                let mut breaks = compatibility_breaks(api_type, &ga_content, &new_content)
-                    .map_err(AppError::Internal)?;
+                let impact = classify_change(api_type, &ga_content, &new_content, inserts);
+                // A GA that does not parse is what the provide reports as
+                // the reason, so it is named here, not answered as a failure.
+                let mut breaks = match compatibility_breaks(api_type, &ga_content, &new_content) {
+                    Ok(breaks) => breaks,
+                    Err(reason) => return Ok((Some(impact), Vec::new(), Vec::new(), Some(reason))),
+                };
                 breaks.sort();
                 breaks.dedup();
-                let impact = classify_change(api_type, &ga_content, &new_content, inserts);
                 let proposals = if api_type == ApiType::OpenApi && refused && !breaks.is_empty() {
                     endpoint_version_proposals(&ga_content, &new_content, &breaks)
-                        .map_err(AppError::Internal)?
+                        .unwrap_or_default()
                 } else {
                     Vec::new()
                 };
-                Ok((Some(impact), breaks, proposals))
+                Ok((Some(impact), breaks, proposals, None))
             })
             .await?
         }
-        None => (None, Vec::new(), Vec::new()),
+        _ => (None, Vec::new(), Vec::new(), None),
     };
 
     let mut explanation = explain(
@@ -227,6 +244,12 @@ pub async fn compatibility_report(
         impact,
         breaks.len(),
     );
+    if let (Some(reason), Some(ga)) = (&unreadable, &baseline) {
+        explanation.push_str(&format!(
+            " GA {} could not be compared: {reason}",
+            ga.version
+        ));
+    }
     if !proposals.is_empty() {
         explanation.push_str(&format!(
             " Or keep the {} as the GA has {} and put each change on a new path: see proposals.",
@@ -235,7 +258,7 @@ pub async fn compatibility_report(
         ));
     }
     Ok(CompatibilityReport {
-        producer: request.producer.to_string(),
+        producername: request.producer.to_string(),
         api_type,
         version,
         stability: request.stability,
@@ -352,6 +375,61 @@ mod tests {
         assert_eq!(
             explain(v("1.0.0"), None, None, None, None, 0),
             "There is no GA below 1.0.0 to compare against."
+        );
+    }
+
+    #[test]
+    fn every_other_rule_has_its_own_sentence() {
+        let on_ga = explain(
+            v("1.0.0"),
+            Some("snapshot_on_ga"),
+            Some(v("1.1.0")),
+            Some(v("1.0.0")),
+            Some(Impact::Patch),
+            0,
+        );
+        assert!(
+            on_ga.starts_with(
+                "Version 1.0.0 is GA, and a released number never carries a snapshot again."
+            ),
+            "{on_ga}"
+        );
+        assert_eq!(
+            explain(
+                v("1.1.0"),
+                Some("snapshot_owned"),
+                Some(v("1.2.0")),
+                None,
+                None,
+                0
+            ),
+            "Version 1.1.0 is a snapshot another user provided; only they may change it. Publish as 1.2.0."
+        );
+        assert!(
+            explain(
+                v("1.1.0"),
+                Some("message_contract_conflict"),
+                None,
+                None,
+                None,
+                0
+            )
+            .contains("message contract")
+        );
+    }
+
+    #[test]
+    fn an_accepted_re_provide_in_the_same_major_is_named_a_no_op() {
+        assert_eq!(
+            explain(
+                v("1.1.0"),
+                None,
+                None,
+                Some(v("1.0.0")),
+                Some(Impact::Major),
+                2
+            ),
+            "Version 1.1.0 is stored with these bytes already, so the provide is a no-op and no rule is checked; against GA 1.0.0 the 2 changes below would break."
         );
     }
 
