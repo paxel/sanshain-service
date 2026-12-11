@@ -127,7 +127,7 @@ by tag and upgrades the packages when it builds, so that a release picks up Alpi
 
 ## Amendment (2.22.0): tests on pull requests, releases on a green pull request
 
-With gates v1.6.0 ([san-1065](https://github.com/paxel/sanshain-service/issues/194)) every test
+With gates v1.6.1 ([san-1065](https://github.com/paxel/sanshain-service/issues/194)) every test
 and scan runs on the pull request, and nothing runs again per commit: code reaches `summer`
 only through a pull request. `ci.yml` still runs once per merge to `summer`, because SonarQube
 Cloud keeps `summer`'s analysis from it and needs the coverage the test jobs measure. CodeQL

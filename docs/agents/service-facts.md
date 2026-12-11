@@ -391,7 +391,7 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Tests: Rust in `tests/*.rs` (Postgres via testcontainers), UI Playwright in `tests/ui/` (import
   `test` from `tests/ui/fixtures.js`; CI runs the files listed in the `ui` job of `.github/workflows/ci.yml`),
   site in `tests/site/`. `scripts/itest.sh` against a running service.
-- CI: the workflows call the shared workflows of paxel/gates, pinned by commit (v1.6.0); where the
+- CI: the workflows call the shared workflows of paxel/gates, pinned by commit (v1.6.1); where the
   service adds to that standard is in `docs/adr/0012-move-to-gates.md`. Every test and scan runs
   on the pull request, nothing per commit (`ci.yml` once per merge to `summer`, for Sonar); a
   release is tagged on a green pull request's head, then merged (san-1065). `ci.yml`: the

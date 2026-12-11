@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   gate:
-    uses: paxel/gates/.github/workflows/release-gate.yml@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
+    uses: paxel/gates/.github/workflows/release-gate.yml@5933c5f4ec6466db19d5531f8fc34b34dbab698e # v1.6.1
     permissions:
       contents: read
       security-events: read

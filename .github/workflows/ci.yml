@@ -28,10 +28,10 @@ jobs:
   # package-lock.json: osv-scanner decided by gates' osv_gate.py. What is accepted stands in
   # the osv-scanner.toml beside each lockfile.
   vulns:
-    uses: paxel/gates/.github/workflows/vulns.yml@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
+    uses: paxel/gates/.github/workflows/vulns.yml@5933c5f4ec6466db19d5531f8fc34b34dbab698e # v1.6.1
 
   rust:
-    uses: paxel/gates/.github/workflows/rust.yml@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
+    uses: paxel/gates/.github/workflows/rust.yml@5933c5f4ec6466db19d5531f8fc34b34dbab698e # v1.6.1
     with:
       # The PostgreSQL tests start their database through testcontainers; the script pulls
       # the image once before the test binaries ask for it at the same moment.
@@ -44,7 +44,7 @@ jobs:
   # The JavaScript is plain JavaScript, type-checked by tsc (checkJs). The part is named
   # site: the gate's tests are the site tests, which measure the site build in scripts/.
   ts:
-    uses: paxel/gates/.github/workflows/ts.yml@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
+    uses: paxel/gates/.github/workflows/ts.yml@5933c5f4ec6466db19d5531f8fc34b34dbab698e # v1.6.1
     with:
       packages: site .
 
@@ -179,7 +179,7 @@ jobs:
           path: coverage/ui.lcov
           if-no-files-found: error
       - name: The ui part holds its floor
-        uses: paxel/gates/actions/ratchet@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
+        uses: paxel/gates/actions/ratchet@5933c5f4ec6466db19d5531f8fc34b34dbab698e # v1.6.1
         with:
           parts: ui
       - name: Upload Playwright report on failure
@@ -194,6 +194,6 @@ jobs:
   # coverage/ui.lcov from their artifacts (sonar-project.properties).
   sonar:
     needs: [rust, ts, ui]
-    uses: paxel/gates/.github/workflows/sonar.yml@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
+    uses: paxel/gates/.github/workflows/sonar.yml@5933c5f4ec6466db19d5531f8fc34b34dbab698e # v1.6.1
     secrets:
       sonar-token: ${{ secrets.SQ_TOKEN }}
