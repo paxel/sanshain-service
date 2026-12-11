@@ -391,15 +391,17 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Tests: Rust in `tests/*.rs` (Postgres via testcontainers), UI Playwright in `tests/ui/` (import
   `test` from `tests/ui/fixtures.js`; CI runs the files listed in the `ui` job of `.github/workflows/ci.yml`),
   site in `tests/site/`. `scripts/itest.sh` against a running service.
-- CI: the workflows call the shared workflows of paxel/gates, pinned by commit; where the
-  service adds to that standard is in `docs/adr/0012-move-to-gates.md`. `ci.yml`: the
+- CI: the workflows call the shared workflows of paxel/gates, pinned by commit (v1.6.0); where the
+  service adds to that standard is in `docs/adr/0012-move-to-gates.md`. Every test and scan runs
+  on the pull request, nothing per commit (`ci.yml` once per merge to `summer`, for Sonar); a
+  release is tagged on a green pull request's head, then merged (san-1065). `ci.yml`: the
   OSV gate (accepted advisories and licence exceptions in `osv-scanner.toml` and
   `fuzz/osv-scanner.toml`, one beside each lockfile), the Rust gate (fmt, lint set, both clippy
   runs, tests and tarpaulin under `scripts/ci-test.sh`), the TypeScript gate for the JavaScript
   (prettier, eslint, tsc, site tests), SonarQube Cloud on pull requests and `summer`; the
   service's own jobs: `scripts/itest.sh` against a started service, the stylesheet drift check
   and the UI tests. Coverage floors in `coverage-floors.toml` (parts `rust`, `site`, `ui`).
-  `codeql.yml` (rust, javascript-typescript, actions; `.github/codeql.yml` keeps vendored bundles,
+  `codeql.yml` (pull requests, weekly; rust, javascript-typescript, actions; `.github/codeql.yml` keeps vendored bundles,
   built output, `tests` and `benches` out), `security.yml` (weekly: gates' release gate, strict,
   which fails on open alerts, SonarQube Cloud findings, secret alerts, advisories, unmaintained
   dependencies and licences; the service's own grype scan of the released image). Findings that
@@ -407,6 +409,6 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `pages.yml` (site), `release.yml` (tag against `Cargo.toml`, gates' release gate, the two musl
   binaries, gates' provenance, GitHub release, then the image around the attested binaries with
   its SBOM attestation and cosign signature), `scorecard.yml`
-  (OpenSSF Scorecard on `summer`, gates' template unchanged, publishes the README badge), `fuzz.yml` (weekly `cargo fuzz` of the
+  (OpenSSF Scorecard weekly, gates' template unchanged, publishes the README badge), `fuzz.yml` (weekly `cargo fuzz` of the
   five parsers; targets, seeds and saved crashes in `fuzz/`, see `fuzz/README.md`).
 - Branches: `summer` is main; release branches `release/X.Y`.

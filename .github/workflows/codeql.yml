@@ -1,24 +1,26 @@
 name: CodeQL
 
-# CodeQL on every push, pull request and weekly, from paxel/gates: the Rust service, the page
+# CodeQL on every pull request, weekly and on demand, from paxel/gates: the Rust service, the page
 # and site scripts (JavaScript) and, always, the workflows. What is kept out of the analysis
 # stands in .github/codeql.yml. The alerts show under Security > Code scanning; the release
 # gate and the weekly Security run fail on each one that code-scanning-ignores.toml does not
 # accept. Settings > Code security > Code scanning > Default setup stays off: it cannot run
 # beside this workflow.
+# Code reaches summer only through a pull request, whose run the release gate judges, so summer
+# gets no run per merge; it is analysed weekly (new queries find things in unchanged code) and
+# on demand.
 on:
-  push:
-    branches: [summer]
   pull_request:
   schedule:
     - cron: "41 4 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   codeql:
-    uses: paxel/gates/.github/workflows/codeql.yml@dbf6f6086174ef97fe465d3ffee31bf3985f5b81 # v1.4.1
+    uses: paxel/gates/.github/workflows/codeql.yml@d186575eaed4f00c9c8e02eb219dbb9319769ace # v1.6.0
     permissions:
       contents: read
       security-events: write

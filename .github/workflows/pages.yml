@@ -1,10 +1,12 @@
 name: Pages
 
-# Builds the documentation site (site/ -> site-dist/) on every push to summer,
-# every pull request and every release tag; deploys it to GitHub Pages only
-# for release tags. Every build assembles every released version (each tag
-# that carries a site, under /vX.Y.Z/) plus the working tree at the root, so
-# a release whose docs no longer build fails on summer, not on release day.
+# Builds the documentation site (site/ -> site-dist/) on every pull request and
+# every release tag; deploys it to GitHub Pages only for release tags. Code
+# reaches summer only through a pull request, whose build already ran, so a
+# merge builds nothing again. Every build assembles every released version
+# (each tag that carries a site, under /vX.Y.Z/) plus the working tree at the
+# root, so a release whose docs no longer build fails on its pull request, not
+# on release day.
 #
 # One-time manual steps for the repository owner:
 #   1. Settings -> Pages -> Source: "GitHub Actions".
@@ -13,7 +15,6 @@ name: Pages
 
 on:
   push:
-    branches: [summer]
     tags: ["v*"]
   pull_request:
 
