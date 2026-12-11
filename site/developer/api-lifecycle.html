@@ -138,6 +138,10 @@
       For OpenAPI the report proposes per broken operation how to keep it and put the change on a
       <code>/v2</code> path (<a href="#keep-the-endpoint">The v2 proposal</a>).
     </li>
+    <li>
+      What counts as breaking now has a page of its own:
+      <a href="compatibility.html">Backward compatibility</a>.
+    </li>
   </ul>
 </div>
 
@@ -240,6 +244,10 @@
   Since 2.22.0 the body also names the refusing rule, <code>"rule": "immutable_ga"</code>,
   <code>"snapshot_on_ga"</code>, <code>"snapshot_owned"</code> or
   <code>"breaking_without_major"</code>, so a build can react without reading the message.
+</p>
+<p>
+  What counts as breaking for each API type, and what is not checked, is on
+  <a href="compatibility.html">Backward compatibility</a>.
 </p>
 <h3 id="compatibility-report">Every break at once: the compatibility report</h3>
 <p>

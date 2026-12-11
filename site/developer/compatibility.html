@@ -1,0 +1,225 @@
+<!-- page: title="Backward compatibility" track="developer" order=5 summary="When Sanshain checks a provide for backward compatibility, what it compares against, what counts as breaking for OpenAPI, AsyncAPI and proto, what is not checked, and the compatibility report that lists every break." -->
+<p class="lede">
+  A Consumer pins an exact version and moves within a major on the promise that nothing it uses
+  breaks. Sanshain holds a Producer to that promise: a provide that breaks a released GA without a
+  new major is refused. This page says when the check runs, what it compares against, what counts
+  as breaking, and how to see every break at once.
+</p>
+
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.0</p>
+  <ul>
+    <li>
+      Snapshots are checked too, against the GA below them (<a href="#when">When it runs</a>).
+    </li>
+    <li>
+      <code>POST /compatibility-report</code> lists every break, and the 409 names its
+      <code>rule</code> (<a href="#report">The report</a>).
+    </li>
+  </ul>
+</div>
+
+<h2 id="when">When it runs</h2>
+<ul>
+  <li>
+    <strong>A GA provide</strong> is compared with the highest GA of the same Producer and API type
+    below its number. If it breaks that GA and keeps its major, it is refused
+    <code>409 breaking_without_major</code> with the next major proposed.
+  </li>
+  <li>
+    <strong>A snapshot provide</strong> is held to the same rule since 2.22.0, against the same GA
+    below it. The wrong number is found while it can still change for free, not at promotion.
+  </li>
+  <li>
+    <strong>A new major</strong> is never compared: breaking is what a major is for.
+  </li>
+  <li>
+    <strong>A changed GA</strong> (the same number, other bytes) is refused
+    <code>409 immutable_ga</code> anyway. The level of the change decides the proposal: it is read
+    against the highest GA of the major, and a change that breaks it is sent to the next major,
+    anything else to the next minor (<a href="api-lifecycle.html#3-choosing-the-next-version-the-server-proposes">Choosing the next version</a>).
+  </li>
+</ul>
+
+<h2 id="not-checked">What is not checked</h2>
+<ul>
+  <li>
+    A snapshot is not compared with the snapshot it overwrites, so a Consumer that pinned a
+    snapshot can be broken by the next build of it. That is what a snapshot is for; pin a GA to be
+    safe.
+  </li>
+  <li>
+    A line without a GA below the number has nothing to break.
+  </li>
+  <li>
+    Identical bytes are a no-op before any rule, so re-providing a snapshot stored before 2.22.0
+    stays accepted even if it breaks the GA below.
+  </li>
+  <li>
+    Enum changes and <code>required</code> changes are not analysed for AsyncAPI, enum changes not
+    for proto. OpenAPI compositions (<code>allOf</code>, <code>oneOf</code>, <code>anyOf</code>) and
+    untyped schemas are not compared.
+  </li>
+</ul>
+
+<h2 id="breaking">What counts as breaking</h2>
+<p>
+  Removing something that the GA marked deprecated is never breaking: the marker sits on the
+  removed element itself (an operation, a parameter, a property, a message, an rpc, a field).
+  Adding operations, optional request fields, response fields, response codes, response enum
+  values, messages, rpcs and fields is fine. Every kind below is a value of <code>kind</code> in the
+  report.
+</p>
+<table id="break-kinds">
+  <thead>
+    <tr>
+      <th>Kind</th>
+      <th>API type</th>
+      <th>What happened</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>path_removed</code></td>
+      <td>OpenAPI</td>
+      <td>A path is gone, and not all of its operations were deprecated.</td>
+    </tr>
+    <tr>
+      <td><code>method_removed</code></td>
+      <td>OpenAPI</td>
+      <td>An operation that was not deprecated is gone from its path.</td>
+    </tr>
+    <tr>
+      <td><code>response_removed</code></td>
+      <td>OpenAPI</td>
+      <td>A response status code of an operation is gone.</td>
+    </tr>
+    <tr>
+      <td><code>parameter_removed</code></td>
+      <td>OpenAPI</td>
+      <td>A query, header or cookie parameter that was not deprecated is gone.</td>
+    </tr>
+    <tr>
+      <td><code>parameter_became_required</code></td>
+      <td>OpenAPI</td>
+      <td>An optional parameter is now required.</td>
+    </tr>
+    <tr>
+      <td><code>required_parameter_added</code></td>
+      <td>OpenAPI</td>
+      <td>An operation takes a new required parameter.</td>
+    </tr>
+    <tr>
+      <td><code>schema_type_changed</code></td>
+      <td>OpenAPI, AsyncAPI</td>
+      <td>A schema, an array's items or a payload changed its type; nothing below it is compared.</td>
+    </tr>
+    <tr>
+      <td><code>property_removed</code></td>
+      <td>OpenAPI, AsyncAPI</td>
+      <td>A property that was not deprecated is gone from a schema or payload.</td>
+    </tr>
+    <tr>
+      <td><code>required_field_added</code></td>
+      <td>OpenAPI</td>
+      <td>A request schema requires a field it did not require.</td>
+    </tr>
+    <tr>
+      <td><code>property_type_changed</code></td>
+      <td>OpenAPI</td>
+      <td>A property changed its type or the component it <code>$ref</code>s.</td>
+    </tr>
+    <tr>
+      <td><code>enum_restricted</code></td>
+      <td>OpenAPI</td>
+      <td>A request value that took anything is now limited to an enum.</td>
+    </tr>
+    <tr>
+      <td><code>enum_value_removed</code></td>
+      <td>OpenAPI</td>
+      <td>A request enum lost a value.</td>
+    </tr>
+    <tr>
+      <td><code>message_removed</code></td>
+      <td>AsyncAPI, proto</td>
+      <td>A message that was not deprecated is gone.</td>
+    </tr>
+    <tr>
+      <td><code>payload_removed</code></td>
+      <td>AsyncAPI</td>
+      <td>A message lost its payload.</td>
+    </tr>
+    <tr>
+      <td><code>schema_ref_changed</code></td>
+      <td>AsyncAPI</td>
+      <td>A payload schema points at another <code>$ref</code>.</td>
+    </tr>
+    <tr>
+      <td><code>rpc_removed</code></td>
+      <td>proto</td>
+      <td>An rpc that was not deprecated is gone from its service.</td>
+    </tr>
+    <tr>
+      <td><code>rpc_signature_changed</code></td>
+      <td>proto</td>
+      <td>An rpc takes or returns another message.</td>
+    </tr>
+    <tr>
+      <td><code>field_removed</code></td>
+      <td>proto</td>
+      <td>A field that was not deprecated is gone from a message.</td>
+    </tr>
+    <tr>
+      <td><code>field_number_changed</code></td>
+      <td>proto</td>
+      <td>A field has another number.</td>
+    </tr>
+    <tr>
+      <td><code>field_type_changed</code></td>
+      <td>proto</td>
+      <td>A field has another type.</td>
+    </tr>
+    <tr>
+      <td><code>field_label_changed</code></td>
+      <td>proto</td>
+      <td>A field became or stopped being <code>repeated</code> or <code>optional</code>.</td>
+    </tr>
+  </tbody>
+</table>
+<p>
+  For OpenAPI a named component schema is checked once, on its own, as a request schema when any
+  request body reaches it. A body that points at the same component on both sides is not checked
+  again under the operation, so one cause is one break.
+</p>
+
+<h2 id="report">The report</h2>
+<p>
+  The 409 names the first break and, since 2.22.0, its <code>rule</code>. Send the same document to
+  <code>POST /compatibility-report</code> for every break, the GA they were found against, the
+  level of the change and why the proposal is a minor or a major. It is a dry run: nothing is
+  stored or audited, so a read-only token may ask. The MCP tool <code>review_spec</code> carries the
+  same answer (<a href="mcp.html#reviewing-a-spec">Reviewing a spec</a>).
+</p>
+<pre><code>curl -sS -X POST "$SANSHAIN_URL/compatibility-report" \
+  -H "Authorization: Bearer $SANSHAIN_TOKEN" -H "Content-Type: application/json" \
+  -d "$(jq -n --rawfile c openapi.yaml \
+        '{producername: "orders", api_type: "openapi", stability: "snapshot", content: $c}')"</code></pre>
+<pre><code>{ "producer": "orders", "api_type": "openapi", "version": "1.1.0", "stability": "snapshot",
+  "accepted": false, "rule": "breaking_without_major", "proposed_version": "2.0.0",
+  "baseline": { "version": "1.0.0", "stability": "ga" }, "impact": "major",
+  "explanation": "2 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible. Or keep the 1 broken operation as the GA has it and put each change on a new path: see proposals.",
+  "breaks": [
+    { "kind": "parameter_became_required", "location": "GET /v1/orders query parameter q",
+      "operation": { "method": "GET", "path": "/v1/orders" },
+      "message": "Parameter 'q' (query) of GET /v1/orders became required" },
+    { "kind": "property_removed", "location": "Order.note", "component": "Order",
+      "message": "Property 'note' was removed from schema 'Order'" } ],
+  "proposals": [
+    { "method": "GET", "path": "/v1/orders", "new_path": "/v2/orders", "text": "…", "yaml": "…" } ] }</code></pre>
+<p>
+  For OpenAPI the <code>proposals</code> say how to ship the change without a new major: keep the
+  operation, deprecated, and put the change on a <code>/v2</code> path
+  (<a href="api-lifecycle.html#keep-the-endpoint">The v2 proposal</a>). The fields of the answer are
+  in <a href="api-lifecycle.html#compatibility-report">The compatibility report</a> and in
+  <code>api.yaml</code>.
+</p>

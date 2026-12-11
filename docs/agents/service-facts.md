@@ -64,7 +64,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Escape hatch: audited delete-version (`manage_producers`, Producer-scoped); frees the number.
 - Code: `src/application/provide_service.rs`, `version_rules.rs`; splitting `src/openapi.rs`,
   `src/asyncapi.rs`, `src/proto.rs`.
-- Sources: `site/developer/api-lifecycle.html`, `site/developer/sanshain-yaml.html`.
+- Sources: `site/developer/api-lifecycle.html`, `site/developer/compatibility.html` (what breaks),
+  `site/developer/sanshain-yaml.html`.
 
 ## Require and resolution
 
@@ -378,7 +379,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   when a route is in neither (or the allowlist).
 - `CHANGELOG.md`: current version only, `## [X.Y.Z]` without date; older in `OLDER_CHANGES.md`.
 - `site/`: user docs per release; site tests in `tests/site/`; tables of config and permissions are
-  checked (`tests/site_config_table_test.rs`, `tests/site_permissions_table_test.rs`).
+  checked (`tests/site_config_table_test.rs`, `tests/site_permissions_table_test.rs`; break kinds of
+  `site/developer/compatibility.html` vs `BreakKind::ALL`: `tests/site_break_kinds_table_test.rs`).
 - Screenshots/walkthroughs: `just screenshots`, `just record-walkthroughs` (writes
   `site/evidence/`).
 
