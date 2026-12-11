@@ -325,7 +325,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   as a dry run past the GA gate (no releaser needed; snapshot ownership as the token's user;
   `VersionConflict.rule` names the rule), plus findings: missing_version_marker,
   absolute_server_url, unnamed_message, removed_without_deprecation (endpoint level, vs. the
-  previous GA, also under a major), missing_summary. Code: `src/application/review_service.rs`.
+  previous GA, also under a major), missing_summary; `compatibility` = the compatibility report
+  (san-1063). Code: `src/application/review_service.rs`.
 - Code: `src/presentation/mcp.rs`, `src/presentation/mcp/tools.rs`,
   `src/application/mcp_service.rs`. Source: `site/developer/mcp.html`.
 - In the UI (2.19.0): landing card while enabled (`templates/index.html`, san-1041); a new

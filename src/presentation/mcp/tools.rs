@@ -454,7 +454,12 @@ pub fn catalog() -> Result<Vec<Tool>, String> {
              (AsyncAPI, no shared message contract), `removed_without_deprecation` (an endpoint of \
              the previous GA gone without its marker), `missing_summary` (shown in the UI and by \
              MCP), `replacement_not_deprecated` (an `x-sanshain-replaced-by` on an operation that \
-             is not deprecated), `missing_version_marker` (proto). No style linting. Releasing stays the \
+             is not deprecated), `missing_version_marker` (proto). And `compatibility`, the compatibility report of the \
+             document: the GA it is compared against (`baseline`), the level of the change \
+             (`impact`), why the proposal is a minor or a major (`explanation`), every change that \
+             breaks a Consumer (`breaks`: `kind`, `location`, `message`) and, for OpenAPI on a \
+             refusal, `proposals` that keep each broken operation deprecated and put its change \
+             on a `/v2` path, as YAML to copy in. No style linting. Releasing stays the \
              build's provide with its own token.",
         )?,
     ])
@@ -972,8 +977,12 @@ async fn review_spec(
             "endpoints": review.validation.endpoints.len(),
         },
         "version_rules": review.version_rules,
+        "compatibility": review.compatibility.as_ref().map(|c| json!({
+            "baseline": c.baseline, "impact": c.impact, "explanation": c.explanation,
+            "breaks": c.breaks.len(), "proposals": c.proposals.len(),
+        })),
         "findings": per_code,
-        "hint": "too many findings to answer whole: the counts per code are above; fix one kind and review again",
+        "hint": "too large to answer whole: the counts of findings, breaks and proposals are above; fix one kind and review again, or ask POST /compatibility-report for the breaks",
     });
     Ok(ToolOutput {
         body: to_value(&review)?,
