@@ -10,7 +10,7 @@
 <ol>
   <li>
     <strong>Iterate</strong> on <a href="../start/glossary.html#snapshot">snapshots</a>:
-    overwritable by their provider, never compatibility-checked, expire when unused.
+    overwritable by their provider, checked against the GA below them, expire when unused.
   </li>
   <li>
     <strong>Release</strong> the same number as <a href="../start/glossary.html#ga">GA</a>: it is
@@ -122,6 +122,16 @@
   </figcaption>
 </figure>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.0</p>
+  <ul>
+    <li>
+      A snapshot is checked against the GA below it like a GA: breaking without a major bump is
+      refused <code>409 breaking_without_major</code> (<a href="#1-iterating-on-snapshots">Iterating on snapshots</a>).
+    </li>
+  </ul>
+</div>
+
 <h2>1. Iterating on snapshots</h2>
 <p>
   While an API is in flux, provide it as a snapshot, which is the default: every build publishes a
@@ -139,7 +149,7 @@
     its developer already provided) stay a no-op. An administrator deletes the snapshot to free the
     number.
   </li>
-  <li><strong>Never compatibility-checked</strong>: break whatever you like between overwrites.</li>
+  <li><strong>Checked against the GA below</strong> (since 2.22.0): a snapshot that breaks the highest GA below it in the same major without bumping the major is refused <code>409 breaking_without_major</code> with the next major proposed, as a GA would be. Without a GA below there is nothing to break, and between overwrites of the same snapshot nothing is compared.</li>
   <li>
     <strong>Consumers may opt in</strong>: a Consumer that pins your snapshot builds against work in
     progress; the graph flags it as

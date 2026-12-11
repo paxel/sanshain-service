@@ -28,7 +28,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 
 - Snapshot: overwritable only by the user who last provided it; anyone else's different content
   is `409 snapshot_owned` (a minor proposed); identical bytes from anyone are a no-op.
-  (ADR-0003 still says last-writer-wins; the code and site changed that.) Never compat-checked.
+  (ADR-0003 still says last-writer-wins; the code and site changed that.) Checked against the GA below
+  like a GA (`breaking_without_major`, san-1060); an overwrite is not checked against its Consumers.
   Expires when neither provided nor required for `snapshot_max_age_days` (30, 0 disables).
 - GA: immutable; identical bytes no-op; different = `409 immutable_ga` + `proposed_version`. A GA
   claims its number forever (`409 snapshot_on_ga`). GA of a snapshot number = promotion in place

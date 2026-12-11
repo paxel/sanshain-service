@@ -866,15 +866,37 @@ async fn ga_new_required_query_parameter_without_major_bump_is_rejected() {
 }
 
 #[tokio::test]
-async fn snapshots_are_never_compat_checked() {
+async fn a_snapshot_breaking_the_ga_below_is_rejected_with_a_major_proposal() {
     let ctx = setup().await;
     provide(&ctx, "svc", "ga", &spec_two_endpoints("1.0.0")).await;
 
-    // The same breaking content that a GA 1.1.0 would be rejected for is fine
-    // as a snapshot — declared work-in-progress.
+    // The content a GA 1.1.0 is refused for is refused as a snapshot too
+    // (san-1060): nothing is stored, and the next major is proposed.
+    let (status, body) = provide(&ctx, "svc", "snapshot", &spec_users_only("1.1.0")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "got: {body}");
+    let message = body["error"].as_str().unwrap();
+    assert!(
+        message.contains("breaking relative to GA 1.0.0"),
+        "got: {message}"
+    );
+    assert_eq!(body["proposed_version"], "2.0.0");
+    let (_, _, listing) = send(&ctx, "GET", "/producers/svc/versions", None, &[]).await;
+    assert_eq!(as_json(&listing).as_array().unwrap().len(), 1);
+
+    // As the next major the snapshot is accepted.
+    let (status, body) = provide(&ctx, "svc", "snapshot", &spec_users_only("2.0.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "got: {body}");
+    assert_eq!(body["stability"], "snapshot");
+}
+
+#[tokio::test]
+async fn a_snapshot_without_a_ga_below_is_not_compat_checked() {
+    let ctx = setup().await;
+    provide(&ctx, "svc", "snapshot", &spec_two_endpoints("1.0.0")).await;
+
+    // Nothing released yet: the owner may reshape 1.1.0 freely.
     let (status, body) = provide(&ctx, "svc", "snapshot", &spec_users_only("1.1.0")).await;
     assert_eq!(status, StatusCode::ACCEPTED, "got: {body}");
-    assert_eq!(body["version"], "1.1.0");
     assert_eq!(body["stability"], "snapshot");
 }
 

@@ -1,27 +1,28 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.20 to 2.21.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.21 to 2.22.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
 <p class="lede">
-  2.21.0 is the short version of the
+  2.22.0 is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
 <p>
-  Nothing stops a working setup. The database migrations run at start, forward only, as always.
+  A snapshot that breaks the GA below it in the same major is now refused, as a GA always was: a
+  build that provides one gets <code>409 breaking_without_major</code> with the next major to
+  publish as. The database migrations run at start, forward only, as always.
 </p>
 
 <h2>For operators</h2>
-<p>Nothing new to see or to set in 2.21.0.</p>
+<p>Nothing new to see or to set in 2.22.0.</p>
 
 <h2>For Producers and Consumers</h2>
 <ul>
   <li>
-    A Renovate preset moves the versions every <code>sanshain.yaml</code> pins to newer GA
-    versions, one pull request per Producer with a link to the diff; the team that runs a
-    self-hosted Renovate sets it up once for all repositories
-    (<a href="../developer/renovate.html">Renovate</a>).
+    A snapshot is checked against the GA below it like a GA, so a semver lie is found while the
+    number can still change, not at promotion
+    (<a href="../developer/api-lifecycle.html#1-iterating-on-snapshots">Iterating on snapshots</a>).
   </li>
 </ul>
 
 <h2>Security</h2>
-<p>No security changes in 2.21.0.</p>
+<p>No security changes in 2.22.0.</p>
