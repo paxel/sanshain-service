@@ -1377,7 +1377,8 @@ async fn review_spec_checks_the_line_as_a_dry_run_without_the_releaser_role() {
     codes.sort();
     assert_eq!(codes, expected, "{review}");
 
-    // As a snapshot the rules pass; the findings stay.
+    // A snapshot is held to the same rule against the GA below (san-1060);
+    // the findings stay.
     let review = call_json(
         &seed.app,
         &seed.plain,
@@ -1388,8 +1389,9 @@ async fn review_spec_checks_the_line_as_a_dry_run_without_the_releaser_role() {
         }),
     )
     .await;
-    assert_eq!(review["version_rules"]["accepted"], true, "{review}");
-    assert_eq!(review["version_rules"]["changes"]["inserts"], 1);
+    assert_eq!(review["version_rules"]["accepted"], false, "{review}");
+    assert_eq!(review["version_rules"]["rule"], "breaking_without_major");
+    assert_eq!(review["version_rules"]["proposed_version"], "2.0.0");
     assert_eq!(review["version_rules"]["requires_role"], Value::Null);
     assert_eq!(finding_codes(&review).len(), 3, "{review}");
 
