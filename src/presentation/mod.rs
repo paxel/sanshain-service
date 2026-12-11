@@ -23,6 +23,11 @@ pub struct ErrorBody {
     /// version the Producer should publish as instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proposed_version: Option<String>,
+    /// The version rule that refused it (`immutable_ga`, `snapshot_on_ga`,
+    /// `snapshot_owned`, `breaking_without_major`; san-1061), so a client
+    /// knows to fetch the compatibility report without reading the prose.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<&'static str>,
 }
 
 impl ErrorBody {
@@ -30,6 +35,7 @@ impl ErrorBody {
         Self {
             error,
             proposed_version: None,
+            rule: None,
         }
     }
 }
@@ -58,12 +64,15 @@ impl IntoResponse for AppError {
             // 409 with the remedy machine-readable: the rejection is
             // self-service, so the body carries the next free version.
             AppError::VersionConflict {
-                message, proposed, ..
+                message,
+                proposed,
+                rule,
             } => (
                 StatusCode::CONFLICT,
                 ErrorBody {
                     error: message,
                     proposed_version: Some(proposed.to_string()),
+                    rule: Some(rule),
                 },
             ),
         };

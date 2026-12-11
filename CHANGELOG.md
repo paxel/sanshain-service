@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.22.0]
 
+### Added
+- `POST /compatibility-report` lists every change of a document that breaks a Consumer of the GA it is compared against, with the level of the change and why the proposal is a minor or a major; a dry run a read-only token may ask ([san-1061](https://github.com/paxel/sanshain-service/issues/190)).
+- The 409 of a refused provide names its rule in `rule` (`immutable_ga`, `snapshot_on_ga`, `snapshot_owned`, `breaking_without_major`) ([san-1061](https://github.com/paxel/sanshain-service/issues/190)).
+
 ### Changed
 - A snapshot provide that breaks the highest GA below it in the same major without a major bump is refused `409 breaking_without_major` with the next major proposed, as a GA provide is; a snapshot line without a GA below is not checked ([san-1060](https://github.com/paxel/sanshain-service/issues/189)).
 

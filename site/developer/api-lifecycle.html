@@ -129,6 +129,11 @@
       A snapshot is checked against the GA below it like a GA: breaking without a major bump is
       refused <code>409 breaking_without_major</code> (<a href="#1-iterating-on-snapshots">Iterating on snapshots</a>).
     </li>
+    <li>
+      <code>POST /compatibility-report</code> lists every change that breaks and explains the
+      proposal; the 409 names its <code>rule</code>
+      (<a href="#compatibility-report">The compatibility report</a>).
+    </li>
   </ul>
 </div>
 
@@ -227,6 +232,31 @@
 
 { "error": "version 1.3.0 of openapi 'orders' is breaking relative to GA 1.1.0 but does not bump the major — publish as 2.0.0 instead: &lt;what broke&gt;",
   "proposed_version": "2.0.0" }</code></pre>
+<p>
+  Since 2.22.0 the body also names the refusing rule, <code>"rule": "immutable_ga"</code>,
+  <code>"snapshot_on_ga"</code>, <code>"snapshot_owned"</code> or
+  <code>"breaking_without_major"</code>, so a build can react without reading the message.
+</p>
+<h3 id="compatibility-report">Every break at once: the compatibility report</h3>
+<p>
+  The 409 names the first change that breaks. <code>POST /compatibility-report</code> takes the same
+  document (<code>producername</code>, <code>api_type</code>, <code>content</code>,
+  <code>stability</code>) and answers every change that breaks a Consumer of the GA it is compared
+  against, sorted, each with its <code>kind</code>, its <code>location</code> and the sentence the
+  409 would carry. It also names that GA (<code>baseline</code>), the level of the change against
+  it (<code>impact</code>: major, minor or patch) and, in <code>explanation</code>, why the
+  proposal is a minor or a major. After <code>immutable_ga</code> the GA compared against is the
+  highest GA of the major, the one the proposal is read against; otherwise it is the highest GA
+  below the version. The report runs the provide as a dry run and records nothing, so a read-only
+  token may ask.
+</p>
+<pre><code>{ "rule": "breaking_without_major", "proposed_version": "2.0.0",
+  "baseline": { "version": "1.0.0", "stability": "ga" }, "impact": "major",
+  "explanation": "2 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible.",
+  "breaks": [
+    { "kind": "path_removed", "location": "/orders", "message": "Path '/orders' was removed" },
+    { "kind": "property_removed", "location": "User.name", "component": "User",
+      "message": "Property 'name' was removed from schema 'User'" } ] }</code></pre>
 <h3 id="maintenance-branches">On a maintenance branch: a patch in the same minor</h3>
 <p>
   A release, bugfix or hotfix branch is a side line of semver (2.18.0). When a refused provide comes

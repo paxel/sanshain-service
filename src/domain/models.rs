@@ -314,6 +314,137 @@ pub enum Impact {
     Major,
 }
 
+impl Impact {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Impact::None => "none",
+            Impact::Patch => "patch",
+            Impact::Minor => "minor",
+            Impact::Major => "major",
+        }
+    }
+}
+
+/// One kind of breaking change the compatibility walks of `openapi.rs`,
+/// `asyncapi.rs` and `proto.rs` find (san-1061). The compatibility page of
+/// the site lists every kind; a test holds the two equal.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakKind {
+    PathRemoved,
+    MethodRemoved,
+    ResponseRemoved,
+    ParameterRemoved,
+    ParameterBecameRequired,
+    RequiredParameterAdded,
+    SchemaTypeChanged,
+    PropertyRemoved,
+    RequiredFieldAdded,
+    PropertyTypeChanged,
+    EnumRestricted,
+    EnumValueRemoved,
+    MessageRemoved,
+    PayloadRemoved,
+    SchemaRefChanged,
+    RpcRemoved,
+    RpcSignatureChanged,
+    FieldRemoved,
+    FieldNumberChanged,
+    FieldTypeChanged,
+    FieldLabelChanged,
+}
+
+impl BreakKind {
+    /// Every kind, in the order the site's table lists them.
+    pub const ALL: [BreakKind; 21] = [
+        BreakKind::PathRemoved,
+        BreakKind::MethodRemoved,
+        BreakKind::ResponseRemoved,
+        BreakKind::ParameterRemoved,
+        BreakKind::ParameterBecameRequired,
+        BreakKind::RequiredParameterAdded,
+        BreakKind::SchemaTypeChanged,
+        BreakKind::PropertyRemoved,
+        BreakKind::RequiredFieldAdded,
+        BreakKind::PropertyTypeChanged,
+        BreakKind::EnumRestricted,
+        BreakKind::EnumValueRemoved,
+        BreakKind::MessageRemoved,
+        BreakKind::PayloadRemoved,
+        BreakKind::SchemaRefChanged,
+        BreakKind::RpcRemoved,
+        BreakKind::RpcSignatureChanged,
+        BreakKind::FieldRemoved,
+        BreakKind::FieldNumberChanged,
+        BreakKind::FieldTypeChanged,
+        BreakKind::FieldLabelChanged,
+    ];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BreakKind::PathRemoved => "path_removed",
+            BreakKind::MethodRemoved => "method_removed",
+            BreakKind::ResponseRemoved => "response_removed",
+            BreakKind::ParameterRemoved => "parameter_removed",
+            BreakKind::ParameterBecameRequired => "parameter_became_required",
+            BreakKind::RequiredParameterAdded => "required_parameter_added",
+            BreakKind::SchemaTypeChanged => "schema_type_changed",
+            BreakKind::PropertyRemoved => "property_removed",
+            BreakKind::RequiredFieldAdded => "required_field_added",
+            BreakKind::PropertyTypeChanged => "property_type_changed",
+            BreakKind::EnumRestricted => "enum_restricted",
+            BreakKind::EnumValueRemoved => "enum_value_removed",
+            BreakKind::MessageRemoved => "message_removed",
+            BreakKind::PayloadRemoved => "payload_removed",
+            BreakKind::SchemaRefChanged => "schema_ref_changed",
+            BreakKind::RpcRemoved => "rpc_removed",
+            BreakKind::RpcSignatureChanged => "rpc_signature_changed",
+            BreakKind::FieldRemoved => "field_removed",
+            BreakKind::FieldNumberChanged => "field_number_changed",
+            BreakKind::FieldTypeChanged => "field_type_changed",
+            BreakKind::FieldLabelChanged => "field_label_changed",
+        }
+    }
+}
+
+/// The operation a break sits in (`GET`, `/orders/{id}`), as the spec spells it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BreakOperation {
+    pub method: String,
+    pub path: String,
+}
+
+/// One breaking change between a GA and a submitted document (san-1061).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CompatBreak {
+    pub kind: BreakKind,
+    /// Where it is: a path, an operation, a schema or message with the
+    /// property path below it, an rpc, a message field.
+    pub location: String,
+    /// The sentence the 409 carries when this break comes first.
+    pub message: String,
+    /// The OpenAPI operation the break is in; `None` for a break in a named
+    /// component and for AsyncAPI and proto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation: Option<BreakOperation>,
+    /// The OpenAPI component schema the break is in, by name; `None` for a
+    /// break under an operation and for AsyncAPI and proto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+}
+
+impl CompatBreak {
+    pub fn new(kind: BreakKind, location: impl Into<String>, message: impl Into<String>) -> Self {
+        CompatBreak {
+            kind,
+            location: location.into(),
+            message: message.into(),
+            operation: None,
+            component: None,
+        }
+    }
+}
+
 /// Which of exactly two states a stored Version is in (see `CONTEXT.md`).
 ///
 /// Declared by the caller on every Provide; a state of the stored version, not

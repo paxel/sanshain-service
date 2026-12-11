@@ -107,6 +107,7 @@ pub fn create_app(state: AppState) -> Router {
         // san-1055: what a client's `upgrade` command may move to; records
         // nothing, so a read-only token may ask.
         .route("/upgrade-plan", post(api::upgrade_plan).layer(from_fn_with_state(state.clone(), api_auth)))
+        .route("/compatibility-report", post(api::compatibility_report).layer(from_fn_with_state(state.clone(), api_auth)))
         // #46: a build pushes its Backstage catalog-info.yaml; whoever may
         // require may describe its own periphery.
         .route("/catalog/{systemname}", put(api::push_catalog).layer(from_fn_with_state(state.clone(), api_auth_write)))

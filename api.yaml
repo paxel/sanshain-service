@@ -925,6 +925,87 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
         "422":
           description: Request body has the wrong shape.
+  /compatibility-report:
+    post:
+      operationId: compatibilityReport
+      summary: Every change of a document that breaks a Consumer, and why the proposal is what it is
+      x-auth: session-or-api-token
+      security:
+        - bearerToken: []
+      description: |
+        For a client after a `409` from a provide (2.22.0): the provide's own
+        version rules run as a dry run on the document, plus every change that
+        breaks a Consumer of the GA it is compared against. After
+        `immutable_ga` or `snapshot_on_ga` that is the highest GA of the
+        major, the one the level of the proposal is read against; otherwise
+        the highest GA below the version. `explanation` says why the
+        proposal is a minor or a major. Snapshot ownership is checked for the
+        caller. No origin, stream or tag is read, so a maintenance branch's
+        patch proposal is not repeated here: the `409` of the provide is the
+        one that counts. Records nothing, so a read-only token may ask.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              producername: orders
+              api_type: openapi
+              stability: snapshot
+              content: "openapi: 3.0.3\ninfo:\n  title: Orders\n  version: 1.1.0\npaths: {}\n"
+            schema:
+              type: object
+              required: [producername, content]
+              additionalProperties: false
+              properties:
+                producername: { type: string }
+                api_type: { type: string, enum: [openapi, asyncapi, proto], default: openapi }
+                content: { type: string, description: The document a provide would send. }
+                stability: { type: string, enum: [snapshot, ga], default: snapshot }
+      responses:
+        "200":
+          description: |
+            `{producer, api_type, version, stability, accepted, rule, message,
+            proposed_version, baseline: {version, stability}, impact,
+            explanation, breaks: [{kind, location, message, operation: {method,
+            path}, component}]}`. `rule`, `message` and `proposed_version` are
+            there when the provide would be refused; `baseline` is `null` and
+            `breaks` empty when the line has no GA to compare with. `impact`
+            is the level against the baseline (`major`, `minor`, `patch`).
+            `breaks` is sorted; `operation` names the OpenAPI operation a break
+            is in, `component` the component schema. The kinds are listed on
+            the site's compatibility page.
+          content:
+            application/json:
+              example:
+                producer: orders
+                api_type: openapi
+                version: 1.1.0
+                stability: snapshot
+                accepted: false
+                rule: breaking_without_major
+                message: "version 1.1.0 of openapi 'orders' is breaking relative to GA 1.0.0 but does not bump the major — publish as 2.0.0 instead: Path '/orders' was removed"
+                proposed_version: 2.0.0
+                baseline: { version: 1.0.0, stability: ga }
+                impact: major
+                explanation: "1 change breaks Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible."
+                breaks:
+                  - kind: path_removed
+                    location: /orders
+                    message: Path '/orders' was removed
+        "400":
+          description: The document cannot be read, or has no version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: No valid session or API token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "422":
+          description: Request body has the wrong shape.
   /catalog/{systemname}:
     put:
       operationId: pushCatalog
@@ -1622,6 +1703,14 @@ components:
             above the highest version of the major, or the next major for a
             breaking change; never a patch.
             Present only on a 409 refusing a Provide by the version rules.
+        rule:
+          type: string
+          enum: [immutable_ga, snapshot_on_ga, snapshot_owned, breaking_without_major]
+          description: |
+            The version rule that refused the Provide (since 2.22.0). Present
+            only beside `proposed_version`. After `immutable_ga` or
+            `breaking_without_major`, `POST /compatibility-report` with the
+            same document lists every change that breaks.
 
     ApiTokenScope:
       type: string

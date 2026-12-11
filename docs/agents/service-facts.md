@@ -46,6 +46,10 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
   `409 breaking_without_major`. Removing an element deprecated in the previous GA is not breaking;
   the marker must sit on the removed element (no whole-spec switch).
+- 409 body `{error, proposed_version, rule}` (`rule` 2.22.0). `POST /compatibility-report` (san-1061,
+  `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break
+  (`collect_backward_breaks` per spec module; legacy check = first break) vs baseline (after
+  immutable_ga/snapshot_on_ga highest GA of the major, else GA below), `impact`, `explanation`.
 - Normalized before anything (CRLF/CR→LF, BOM removed); hash and no-op compare the normalized
   text (`docs/adr/0008-ga-content-immutable-apart-from-line-endings.md`). Duplicate endpoints after path normalization: 400.
 - Answer `202 {version, stability, content_hash, changes{inserts,updates,deletes}, promoted}`

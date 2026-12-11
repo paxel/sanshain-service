@@ -1,4 +1,4 @@
-use crate::domain::models::{ApiType, Impact};
+use crate::domain::models::{ApiType, BreakKind, BreakOperation, CompatBreak, Impact};
 use openapiv3::{Components, OpenAPI, PathItem, ReferenceOr, SchemaKind, Type as OaType};
 use serde::Serialize;
 use serde_json;
@@ -786,8 +786,45 @@ fn has_additions(old: &OpenAPI, new: &OpenAPI) -> bool {
     false
 }
 
-/// Check if a new OpenAPI spec is backward-compatible with an old one.
+/// Check if a new OpenAPI spec is backward-compatible with an old one: the
+/// first break of the walk, worded as the 409 carries it.
 pub fn check_openapi_compatible(old: &OpenAPI, new: &OpenAPI) -> Result<(), String> {
+    match openapi_breaks(old, new).into_iter().next() {
+        Some(first) => Err(first.message),
+        None => Ok(()),
+    }
+}
+
+/// Every breaking change between two documents (san-1061), in the order of
+/// the walk: the named component schemas first, then the paths.
+pub fn collect_backward_breaks(old_yaml: &str, new_yaml: &str) -> Result<Vec<CompatBreak>, String> {
+    let old: OpenAPI =
+        crate::yaml::from_str(old_yaml).map_err(|e| format!("Failed to parse old YAML: {}", e))?;
+    let new: OpenAPI =
+        crate::yaml::from_str(new_yaml).map_err(|e| format!("Failed to parse new YAML: {}", e))?;
+    Ok(openapi_breaks(&old, &new))
+}
+
+/// The breaks a walk has found, and where it is: the component or the
+/// operation every break pushed now is recorded under.
+#[derive(Default)]
+struct Breaks {
+    found: Vec<CompatBreak>,
+    operation: Option<BreakOperation>,
+    component: Option<String>,
+}
+
+impl Breaks {
+    fn push(&mut self, kind: BreakKind, location: impl Into<String>, message: String) {
+        let mut found = CompatBreak::new(kind, location, message);
+        found.operation = self.operation.clone();
+        found.component = self.component.clone();
+        self.found.push(found);
+    }
+}
+
+fn openapi_breaks(old: &OpenAPI, new: &OpenAPI) -> Vec<CompatBreak> {
+    let mut out = Breaks::default();
     let old_schemas = collect_schema_map(old);
     let new_schemas = collect_schema_map(new);
     let new_request_schemas = collect_request_schemas(new);
@@ -796,9 +833,18 @@ pub fn check_openapi_compatible(old: &OpenAPI, new: &OpenAPI) -> Result<(), Stri
     for (name, old_schema) in &old_schemas {
         if let Some(new_schema) = new_schemas.get(name) {
             let is_request = new_request_schemas.contains(name);
-            check_schema_compatible((old, new), name, old_schema, new_schema, is_request)?;
+            out.component = Some(name.clone());
+            check_schema_compatible(
+                &mut out,
+                (old, new),
+                name,
+                old_schema,
+                new_schema,
+                is_request,
+            );
         }
     }
+    out.component = None;
 
     // Check that no existing paths/methods or status codes were removed.
     // Removing a path is allowed when all of its operations were deprecated.
@@ -806,18 +852,22 @@ pub fn check_openapi_compatible(old: &OpenAPI, new: &OpenAPI) -> Result<(), Stri
         if let ReferenceOr::Item(old_pi) = old_item {
             match new.paths.paths.get(path) {
                 Some(ReferenceOr::Item(new_pi)) => {
-                    check_operations_compatible(path, old, old_pi, new, new_pi)?;
+                    check_operations_compatible(&mut out, path, old, old_pi, new, new_pi);
                 }
                 _ => {
                     if !get_methods(old_pi).iter().all(|(_, op)| op.deprecated) {
-                        return Err(format!("Path '{}' was removed", path));
+                        out.push(
+                            BreakKind::PathRemoved,
+                            path.as_str(),
+                            format!("Path '{}' was removed", path),
+                        );
                     }
                 }
             }
         }
     }
 
-    Ok(())
+    out.found
 }
 
 fn collect_request_schemas(spec: &OpenAPI) -> HashSet<String> {
@@ -888,27 +938,34 @@ fn collect_schema_map(spec: &OpenAPI) -> HashMap<String, &openapiv3::Schema> {
 /// from their position. Two `$ref`s are compared by name only: every named
 /// component is checked on its own, which also keeps a self-referencing schema
 /// from recursing forever. An inline schema swapped for a `$ref` (or back) is
-/// compared by shape, so extracting a component is not a change.
+/// compared by shape, so extracting a component is not a change. A changed
+/// type is one break: what lies below it is not compared.
 fn check_schema_compatible(
+    out: &mut Breaks,
     specs: Specs<'_>,
     name: &str,
     old: &openapiv3::Schema,
     new: &openapiv3::Schema,
     is_request: bool,
-) -> Result<(), String> {
+) {
     // Compositions (allOf/oneOf/anyOf) and untyped schemas describe as
     // "unknown" and are not compared.
     let old_type = describe_schema_type(&old.schema_kind);
     let new_type = describe_schema_type(&new.schema_kind);
     if old_type != new_type && old_type != "unknown" && new_type != "unknown" {
-        return Err(format!(
-            "Schema '{}' changed type from '{}' to '{}'",
-            name, old_type, new_type
-        ));
+        out.push(
+            BreakKind::SchemaTypeChanged,
+            name,
+            format!(
+                "Schema '{}' changed type from '{}' to '{}'",
+                name, old_type, new_type
+            ),
+        );
+        return;
     }
 
     if is_request {
-        check_enum_not_narrowed(name, old, new)?;
+        check_enum_not_narrowed(out, name, old, new);
     }
 
     let old_props = extract_object_properties(old);
@@ -921,20 +978,28 @@ fn check_schema_compatible(
         // Check no existing properties were removed (deprecated ones may go)
         for (prop_name, old_prop) in &old_props {
             if !new_props.contains_key(prop_name) && !old_prop.deprecated {
-                return Err(format!(
-                    "Property '{}' was removed from schema '{}'",
-                    prop_name, name
-                ));
+                out.push(
+                    BreakKind::PropertyRemoved,
+                    format!("{}.{}", name, prop_name),
+                    format!(
+                        "Property '{}' was removed from schema '{}'",
+                        prop_name, name
+                    ),
+                );
             }
         }
 
         // Check for new required fields in request schemas
         for req in &new_required {
             if is_request && !old_required.contains(req) {
-                return Err(format!(
-                    "New required field '{}' was added to request schema '{}'",
-                    req, name
-                ));
+                out.push(
+                    BreakKind::RequiredFieldAdded,
+                    format!("{}.{}", name, req),
+                    format!(
+                        "New required field '{}' was added to request schema '{}'",
+                        req, name
+                    ),
+                );
             }
         }
 
@@ -942,17 +1007,18 @@ fn check_schema_compatible(
         for (prop_name, old_prop) in &old_props {
             if let Some(new_prop) = new_props.get(prop_name) {
                 check_subschema_compatible(
+                    out,
                     specs,
                     &format!("{}.{}", name, prop_name),
                     (old_prop.schema, new_prop.schema),
                     is_request,
-                    |old_type, new_type| {
+                    (BreakKind::PropertyTypeChanged, |old_type, new_type| {
                         format!(
                             "Property '{}' in schema '{}' changed type from '{}' to '{}'",
                             prop_name, name, old_type, new_type
                         )
-                    },
-                )?;
+                    }),
+                );
             }
         }
     }
@@ -963,30 +1029,30 @@ fn check_schema_compatible(
     {
         let items_name = format!("{}[]", name);
         check_subschema_compatible(
+            out,
             specs,
             &items_name,
             (old_items, new_items),
             is_request,
-            |old_type, new_type| {
+            (BreakKind::SchemaTypeChanged, |old_type, new_type| {
                 format!(
                     "Schema '{}' changed type from '{}' to '{}'",
                     items_name, old_type, new_type
                 )
-            },
-        )?;
+            }),
+        );
     }
-
-    Ok(())
 }
 
 /// The old and the new document, for resolving `$ref`s on either side.
 type Specs<'a> = (&'a OpenAPI, &'a OpenAPI);
 
-/// Compare a property or array-item schema; `type_changed` words the error
-/// when its type differs. Two inline schemas recurse; two `$ref`s must name the
-/// same component; a mix resolves the `$ref` and recurses, which ends because
-/// the inline side gets smaller with every step.
+/// Compare a property or array-item schema; `type_changed` names the kind and
+/// words the break when its type differs. Two inline schemas recurse; two
+/// `$ref`s must name the same component; a mix resolves the `$ref` and
+/// recurses, which ends because the inline side gets smaller with every step.
 fn check_subschema_compatible(
+    out: &mut Breaks,
     specs: Specs<'_>,
     name: &str,
     (old, new): (
@@ -994,29 +1060,28 @@ fn check_subschema_compatible(
         &ReferenceOr<Box<openapiv3::Schema>>,
     ),
     is_request: bool,
-    type_changed: impl Fn(&str, &str) -> String,
-) -> Result<(), String> {
+    (kind, type_changed): (BreakKind, impl Fn(&str, &str) -> String),
+) {
     let (old_type, new_type) = (describe_boxed_ref(old), describe_boxed_ref(new));
     match (old, new) {
         (ReferenceOr::Item(old_schema), ReferenceOr::Item(new_schema)) => {
             // "unknown" is not compared, as at the top of `check_schema_compatible`
             if old_type != new_type && old_type != "unknown" && new_type != "unknown" {
-                return Err(type_changed(&old_type, &new_type));
+                out.push(kind, name, type_changed(&old_type, &new_type));
+                return;
             }
-            check_schema_compatible(specs, name, old_schema, new_schema, is_request)
+            check_schema_compatible(out, specs, name, old_schema, new_schema, is_request);
         }
         (ReferenceOr::Reference { .. }, ReferenceOr::Reference { .. }) => {
-            if old_type == new_type {
-                Ok(())
-            } else {
-                Err(type_changed(&old_type, &new_type))
+            if old_type != new_type {
+                out.push(kind, name, type_changed(&old_type, &new_type));
             }
         }
         _ => match (resolve_boxed(specs.0, old), resolve_boxed(specs.1, new)) {
             (Some(old_schema), Some(new_schema)) => {
-                check_schema_compatible(specs, name, old_schema, new_schema, is_request)
+                check_schema_compatible(out, specs, name, old_schema, new_schema, is_request);
             }
-            _ => Err(type_changed(&old_type, &new_type)),
+            _ => out.push(kind, name, type_changed(&old_type, &new_type)),
         },
     }
 }
@@ -1036,23 +1101,30 @@ fn resolve_boxed<'a>(
 /// Widening is fine. Only request schemas are checked — a new response enum
 /// value is deliberately not breaking.
 fn check_enum_not_narrowed(
+    out: &mut Breaks,
     name: &str,
     old: &openapiv3::Schema,
     new: &openapiv3::Schema,
-) -> Result<(), String> {
+) {
     match (enum_values(old), enum_values(new)) {
-        (None, Some(_)) => Err(format!(
-            "Request schema '{}' was restricted to an enum",
-            name
-        )),
-        (Some(old_values), Some(new_values)) => match old_values.difference(&new_values).next() {
-            Some(removed) => Err(format!(
-                "Enum value {} was removed from request schema '{}'",
-                removed, name
-            )),
-            None => Ok(()),
-        },
-        _ => Ok(()),
+        (None, Some(_)) => out.push(
+            BreakKind::EnumRestricted,
+            name,
+            format!("Request schema '{}' was restricted to an enum", name),
+        ),
+        (Some(old_values), Some(new_values)) => {
+            for removed in old_values.difference(&new_values) {
+                out.push(
+                    BreakKind::EnumValueRemoved,
+                    name,
+                    format!(
+                        "Enum value {} was removed from request schema '{}'",
+                        removed, name
+                    ),
+                );
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1139,56 +1211,71 @@ fn describe_boxed_ref(schema: &ReferenceOr<Box<openapiv3::Schema>>) -> String {
 
 /// Check that operations on a path haven't had breaking changes.
 fn check_operations_compatible(
+    out: &mut Breaks,
     path: &str,
     old_spec: &OpenAPI,
     old: &PathItem,
     new_spec: &OpenAPI,
     new: &PathItem,
-) -> Result<(), String> {
+) {
     let old_methods = get_methods(old);
     let new_methods = get_methods(new);
 
     for (method, old_op) in &old_methods {
-        let Some((_, new_op)) = new_methods.iter().find(|(m, _)| m == method) else {
-            if old_op.deprecated {
-                continue;
-            }
-            return Err(format!(
-                "Method '{}' was removed from path '{}'",
-                method.to_uppercase(),
-                path
-            ));
-        };
+        out.operation = Some(BreakOperation {
+            method: method.to_uppercase(),
+            path: path.to_string(),
+        });
         let operation = format!("{} {}", method.to_uppercase(), path);
+        let Some((_, new_op)) = new_methods.iter().find(|(m, _)| m == method) else {
+            if !old_op.deprecated {
+                out.push(
+                    BreakKind::MethodRemoved,
+                    operation.as_str(),
+                    format!(
+                        "Method '{}' was removed from path '{}'",
+                        method.to_uppercase(),
+                        path
+                    ),
+                );
+            }
+            continue;
+        };
 
         // Check response codes not removed
         for (status, _) in &old_op.responses.responses {
             if !new_op.responses.responses.contains_key(status) {
-                return Err(format!(
-                    "Response status '{}' was removed from {}",
-                    format_status(status),
-                    operation
-                ));
+                out.push(
+                    BreakKind::ResponseRemoved,
+                    format!("{} response {}", operation, format_status(status)),
+                    format!(
+                        "Response status '{}' was removed from {}",
+                        format_status(status),
+                        operation
+                    ),
+                );
             }
         }
 
         check_parameters_compatible(
+            out,
             &operation,
             &collect_parameters(old_spec, old, old_op),
             &collect_parameters(new_spec, new, new_op),
             old_spec,
             new_spec,
-        )?;
+        );
 
         if let (Some(ReferenceOr::Item(old_body)), Some(ReferenceOr::Item(new_body))) =
             (&old_op.request_body, &new_op.request_body)
         {
             check_content_compatible(
+                out,
                 &format!("{} request body", operation),
                 (old_spec, &old_body.content),
                 (new_spec, &new_body.content),
                 true,
-            )?;
+            );
         }
 
         for (status, old_response) in &old_op.responses.responses {
@@ -1196,16 +1283,16 @@ fn check_operations_compatible(
                 (old_response, new_op.responses.responses.get(status))
             {
                 check_content_compatible(
+                    out,
                     &format!("{} response {}", operation, format_status(status)),
                     (old_spec, &old_response.content),
                     (new_spec, &new_response.content),
                     false,
-                )?;
+                );
             }
         }
     }
-
-    Ok(())
+    out.operation = None;
 }
 
 /// Parameters by `(location, name)`. Header names are lowercased in the key,
@@ -1288,30 +1375,39 @@ fn parameter_location(param: &openapiv3::Parameter) -> &'static str {
 /// Declaring one that was left implicit, or adding the `required: true` the
 /// specification demands for it, changes nothing on the wire.
 fn check_parameters_compatible(
+    out: &mut Breaks,
     operation: &str,
     old: &ParameterMap<'_>,
     new: &ParameterMap<'_>,
     old_spec: &OpenAPI,
     new_spec: &OpenAPI,
-) -> Result<(), String> {
+) {
     for (key, old_param) in old {
         let (location, name) = (key.0, old_param.name.as_str());
+        let label = format!("{} {} parameter {}", operation, location, name);
         let Some(new_param) = new.get(key) else {
-            if old_param.deprecated.unwrap_or(false) || location == "path" {
-                continue;
+            if !old_param.deprecated.unwrap_or(false) && location != "path" {
+                out.push(
+                    BreakKind::ParameterRemoved,
+                    label,
+                    format!(
+                        "Parameter '{}' ({}) was removed from {}",
+                        name, location, operation
+                    ),
+                );
             }
-            return Err(format!(
-                "Parameter '{}' ({}) was removed from {}",
-                name, location, operation
-            ));
+            continue;
         };
         if new_param.required && !old_param.required && location != "path" {
-            return Err(format!(
-                "Parameter '{}' ({}) of {} became required",
-                name, location, operation
-            ));
+            out.push(
+                BreakKind::ParameterBecameRequired,
+                label.as_str(),
+                format!(
+                    "Parameter '{}' ({}) of {} became required",
+                    name, location, operation
+                ),
+            );
         }
-        let label = format!("{} {} parameter {}", operation, location, name);
         if let (
             openapiv3::ParameterSchemaOrContent::Schema(old_schema),
             openapiv3::ParameterSchemaOrContent::Schema(new_schema),
@@ -1321,50 +1417,71 @@ fn check_parameters_compatible(
                 resolve_schema(new_spec, new_schema),
             )
         {
-            check_schema_compatible((old_spec, new_spec), &label, old_schema, new_schema, true)?;
+            check_schema_compatible(
+                out,
+                (old_spec, new_spec),
+                &label,
+                old_schema,
+                new_schema,
+                true,
+            );
         }
     }
 
     for (key, new_param) in new {
         if new_param.required && key.0 != "path" && !old.contains_key(key) {
-            return Err(format!(
-                "Required parameter '{}' ({}) was added to {}",
-                new_param.name, key.0, operation
-            ));
+            out.push(
+                BreakKind::RequiredParameterAdded,
+                format!("{} {} parameter {}", operation, key.0, new_param.name),
+                format!(
+                    "Required parameter '{}' ({}) was added to {}",
+                    new_param.name, key.0, operation
+                ),
+            );
         }
     }
-
-    Ok(())
 }
 
 /// Compare the body schemas of each media type both versions offer. Schemas are
 /// resolved one level, so swapping an inline body for a `$ref` (or one `$ref`
-/// for another) is compared by shape, not by spelling.
+/// for another) is compared by shape, not by spelling. A body that `$ref`s the
+/// same component on both sides is not walked again: the component walk has
+/// checked it, at least as strictly, so one cause stays one break.
 fn check_content_compatible(
+    out: &mut Breaks,
     label: &str,
     old: (&OpenAPI, &openapiv3::Content),
     new: (&OpenAPI, &openapiv3::Content),
     is_request: bool,
-) -> Result<(), String> {
+) {
     let ((old_spec, old_content), (new_spec, new_content)) = (old, new);
     for (media_type, old_media) in old_content {
         if let Some(new_media) = new_content.get(media_type)
             && let (Some(old_schema), Some(new_schema)) = (&old_media.schema, &new_media.schema)
-            && let (Some(old_schema), Some(new_schema)) = (
+        {
+            if let (
+                ReferenceOr::Reference { reference: old_ref },
+                ReferenceOr::Reference { reference: new_ref },
+            ) = (old_schema, new_schema)
+                && old_ref == new_ref
+            {
+                continue;
+            }
+            if let (Some(old_schema), Some(new_schema)) = (
                 resolve_schema(old_spec, old_schema),
                 resolve_schema(new_spec, new_schema),
-            )
-        {
-            check_schema_compatible(
-                (old_spec, new_spec),
-                &format!("{} ({})", label, media_type),
-                old_schema,
-                new_schema,
-                is_request,
-            )?;
+            ) {
+                check_schema_compatible(
+                    out,
+                    (old_spec, new_spec),
+                    &format!("{} ({})", label, media_type),
+                    old_schema,
+                    new_schema,
+                    is_request,
+                );
+            }
         }
     }
-    Ok(())
 }
 
 fn format_status(status: &openapiv3::StatusCode) -> String {

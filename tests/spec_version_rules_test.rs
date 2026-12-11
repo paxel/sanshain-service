@@ -880,6 +880,10 @@ async fn a_snapshot_breaking_the_ga_below_is_rejected_with_a_major_proposal() {
         "got: {message}"
     );
     assert_eq!(body["proposed_version"], "2.0.0");
+    assert_eq!(
+        body["rule"], "breaking_without_major",
+        "the 409 names its rule"
+    );
     let (_, _, listing) = send(&ctx, "GET", "/producers/svc/versions", None, &[]).await;
     assert_eq!(as_json(&listing).as_array().unwrap().len(), 1);
 
@@ -3121,4 +3125,218 @@ async fn the_upgrade_plan_answers_per_require_and_records_nothing() {
         Some(0),
         "nothing recorded"
     );
+}
+
+/// A spec for the compatibility report (san-1061): `GET /users` answers a
+/// `User` by `$ref`, with an optional or required query `q`; `/orders` and
+/// `User.name` can be left out.
+#[cfg(test)]
+fn report_spec(version: &str, q_required: bool, orders: bool, name: bool) -> String {
+    let orders = if orders {
+        "  /orders:\n    get:\n      responses:\n        '200':\n          description: OK\n"
+    } else {
+        ""
+    };
+    let name = if name {
+        "        name:\n          type: string\n"
+    } else {
+        ""
+    };
+    format!(
+        "openapi: 3.0.3\ninfo:\n  title: Fixture\n  version: {version}\npaths:\n  /users:\n    get:\n      parameters:\n        - name: q\n          in: query\n          required: {q_required}\n          schema:\n            type: string\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/User'\n{orders}components:\n  schemas:\n    User:\n      type: object\n      properties:\n        id:\n          type: string\n{name}"
+    )
+}
+
+#[cfg(test)]
+async fn report(ctx: &TestContext, token: &str, body: Value) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/compatibility-report")
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    let response = ctx.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, as_json(&String::from_utf8_lossy(&bytes)))
+}
+
+#[tokio::test]
+async fn the_compatibility_report_lists_every_break_and_a_read_only_token_may_ask() {
+    let ctx = setup().await;
+    let (status, _) = provide(&ctx, "svc", "ga", &report_spec("1.0.0", false, true, true)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    // Three causes at once: a path gone, a parameter now required, a
+    // property gone from a component the response `$ref`s.
+    let broken = report_spec("1.1.0", true, false, false);
+    let (status, refused) = provide(&ctx, "svc", "snapshot", &broken).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["rule"], "breaking_without_major");
+
+    let repo = SqliteSpecRepository::new(ctx.pool.clone());
+    let root = repo.find_user("root").await.unwrap().unwrap();
+    let (_, read_only) = services::create_api_token(
+        &repo,
+        root.id,
+        "ai",
+        30,
+        sanshain_service::domain::models::ApiTokenScope::ReadOnly,
+    )
+    .await
+    .unwrap();
+
+    let (status, body) = report(
+        &ctx,
+        &read_only,
+        json!({"producername": "svc", "content": broken, "stability": "snapshot"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["accepted"], false);
+    assert_eq!(body["rule"], "breaking_without_major");
+    assert_eq!(body["proposed_version"], "2.0.0");
+    assert_eq!(
+        body["baseline"],
+        json!({"version": "1.0.0", "stability": "ga"})
+    );
+    assert_eq!(body["impact"], "major");
+    assert_eq!(
+        body["explanation"],
+        "3 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible."
+    );
+    // Sorted by kind; the component's break is listed once, not again under
+    // the response that `$ref`s it.
+    assert_eq!(
+        body["breaks"],
+        json!([
+            {"kind": "path_removed", "location": "/orders",
+             "message": "Path '/orders' was removed"},
+            {"kind": "parameter_became_required", "location": "GET /users query parameter q",
+             "message": "Parameter 'q' (query) of GET /users became required",
+             "operation": {"method": "GET", "path": "/users"}},
+            {"kind": "property_removed", "location": "User.name",
+             "message": "Property 'name' was removed from schema 'User'",
+             "component": "User"},
+        ])
+    );
+    // The 409 named one of them.
+    let message = refused["error"].as_str().unwrap();
+    assert!(
+        body["breaks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| message.ends_with(b["message"].as_str().unwrap())),
+        "{message}"
+    );
+
+    // A dry run: nothing was stored.
+    let (_, _, listing) = send(&ctx, "GET", "/producers/svc/versions", None, &[]).await;
+    assert_eq!(
+        as_json(&listing).as_array().map(Vec::len),
+        Some(1),
+        "{listing}"
+    );
+}
+
+#[tokio::test]
+async fn the_compatibility_report_explains_an_immutable_ga() {
+    let ctx = setup().await;
+    let (status, _) = provide(&ctx, "svc", "ga", &spec_two_endpoints("1.0.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    // The same number with an endpoint more: additive, so a minor.
+    let added = spec_two_endpoints("1.0.0").replace(
+        "paths:\n",
+        "paths:\n  /items:\n    get:\n      responses:\n        '200':\n          description: OK\n",
+    );
+    let (status, refused) = provide(&ctx, "svc", "ga", &added).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["rule"], "immutable_ga");
+    assert_eq!(refused["proposed_version"], "1.1.0");
+
+    let (status, body) = report(
+        &ctx,
+        &ctx.token,
+        json!({"producername": "svc", "api_type": "openapi", "content": added, "stability": "ga"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["rule"], "immutable_ga");
+    assert_eq!(body["impact"], "minor");
+    assert_eq!(body["proposed_version"], "1.1.0");
+    assert_eq!(body["breaks"], json!([]));
+    assert_eq!(
+        body["explanation"],
+        "Version 1.0.0 is GA, and a GA's content never changes. Against GA 1.0.0 the change is additive: it adds endpoints, fields or responses and breaks nothing, so the proposal is the next minor: 1.1.0."
+    );
+}
+
+#[tokio::test]
+async fn the_compatibility_report_reads_a_refused_ga_against_the_newest_ga_of_the_major() {
+    let ctx = setup().await;
+    let with_items = |version: &str| {
+        spec_two_endpoints(version).replace(
+            "paths:\n",
+            "paths:\n  /items:\n    get:\n      responses:\n        '200':\n          description: OK\n",
+        )
+    };
+    let (status, _) = provide(&ctx, "svc", "ga", &spec_two_endpoints("1.0.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let (status, _) = provide(&ctx, "svc", "ga", &with_items("1.1.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    // Additive against the entry 1.0.0, but drops what GA 1.1.0 added.
+    let changed = spec_two_endpoints("1.0.0").replace(
+        "paths:\n",
+        "paths:\n  /extra:\n    get:\n      responses:\n        '200':\n          description: OK\n",
+    );
+    let (status, body) = report(
+        &ctx,
+        &ctx.token,
+        json!({"producername": "svc", "content": changed, "stability": "ga"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["rule"], "immutable_ga");
+    assert_eq!(body["baseline"]["version"], "1.1.0");
+    assert_eq!(body["impact"], "major");
+    assert_eq!(body["proposed_version"], "2.0.0");
+    assert_eq!(
+        body["breaks"],
+        json!([{"kind": "path_removed", "location": "/items",
+                "message": "Path '/items' was removed"}])
+    );
+}
+
+#[tokio::test]
+async fn the_compatibility_report_without_a_ga_has_nothing_to_compare() {
+    let ctx = setup().await;
+    let (status, body) = report(
+        &ctx,
+        &ctx.token,
+        json!({"producername": "nobody-yet", "content": spec_two_endpoints("1.0.0")}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["accepted"], true);
+    assert_eq!(body["stability"], "snapshot");
+    assert_eq!(body["baseline"], Value::Null);
+    assert_eq!(body["breaks"], json!([]));
+    assert_eq!(
+        body["explanation"],
+        "There is no GA below 1.0.0 to compare against."
+    );
+
+    let (status, body) = report(
+        &ctx,
+        &ctx.token,
+        json!({"producername": "svc", "content": "not a spec"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }

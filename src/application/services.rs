@@ -3,6 +3,7 @@ pub use super::annotation_service::*;
 pub use super::auth_service::*;
 pub use super::branch_service::*;
 pub use super::catalog_service::*;
+pub use super::compatibility_service::*;
 pub use super::dashboard_service::*;
 pub use super::git_branch_service::*;
 pub use super::move_service::*;

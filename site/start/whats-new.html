@@ -22,6 +22,12 @@
     number can still change, not at promotion
     (<a href="../developer/api-lifecycle.html#1-iterating-on-snapshots">Iterating on snapshots</a>).
   </li>
+  <li>
+    A refused provide can be explained in full: <code>POST /compatibility-report</code> lists every
+    change that breaks a Consumer of the GA below and why the proposal is a minor or a major, and
+    the 409 body names its <code>rule</code>
+    (<a href="../developer/api-lifecycle.html#compatibility-report">The compatibility report</a>).
+  </li>
 </ul>
 
 <h2>Security</h2>
