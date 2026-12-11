@@ -1484,6 +1484,380 @@ fn check_content_compatible(
     }
 }
 
+/// A way to ship a broken OpenAPI operation without breaking its Consumers
+/// (san-1062): keep it as the GA has it, deprecated, and put the change on a
+/// new path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EndpointProposal {
+    /// The broken operation, as the GA spells it.
+    pub method: String,
+    pub path: String,
+    /// The path the changed operation moves to; `None` when the submitted
+    /// document dropped the operation, which then only stays, deprecated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_path: Option<String>,
+    pub text: String,
+    /// The `paths` to copy into the document: the kept operation and, when it
+    /// changed, the new path item.
+    pub yaml: String,
+}
+
+const HTTP_METHODS: [&str; 8] = [
+    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+];
+
+/// The proposals for every operation the breaks touch (san-1062): an
+/// operation named by a break, every operation of a removed path that was not
+/// deprecated, and every operation of `old` that reaches a component a break
+/// sits in. `old` is the GA, `new` the submitted document.
+pub fn endpoint_version_proposals(
+    old_yaml: &str,
+    new_yaml: &str,
+    breaks: &[CompatBreak],
+) -> Result<Vec<EndpointProposal>, String> {
+    let old: serde_json::Value =
+        crate::yaml::from_str(old_yaml).map_err(|e| format!("Failed to parse old YAML: {}", e))?;
+    let new: serde_json::Value =
+        crate::yaml::from_str(new_yaml).map_err(|e| format!("Failed to parse new YAML: {}", e))?;
+
+    let mut touched: BTreeSet<(String, String)> = BTreeSet::new();
+    for found in breaks {
+        if let Some(operation) = &found.operation {
+            touched.insert((operation.path.clone(), operation.method.to_lowercase()));
+        } else if let Some(component) = &found.component {
+            touched.extend(operations_reaching(&old, &format!("schemas/{component}")));
+        } else if found.kind == BreakKind::PathRemoved {
+            for (method, operation) in path_operations(&old, &found.location) {
+                if !is_deprecated(operation) {
+                    touched.insert((found.location.clone(), method.to_string()));
+                }
+            }
+        }
+    }
+
+    let broken: BTreeSet<String> = breaks.iter().filter_map(|b| b.component.clone()).collect();
+    let renamed = renamed_components(&old, &new, &broken);
+    let mut taken: HashSet<String> = document_paths(&old)
+        .chain(document_paths(&new))
+        .map(str::to_string)
+        .collect();
+    let mut moved: HashMap<String, String> = HashMap::new();
+    let mut proposals = Vec::new();
+    for (path, method) in touched {
+        let Some(old_operation) = operation_at(&old, &path, &method) else {
+            continue;
+        };
+        let upper = method.to_uppercase();
+        let mut kept = old_operation.clone();
+        let mut paths = serde_json::Map::new();
+        // The broken components the kept operation reaches come back as the
+        // GA has them, under their own names.
+        let mut schemas = serde_json::Map::new();
+        for name in broken_reached(&old, &path, old_operation, &broken) {
+            if let Some(schema) = component_value(&old, &name) {
+                schemas.insert(name, schema.clone());
+            }
+        }
+        let (new_path, text) = match operation_at(&new, &path, &method) {
+            Some(new_operation) => {
+                let new_path = match moved.get(&path) {
+                    Some(target) => target.clone(),
+                    None => {
+                        let target = next_version_path(&path, &taken);
+                        taken.insert(target.clone());
+                        moved.insert(path.clone(), target.clone());
+                        target
+                    }
+                };
+                if let Some(fields) = kept.as_object_mut() {
+                    fields.insert("deprecated".to_string(), serde_json::Value::Bool(true));
+                    fields.insert(
+                        REPLACED_BY_EXTENSION.to_string(),
+                        serde_json::json!({ "method": upper, "path": new_path }),
+                    );
+                }
+                paths.insert(path.clone(), serde_json::json!({ method.as_str(): kept }));
+                let mut item = serde_json::Map::new();
+                if let Some(parameters) = path_item_parameters(&new, &path) {
+                    item.insert("parameters".to_string(), parameters.clone());
+                }
+                item.insert(method.clone(), new_operation.clone());
+                // The changed components move to new names, and the new path
+                // points at them.
+                for name in broken_reached(&new, &path, new_operation, &broken) {
+                    if let (Some(schema), Some(target)) =
+                        (component_value(&new, &name), renamed.get(&name))
+                    {
+                        let mut schema = schema.clone();
+                        rename_schema_refs(&mut schema, &renamed);
+                        schemas.insert(target.clone(), schema);
+                    }
+                }
+                let mut item = serde_json::Value::Object(item);
+                rename_schema_refs(&mut item, &renamed);
+                paths.insert(new_path.clone(), item);
+                let text = format!(
+                    "Keep {upper} {path} as the GA has it, mark it deprecated with {REPLACED_BY_EXTENSION} pointing at {upper} {new_path}, and put the changed operation on {new_path}. Consumers of {path} keep working and are moved by their upgrade, and the change needs no new major."
+                );
+                (Some(new_path), text)
+            }
+            None => {
+                if let Some(fields) = kept.as_object_mut() {
+                    fields.insert("deprecated".to_string(), serde_json::Value::Bool(true));
+                }
+                paths.insert(path.clone(), serde_json::json!({ method.as_str(): kept }));
+                let text = format!(
+                    "Keep {upper} {path} as the GA has it, marked deprecated, instead of removing it. Once a GA carried the deprecation, a later version may remove it without a new major."
+                );
+                (None, text)
+            }
+        };
+        let mut snippet = serde_json::json!({ "paths": paths });
+        let text = if schemas.is_empty() {
+            text
+        } else {
+            let restored: Vec<&str> = schemas
+                .keys()
+                .map(String::as_str)
+                .filter(|name| broken.contains(*name))
+                .collect();
+            let moved_to: Vec<&str> = schemas
+                .keys()
+                .map(String::as_str)
+                .filter(|name| !broken.contains(*name))
+                .collect();
+            if let Some(fields) = snippet.as_object_mut() {
+                fields.insert(
+                    "components".to_string(),
+                    serde_json::json!({ "schemas": schemas }),
+                );
+            }
+            let mut text = text;
+            if !restored.is_empty() {
+                text.push_str(&format!(
+                    " Restore {} as the GA has {}.",
+                    restored.join(", "),
+                    if restored.len() == 1 { "it" } else { "them" }
+                ));
+            }
+            if !moved_to.is_empty() {
+                text.push_str(&format!(
+                    " The changed shape goes to {}, which the new path uses.",
+                    moved_to.join(", ")
+                ));
+            }
+            text
+        };
+        let yaml = crate::yaml::to_string(&snippet)?;
+        proposals.push(EndpointProposal {
+            method: upper,
+            path,
+            new_path,
+            text,
+            yaml,
+        });
+    }
+    Ok(proposals)
+}
+
+/// The path a changed operation moves to: the first `v<n>` segment raised by
+/// one (`/v1/orders` to `/v2/orders`), or `/v2` in front of a path without
+/// one; the next free number when the document already has that path.
+fn next_version_path(path: &str, taken: &HashSet<String>) -> String {
+    let segments: Vec<&str> = path.split('/').collect();
+    let version = |segment: &str| {
+        segment
+            .strip_prefix('v')
+            .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+            .and_then(|n| n.parse::<u64>().ok())
+    };
+    // Everything before and after the version segment; a path without one
+    // gets it in front.
+    let (before, after, start) = match segments.iter().position(|s| version(s).is_some()) {
+        Some(at) => (
+            segments.get(..at).unwrap_or_default().join("/"),
+            segments
+                .get(at.saturating_add(1)..)
+                .unwrap_or_default()
+                .join("/"),
+            segments
+                .get(at)
+                .and_then(|s| version(s))
+                .unwrap_or(1)
+                .saturating_add(1),
+        ),
+        None => (String::new(), path.trim_start_matches('/').to_string(), 2),
+    };
+    let mut n = start;
+    loop {
+        let candidate = if after.is_empty() {
+            format!("{before}/v{n}")
+        } else {
+            format!("{before}/v{n}/{after}")
+        };
+        if !taken.contains(&candidate) || n == u64::MAX {
+            return candidate;
+        }
+        n = n.saturating_add(1);
+    }
+}
+
+fn document_paths(root: &serde_json::Value) -> impl Iterator<Item = &str> {
+    root.get("paths")
+        .and_then(|p| p.as_object())
+        .into_iter()
+        .flat_map(|paths| paths.keys().map(String::as_str))
+}
+
+fn path_operations<'a>(
+    root: &'a serde_json::Value,
+    path: &str,
+) -> Vec<(&'static str, &'a serde_json::Value)> {
+    HTTP_METHODS
+        .iter()
+        .filter_map(|method| Some((*method, operation_at(root, path, method)?)))
+        .collect()
+}
+
+fn operation_at<'a>(
+    root: &'a serde_json::Value,
+    path: &str,
+    method: &str,
+) -> Option<&'a serde_json::Value> {
+    root.get("paths")?.get(path)?.get(method)
+}
+
+fn path_item_parameters<'a>(
+    root: &'a serde_json::Value,
+    path: &str,
+) -> Option<&'a serde_json::Value> {
+    root.get("paths")?.get(path)?.get("parameters")
+}
+
+fn is_deprecated(operation: &serde_json::Value) -> bool {
+    operation
+        .get("deprecated")
+        .and_then(|d| d.as_bool())
+        .unwrap_or(false)
+}
+
+/// The broken components an operation of `root` reaches, with its path
+/// item's parameters.
+fn broken_reached(
+    root: &serde_json::Value,
+    path: &str,
+    operation: &serde_json::Value,
+    broken: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut refs = BTreeSet::new();
+    collect_refs_recursive(operation, &mut refs);
+    if let Some(parameters) = path_item_parameters(root, path) {
+        collect_refs_recursive(parameters, &mut refs);
+    }
+    reachable_components(root, refs)
+        .iter()
+        .filter_map(|r| r.strip_prefix("schemas/"))
+        .filter(|name| broken.contains(*name))
+        .map(str::to_string)
+        .collect()
+}
+
+fn component_value<'a>(root: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    root.get("components")?.get("schemas")?.get(name)
+}
+
+/// The new name of every broken component: `User` becomes `UserV2`, or the
+/// next free number when either document has that name already.
+fn renamed_components(
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    broken: &BTreeSet<String>,
+) -> HashMap<String, String> {
+    let exists =
+        |name: &str| component_value(old, name).is_some() || component_value(new, name).is_some();
+    let mut renamed = HashMap::new();
+    for name in broken {
+        let mut n: u64 = 2;
+        let mut target = format!("{name}V{n}");
+        while exists(&target) && n < u64::MAX {
+            n = n.saturating_add(1);
+            target = format!("{name}V{n}");
+        }
+        renamed.insert(name.clone(), target);
+    }
+    renamed
+}
+
+/// Point every `$ref` to a renamed component at its new name.
+fn rename_schema_refs(value: &mut serde_json::Value, renamed: &HashMap<String, String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map.iter_mut() {
+                if key == "$ref"
+                    && let serde_json::Value::String(reference) = inner
+                    && let Some(name) = reference.strip_prefix("#/components/schemas/")
+                    && let Some(target) = renamed.get(name)
+                {
+                    *reference = format!("#/components/schemas/{target}");
+                } else {
+                    rename_schema_refs(inner, renamed);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for inner in items {
+                rename_schema_refs(inner, renamed);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every `(path, method)` of `root` whose operation, with its path item's
+/// parameters, reaches the component `target` (`schemas/User`) through any
+/// chain of `$ref`s.
+fn operations_reaching(root: &serde_json::Value, target: &str) -> Vec<(String, String)> {
+    let mut reaching = Vec::new();
+    let Some(paths) = root.get("paths").and_then(|p| p.as_object()) else {
+        return reaching;
+    };
+    for (path, item) in paths {
+        for (method, operation) in path_operations(root, path) {
+            let mut refs = BTreeSet::new();
+            collect_refs_recursive(operation, &mut refs);
+            if let Some(parameters) = item.get("parameters") {
+                collect_refs_recursive(parameters, &mut refs);
+            }
+            if reachable_components(root, refs).contains(target) {
+                reaching.push((path.clone(), method.to_string()));
+            }
+        }
+    }
+    reaching
+}
+
+/// The components `start` names, and every one they reach in turn.
+fn reachable_components(root: &serde_json::Value, start: BTreeSet<String>) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut todo: Vec<String> = start.into_iter().collect();
+    while let Some(reference) = todo.pop() {
+        if !seen.insert(reference.clone()) {
+            continue;
+        }
+        if let Some((kind, name)) = reference.split_once('/')
+            && let Some(component) = root
+                .get("components")
+                .and_then(|c| c.get(kind))
+                .and_then(|k| k.get(name))
+        {
+            let mut refs = BTreeSet::new();
+            collect_refs_recursive(component, &mut refs);
+            todo.extend(refs.into_iter().filter(|r| !seen.contains(r)));
+        }
+    }
+    seen
+}
+
 fn format_status(status: &openapiv3::StatusCode) -> String {
     match status {
         openapiv3::StatusCode::Code(c) => c.to_string(),
@@ -3227,5 +3601,147 @@ components:
         let tags: Vec<_> = merged.tags.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(tags, vec!["pets", "stores"]);
         assert_eq!(merged.security.map(|s| s.len()), Some(2));
+    }
+}
+
+#[cfg(test)]
+mod proposal_tests {
+    use super::*;
+
+    const GA: &str = "openapi: 3.0.3
+info: { title: T, version: 1.0.0 }
+paths:
+  /v1/users:
+    get:
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+  /orders:
+    get:
+      responses:
+        '200': { description: OK }
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+";
+
+    /// A query parameter now required, `/orders` gone, `User.name` gone.
+    const BROKEN: &str = "openapi: 3.0.3
+info: { title: T, version: 1.1.0 }
+paths:
+  /v1/users:
+    get:
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string }
+";
+
+    /// Copy a proposal's `paths` and `components.schemas` into `doc`.
+    fn apply(doc: &mut serde_json::Value, proposal: &EndpointProposal) {
+        let snippet: serde_json::Value = crate::yaml::from_str(&proposal.yaml).unwrap();
+        for (section, inner) in [("paths", None), ("components", Some("schemas"))] {
+            let Some(source) = (match inner {
+                None => snippet.get(section),
+                Some(key) => snippet.get(section).and_then(|c| c.get(key)),
+            })
+            .and_then(|v| v.as_object()) else {
+                continue;
+            };
+            let target = match inner {
+                None => &mut doc[section],
+                Some(key) => &mut doc[section][key],
+            };
+            for (name, value) in source {
+                let slot = &mut target[name.as_str()];
+                match (slot.as_object_mut(), value.as_object()) {
+                    (Some(existing), Some(fields)) if section == "paths" => {
+                        for (k, v) in fields {
+                            existing.insert(k.clone(), v.clone());
+                        }
+                    }
+                    _ => *slot = value.clone(),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn applying_every_proposal_leaves_nothing_broken() {
+        let breaks = collect_backward_breaks(GA, BROKEN).unwrap();
+        assert_eq!(breaks.len(), 3, "{breaks:?}");
+        let proposals = endpoint_version_proposals(GA, BROKEN, &breaks).unwrap();
+        let moves: Vec<(&str, &str, Option<&str>)> = proposals
+            .iter()
+            .map(|p| (p.method.as_str(), p.path.as_str(), p.new_path.as_deref()))
+            .collect();
+        assert_eq!(
+            moves,
+            vec![
+                ("GET", "/orders", None),
+                ("GET", "/v1/users", Some("/v2/users"))
+            ]
+        );
+        let users = &proposals[1];
+        assert!(
+            users.text.contains("Restore User as the GA has it."),
+            "{}",
+            users.text
+        );
+        assert!(users.text.contains("UserV2"), "{}", users.text);
+
+        let mut doc: serde_json::Value = crate::yaml::from_str(BROKEN).unwrap();
+        for proposal in &proposals {
+            apply(&mut doc, proposal);
+        }
+        let fixed = crate::yaml::to_string(&doc).unwrap();
+        assert_eq!(check_backward_compatibility(GA, &fixed), Ok(()), "{fixed}");
+        // The new path carries the change.
+        let new_op = &doc["paths"]["/v2/users"]["get"];
+        assert_eq!(new_op["parameters"][0]["required"], true);
+        assert_eq!(
+            new_op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/UserV2"
+        );
+        assert_eq!(
+            doc["paths"]["/v1/users"]["get"]["x-sanshain-replaced-by"],
+            serde_json::json!({"method": "GET", "path": "/v2/users"})
+        );
+        assert_eq!(doc["paths"]["/orders"]["get"]["deprecated"], true);
+    }
+
+    #[test]
+    fn the_new_path_raises_the_version_segment_or_adds_one() {
+        let none = HashSet::new();
+        assert_eq!(next_version_path("/v1/orders", &none), "/v2/orders");
+        assert_eq!(
+            next_version_path("/api/v3/orders/{id}", &none),
+            "/api/v4/orders/{id}"
+        );
+        assert_eq!(next_version_path("/orders", &none), "/v2/orders");
+        assert_eq!(next_version_path("/v1", &none), "/v2");
+        assert_eq!(next_version_path("/vip/orders", &none), "/v2/vip/orders");
+        let taken: HashSet<String> = ["/v2/orders".to_string()].into();
+        assert_eq!(next_version_path("/v1/orders", &taken), "/v3/orders");
+        assert_eq!(next_version_path("/orders", &taken), "/v3/orders");
     }
 }

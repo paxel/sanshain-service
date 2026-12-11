@@ -50,6 +50,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break
   (`collect_backward_breaks` per spec module; legacy check = first break) vs baseline (after
   immutable_ga/snapshot_on_ga highest GA of the major, else GA below), `impact`, `explanation`.
+  OpenAPI refused with breaks: `proposals` (san-1062, `endpoint_version_proposals` in `openapi.rs`):
+  keep the GA's operation deprecated + replaced-by, change on `/v<n+1>` (or `/v2` prefix), broken
+  schemas restored, changed shape as `<Name>V2`.
 - Normalized before anything (CRLF/CR→LF, BOM removed); hash and no-op compare the normalized
   text (`docs/adr/0008-ga-content-immutable-apart-from-line-endings.md`). Duplicate endpoints after path normalization: 400.
 - Answer `202 {version, stability, content_hash, changes{inserts,updates,deletes}, promoted}`

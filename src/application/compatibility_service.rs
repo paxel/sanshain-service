@@ -12,6 +12,7 @@ use crate::domain::models::{
     ApiType, AppError, CompatBreak, Impact, SemVer, SpecVersionMeta, Stability,
 };
 use crate::domain::ports::SpecRepository;
+use crate::openapi::{EndpointProposal, endpoint_version_proposals};
 use serde::Serialize;
 
 /// What a compatibility report is asked about.
@@ -60,6 +61,10 @@ pub struct CompatibilityReport {
     pub explanation: String,
     /// Every change that breaks a Consumer of the baseline, sorted.
     pub breaks: Vec<CompatBreak>,
+    /// OpenAPI only, on a refused provide with breaks (san-1062): per broken
+    /// operation, how to keep it and put the change on a new path.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub proposals: Vec<EndpointProposal>,
 }
 
 /// The GA a report compares against: after `immutable_ga` and
@@ -188,27 +193,33 @@ pub async fn compatibility_report(
     };
 
     let baseline = report_baseline(&line, version, rule);
-    let (impact, breaks) = match &baseline {
+    let refused = rule.is_some();
+    let (impact, breaks, proposals) = match &baseline {
         Some(ga) => {
             let ga_content = repo.get_spec_content(ga.id).await?.unwrap_or_default();
             let inserts =
                 diff_endpoints(&repo.get_endpoints_for_version(ga.id).await?, &endpoints).inserts;
             let new_content = content.clone();
-            let (impact, mut breaks) = super::run_cpu_bound(move || {
-                let breaks = compatibility_breaks(api_type, &ga_content, &new_content)
+            super::run_cpu_bound(move || {
+                let mut breaks = compatibility_breaks(api_type, &ga_content, &new_content)
                     .map_err(AppError::Internal)?;
+                breaks.sort();
+                breaks.dedup();
                 let impact = classify_change(api_type, &ga_content, &new_content, inserts);
-                Ok((impact, breaks))
+                let proposals = if api_type == ApiType::OpenApi && refused && !breaks.is_empty() {
+                    endpoint_version_proposals(&ga_content, &new_content, &breaks)
+                        .map_err(AppError::Internal)?
+                } else {
+                    Vec::new()
+                };
+                Ok((Some(impact), breaks, proposals))
             })
-            .await?;
-            breaks.sort();
-            breaks.dedup();
-            (Some(impact), breaks)
+            .await?
         }
-        None => (None, Vec::new()),
+        None => (None, Vec::new(), Vec::new()),
     };
 
-    let explanation = explain(
+    let mut explanation = explain(
         version,
         rule,
         proposed,
@@ -216,6 +227,13 @@ pub async fn compatibility_report(
         impact,
         breaks.len(),
     );
+    if !proposals.is_empty() {
+        explanation.push_str(&format!(
+            " Or keep the {} as the GA has {} and put each change on a new path: see proposals.",
+            count(proposals.len(), "broken operation", "broken operations"),
+            if proposals.len() == 1 { "it" } else { "them" }
+        ));
+    }
     Ok(CompatibilityReport {
         producer: request.producer.to_string(),
         api_type,
@@ -232,6 +250,7 @@ pub async fn compatibility_report(
         impact,
         explanation,
         breaks,
+        proposals,
     })
 }
 

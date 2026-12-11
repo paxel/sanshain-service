@@ -134,6 +134,10 @@
       proposal; the 409 names its <code>rule</code>
       (<a href="#compatibility-report">The compatibility report</a>).
     </li>
+    <li>
+      For OpenAPI the report proposes per broken operation how to keep it and put the change on a
+      <code>/v2</code> path (<a href="#keep-the-endpoint">The v2 proposal</a>).
+    </li>
   </ul>
 </div>
 
@@ -257,6 +261,30 @@
     { "kind": "path_removed", "location": "/orders", "message": "Path '/orders' was removed" },
     { "kind": "property_removed", "location": "User.name", "component": "User",
       "message": "Property 'name' was removed from schema 'User'" } ] }</code></pre>
+<h3 id="keep-the-endpoint">Keeping a broken endpoint: the v2 proposal</h3>
+<p>
+  For OpenAPI the report goes one step further when something breaks: <code>proposals</code>
+  holds, per broken operation, a way to ship the change without a new major. The operation stays
+  as the GA has it, marked <code>deprecated: true</code> with an
+  <code>x-sanshain-replaced-by</code>, and the changed operation goes to a new path:
+  <code>/v1/orders</code> becomes <code>/v2/orders</code>, a path without a version segment gets
+  <code>/v2</code> in front, and a path the document already has is skipped for the next number. A
+  schema that broke comes back as the GA has it, and the changed shape takes a new name
+  (<code>User</code> becomes <code>UserV2</code>) that only the new path uses. A break in a shared
+  schema is proposed for every operation that reaches it. An operation the document dropped only
+  stays, deprecated; once a GA carried the deprecation, a later version may remove it. Each
+  proposal carries a sentence and the YAML to copy into the document; Consumers of the old path
+  keep working and are moved by their <a href="#free-moves">upgrade</a>.
+</p>
+<pre><code>paths:
+  /v1/orders:
+    get:
+      deprecated: true
+      x-sanshain-replaced-by: { method: GET, path: /v2/orders }
+      # … the operation as the GA has it
+  /v2/orders:
+    get:
+      # … the changed operation</code></pre>
 <h3 id="maintenance-branches">On a maintenance branch: a patch in the same minor</h3>
 <p>
   A release, bugfix or hotfix branch is a side line of semver (2.18.0). When a refused provide comes

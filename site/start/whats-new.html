@@ -28,6 +28,12 @@
     the 409 body names its <code>rule</code>
     (<a href="../developer/api-lifecycle.html#compatibility-report">The compatibility report</a>).
   </li>
+  <li>
+    For OpenAPI the report also says how to ship a breaking change without a new major: keep the
+    operation, deprecated with <code>x-sanshain-replaced-by</code>, and put the change on a
+    <code>/v2</code> path, as YAML to copy in
+    (<a href="../developer/api-lifecycle.html#keep-the-endpoint">The v2 proposal</a>).
+  </li>
 </ul>
 
 <h2>Security</h2>

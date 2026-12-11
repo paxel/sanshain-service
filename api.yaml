@@ -973,7 +973,17 @@ paths:
             is the level against the baseline (`major`, `minor`, `patch`).
             `breaks` is sorted; `operation` names the OpenAPI operation a break
             is in, `component` the component schema. The kinds are listed on
-            the site's compatibility page.
+            the site's compatibility page. For OpenAPI, when the provide would
+            be refused and something breaks, `proposals: [{method, path,
+            new_path, text, yaml}]` say per broken operation how to keep it:
+            the operation stays as the GA has it, `deprecated: true` with an
+            `x-sanshain-replaced-by`, and the change goes to `new_path`
+            (`/v1/x` becomes `/v2/x`, a path without a version segment gets
+            `/v2` in front, the next free number when taken). A broken
+            component comes back as the GA has it and the changed shape takes
+            a new name (`User` to `UserV2`). An operation the document dropped
+            has no `new_path`: it stays, deprecated. `yaml` is the `paths` (and
+            `components`) to copy into the document.
           content:
             application/json:
               example:

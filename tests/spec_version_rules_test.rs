@@ -3206,8 +3206,30 @@ async fn the_compatibility_report_lists_every_break_and_a_read_only_token_may_as
     assert_eq!(body["impact"], "major");
     assert_eq!(
         body["explanation"],
-        "3 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible."
+        "3 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible. Or keep the 2 broken operations as the GA has them and put each change on a new path: see proposals."
     );
+    // san-1062: per broken operation, how to keep it.
+    let proposals = body["proposals"].as_array().unwrap();
+    let moves: Vec<(&str, &str, Option<&str>)> = proposals
+        .iter()
+        .map(|p| {
+            (
+                p["method"].as_str().unwrap(),
+                p["path"].as_str().unwrap(),
+                p["new_path"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        moves,
+        vec![
+            ("GET", "/orders", None),
+            ("GET", "/users", Some("/v2/users"))
+        ]
+    );
+    let users = proposals[1]["yaml"].as_str().unwrap();
+    assert!(users.contains("x-sanshain-replaced-by"), "{users}");
+    assert!(users.contains("UserV2"), "{users}");
     // Sorted by kind; the component's break is listed once, not again under
     // the response that `$ref`s it.
     assert_eq!(
@@ -3271,6 +3293,11 @@ async fn the_compatibility_report_explains_an_immutable_ga() {
     assert_eq!(body["proposed_version"], "1.1.0");
     assert_eq!(body["breaks"], json!([]));
     assert_eq!(
+        body["proposals"],
+        Value::Null,
+        "nothing breaks, nothing to keep"
+    );
+    assert_eq!(
         body["explanation"],
         "Version 1.0.0 is GA, and a GA's content never changes. Against GA 1.0.0 the change is additive: it adds endpoints, fields or responses and breaks nothing, so the proposal is the next minor: 1.1.0."
     );
@@ -3310,6 +3337,16 @@ async fn the_compatibility_report_reads_a_refused_ga_against_the_newest_ga_of_th
         body["breaks"],
         json!([{"kind": "path_removed", "location": "/items",
                 "message": "Path '/items' was removed"}])
+    );
+    // The dropped operation stays, deprecated; nothing moves.
+    assert_eq!(body["proposals"][0]["path"], "/items");
+    assert_eq!(body["proposals"][0]["new_path"], Value::Null);
+    assert!(
+        body["proposals"][0]["yaml"]
+            .as_str()
+            .unwrap()
+            .contains("deprecated: true"),
+        "{body}"
     );
 }
 
