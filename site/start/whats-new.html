@@ -1,49 +1,24 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.21 to 2.22.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.22 to 2.23.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
 <p class="lede">
-  2.22.0 is the short version of the
+  2.23.0 is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
-<p>
-  A snapshot that breaks the GA below it in the same major is now refused, as a GA always was: a
-  build that provides one gets <code>409 breaking_without_major</code> with the next major to
-  publish as. The database migrations run at start, forward only, as always.
-</p>
+<p>Nothing to prepare. The database migrations run at start, forward only, as always.</p>
 
 <h2>For operators</h2>
-<p>Nothing new to see or to set in 2.22.0.</p>
+<p>Nothing new to set in 2.23.0.</p>
 
 <h2>For Producers and Consumers</h2>
 <ul>
   <li>
-    A snapshot is checked against the GA below it like a GA, so a semver lie is found while the
-    number can still change, not at promotion
-    (<a href="../developer/api-lifecycle.html#1-iterating-on-snapshots">Iterating on snapshots</a>).
-  </li>
-  <li>
-    A refused provide can be explained in full: <code>POST /compatibility-report</code> lists every
-    change that breaks a Consumer of the GA below and why the proposal is a minor or a major, and
-    the 409 body names its <code>rule</code>
-    (<a href="../developer/api-lifecycle.html#compatibility-report">The compatibility report</a>).
-  </li>
-  <li>
-    For OpenAPI the report also says how to ship a breaking change without a new major: keep the
-    operation, deprecated with <code>x-sanshain-replaced-by</code>, and put the change on a
-    <code>/v2</code> path, as YAML to copy in
-    (<a href="../developer/api-lifecycle.html#keep-the-endpoint">The v2 proposal</a>).
-  </li>
-  <li>
-    An assistant asking <code>review_spec</code> over MCP gets the same report: every break, not
-    only the first, and the OpenAPI proposals
-    (<a href="../developer/mcp.html#reviewing-a-spec">Reviewing a spec</a>).
-  </li>
-  <li>
-    One page says what counts as breaking for OpenAPI, AsyncAPI and proto, when the check runs and
-    what it does not check (<a href="../developer/compatibility.html">Backward compatibility</a>).
+    Every client has a <code>compatibility</code> command that prints what a provide would break
+    before it runs, and prints the same report after a refused provide
+    (<a href="../developer/clients.html#what-every-client-has-in-common">Clients</a>).
   </li>
 </ul>
 
 <h2>Security</h2>
-<p>No security changes in 2.22.0.</p>
+<p>No security changes in 2.23.0.</p>

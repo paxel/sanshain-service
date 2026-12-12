@@ -122,29 +122,6 @@
   </figcaption>
 </figure>
 
-<div class="callout">
-  <p class="eyebrow">What changed in 2.22.0</p>
-  <ul>
-    <li>
-      A snapshot is checked against the GA below it like a GA: breaking without a major bump is
-      refused <code>409 breaking_without_major</code> (<a href="#1-iterating-on-snapshots">Iterating on snapshots</a>).
-    </li>
-    <li>
-      <code>POST /compatibility-report</code> lists every change that breaks and explains the
-      proposal; the 409 names its <code>rule</code>
-      (<a href="#compatibility-report">The compatibility report</a>).
-    </li>
-    <li>
-      For OpenAPI the report proposes per broken operation how to keep it and put the change on a
-      <code>/v2</code> path (<a href="#keep-the-endpoint">The v2 proposal</a>).
-    </li>
-    <li>
-      What counts as breaking now has a page of its own:
-      <a href="compatibility.html">Backward compatibility</a>.
-    </li>
-  </ul>
-</div>
-
 <h2>1. Iterating on snapshots</h2>
 <p>
   While an API is in flux, provide it as a snapshot, which is the default: every build publishes a
