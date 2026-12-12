@@ -28,7 +28,7 @@
   --header-h: 3.5rem;
   --gutter-l: max(16px, env(safe-area-inset-left, 0px));
   --gutter-r: max(16px, env(safe-area-inset-right, 0px));
-  --measure: 70ch;
+  --measure: 90ch;
   --radius: 8px;
   --ease: 160ms ease-out;
 }
@@ -237,6 +237,33 @@ hr {
 .table-wrap {
   overflow-x: auto;
   margin: 0 0 1.25rem;
+}
+
+/* The column takes the window's width; prose keeps a reading width, while
+   tables, code and images use the whole column (san-1070). */
+.content p,
+.content li,
+.content dd,
+.content blockquote,
+.content h1,
+.content h2,
+.content h3,
+.content h4,
+.content .callout {
+  max-width: var(--measure);
+}
+
+.content td p,
+.content td li,
+.content th p {
+  max-width: none;
+}
+
+/* A cell never gets narrower than this: a wide table grows past the column
+   and its wrapper scrolls sideways instead of wrapping a row into many lines. */
+th,
+td {
+  min-width: 9rem;
 }
 
 table {
@@ -802,7 +829,6 @@ h3 code,
   grid-template-areas: "sidebar content toc";
   column-gap: 2.5rem;
   width: 100%;
-  max-width: 1440px;
   margin: 0 auto;
   padding-left: var(--gutter-l);
   padding-right: var(--gutter-r);
@@ -863,7 +889,6 @@ h3 code,
 .content {
   grid-area: content;
   min-width: 0;
-  max-width: var(--measure);
   padding: 2rem 0 4rem;
 }
 
