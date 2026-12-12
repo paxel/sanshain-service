@@ -75,9 +75,25 @@ function syncGraphViewButtons() {
   }
 }
 
-// z: the experimental domain view and back.
+// The Domains button shows whether the domain view is on.
+function syncGraphLevelButton() {
+  const on = window.graphLevel === "domains";
+  const btn = document.querySelector("[data-graph-level]");
+  if (!btn) return;
+  btn.classList.toggle("bg-indigo-100", on);
+  btn.classList.toggle("text-indigo-700", on);
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+}
+
+// z or the Domains button (san-1069): the domain view and back. It is a
+// picture of the Graph mode, so it switches to that mode first.
 function toggleGraphLevel() {
   window.graphLevel = window.graphLevel === "domains" ? "services" : "domains";
+  syncGraphLevelButton();
+  if (currentGraphMode !== "custom" && window.graphLevel === "domains") {
+    switchGraphMode("custom");
+    return;
+  }
   updateGraphUrl(false);
   if (currentGraphMode === "custom") redrawGraph();
 }
@@ -86,6 +102,7 @@ function toggleGraphLevel() {
 /** @param {string} domain */
 function openGraphDomain(domain) {
   window.graphLevel = "services";
+  syncGraphLevelButton();
   window.graphFocusTags = [`domain:${domain}`];
   renderFocusTags();
   updateGraphUrl(true);
@@ -890,6 +907,7 @@ function restoreGraphFiltersFromUrl() {
       value === null ? readGraphViewPref(name) === "1" : value === "1";
   }
   window.graphLevel = params.get("level") === "domains" ? "domains" : "services";
+  syncGraphLevelButton();
   const domains = params.get("domains");
   window.graphDomainsMode =
     domains === "group" || domains === "node"
@@ -1269,7 +1287,7 @@ const GRAPH_HOTKEYS = [
   },
   {
     key: "z",
-    label: "Domain view (experimental)",
+    label: "Domain view and back",
     run: () => {
       toggleGraphLevel();
     },

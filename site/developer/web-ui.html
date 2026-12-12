@@ -367,20 +367,21 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
       The controls sit in a labelled column beside the graph, in and out of fullscreen, and the
       Layout panel says what each switch does.
     </li>
+    <li>The domain view has its own button, Domains, and curved arrows.</li>
     <li>A marker on the timeline names what changed then.</li>
   </ul>
 </div>
 <p>
   <code>/graph.html</code> renders the graph as an interactive SVG. Its controls sit in a column of
   labelled buttons beside the graph: Focus, View, Filter, Highlight, Layout, Picture, Export,
-  Compare, Legend, Timeline and Full. Each of the first eight opens its panel next to the
+  Compare, Domains, Legend, Timeline and Full. Each of the first eight opens its panel next to the
   column; <kbd>Esc</kbd>, a click into the graph or the same button closes it. <strong>View</strong>
   selects one of three views:
 </p>
 <figure class="screenshot">
   <img
     src="../assets/images/graph_rail_crop.png"
-    alt="The column of graph controls: Focus, View, Filter, Highlight, Layout, Picture, Export, Compare, Legend, Timeline, Full"
+    alt="The column of graph controls: Focus, View, Filter, Highlight, Layout, Picture, Export, Compare, Domains, Legend, Timeline, Full"
     loading="lazy"
   />
   <figcaption>The controls beside the graph, each with its label.</figcaption>
@@ -447,9 +448,10 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   column, the timeline bar and the legend to give their space to the graph.
 </p>
 <p>
-  Experimental: <kbd>z</kbd> collapses the graph onto its domains, an arc42 level-0 picture. Each
+  <strong>Domains</strong> (<kbd>z</kbd>) collapses the graph onto its domains, an arc42 level-0
+  picture, and the same button brings the services back. Each
   domain is one node in its colour and services without a domain stay nodes of their own. The pins
-  between two of them are one arrow per direction with their count, coloured by the strongest
+  between two of them are one curved arrow per direction with their count, coloured by the strongest
   warning among them; the pins inside a domain are counted on its node. Clicking a domain opens the
   full graph focused on it (<code>domain:&lt;name&gt;</code> in the focus field).
 </p>

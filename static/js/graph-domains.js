@@ -1,4 +1,4 @@
-// Experimental domain view (z, `level=domains`): an arc42 level-0 picture of
+// Domain view (z or the Domains button, `level=domains`): an arc42 level-0 picture of
 // the graph. Each domain is one node in its domain colour; services without a
 // domain stay nodes of their own. The pins between two of them are one arrow
 // per direction, labelled with their count and coloured by the strongest
@@ -236,7 +236,12 @@ function renderDomainGraph(report, svgElement, direction) {
     const severity = /** @type {{ name: string, color: string }} */ (
       GRAPH_DOMAIN_SEVERITIES[e.level]
     );
-    const d = points.map((p, i) => `${i ? "L" : "M"}${String(p.x)},${String(p.y)}`).join(" ");
+    // The same curve as the service view's arrows (san-1069): from the first
+    // point dagre gives to the last, bent along the rank axis.
+    const p0 = /** @type {dagre.Point} */ (points[0]);
+    const p1 = /** @type {dagre.Point} */ (points[points.length - 1]);
+    const { c1, c2 } = graphEdgeControls(p0, p1, isLR ? "y" : "x", isLR ? "x" : "y");
+    const d = `M ${String(p0.x)} ${String(p0.y)} C ${String(c1.x)} ${String(c1.y)}, ${String(c2.x)} ${String(c2.y)}, ${String(p1.x)} ${String(p1.y)}`;
     const path = graphDomainSvg("path", {
       d,
       fill: "none",

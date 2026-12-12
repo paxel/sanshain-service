@@ -613,6 +613,19 @@
               <span>Compare</span>
             </button>
             <button
+              data-click="toggleGraphLevel"
+              data-graph-level
+              aria-pressed="false"
+              class="w-full flex flex-col items-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium text-slate-600 hover:bg-slate-100"
+              title="Domain view (z): one node per domain, the pins between domains as arrows"
+              aria-label="Domain view (z): one node per domain, the pins between domains as arrows"
+            >
+              <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h6v6H4zM14 14h6v6h-6zM10 7h4a3 3 0 013 3v4" />
+              </svg>
+              <span>Domains</span>
+            </button>
+            <button
               data-click="toggleGraphLegend"
               class="w-full flex flex-col items-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium text-slate-600 hover:bg-slate-100"
               title="Legend shown or hidden (l)"

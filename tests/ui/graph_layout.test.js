@@ -453,6 +453,7 @@ test("outside fullscreen the rail opens each panel beside itself, labelled", asy
   const rail = page.locator("#graph-fs-rail");
   await expect(rail).toBeVisible();
   await expect(rail).toContainText("Layout");
+  await expect(rail).toContainText("Domains");
   await expect(page.locator("[data-fs-only]")).toBeHidden();
   await expect(page.locator("#graph-density-toggle")).toBeHidden();
   await page.click("[data-fs-icon='switches']");
@@ -464,6 +465,22 @@ test("outside fullscreen the rail opens each panel beside itself, labelled", asy
   expect(panelLeft).toBeGreaterThan(railRight);
   await page.locator("body").press("Escape");
   await expect(panel).toBeHidden();
+});
+
+test("the Domains button switches the domain view and shows it is on", async ({ page }) => {
+  await openGraph(page);
+  const button = page.locator("[data-graph-level]");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => new URL(page.url()).searchParams.get("level")).toBe("domains");
+  // Its arrows are curves, as in the service view (san-1069).
+  const paths = await page
+    .locator(".graph-domain-edge")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("d") ?? ""));
+  for (const d of paths) expect(d).toMatch(/^M [-\d.]+ [-\d.]+ C /);
+  await page.locator("body").press("z");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
 });
 
 test("b hides the timeline bar, in fullscreen its space goes to the graph", async ({ page }) => {
