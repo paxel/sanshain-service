@@ -1,7 +1,7 @@
 //! The row shape every pin-set query selects, and its one mapping into the
 //! domain's [`TrunkPinInfo`] — shared by the SQLite and Postgres repositories.
 
-use crate::domain::models::{SemVer, TrunkPinInfo};
+use crate::domain::models::{GraphChange, GraphChangeSubject, SemVer, TrunkPinInfo};
 use crate::domain::ports::RepositoryError;
 
 /// `(client, service, api_type, major, minor, patch, path, normalized_path,
@@ -51,6 +51,45 @@ pub(crate) fn pin_row_to_info<I: Into<i64>>(
         valid_from,
         last_required_at,
         dangling: false,
+    })
+}
+
+/// `(at, kind, opened, a, b, major, minor, patch)` — one event of a graph's
+/// stores as the timeline query selects it (san-1067). `kind` is `pin` (`a`
+/// the Consumer, `b` the Producer), `member` (`a` the Producer) or `resource`
+/// (`a` the system, `b` the resource); `opened` is 1 or 0.
+pub(crate) type GraphChangeRow<I> = (String, String, I, String, String, I, I, I);
+
+pub(crate) fn graph_change_from_row<I: Into<i64>>(
+    row: GraphChangeRow<I>,
+) -> Result<GraphChange, RepositoryError> {
+    let (at, kind, opened, a, b, major, minor, patch) = row;
+    let (major, minor, patch): (i64, i64, i64) = (major.into(), minor.into(), patch.into());
+    let version = SemVer::new(major as u32, minor as u32, patch as u32);
+    let subject = match kind.as_str() {
+        "pin" => GraphChangeSubject::Pin {
+            consumer: a,
+            producer: b,
+            version,
+        },
+        "member" => GraphChangeSubject::Member {
+            producer: a,
+            version,
+        },
+        "resource" => GraphChangeSubject::Resource {
+            system: a,
+            resource: b,
+        },
+        other => {
+            return Err(RepositoryError::Internal(format!(
+                "unknown graph change kind '{other}'"
+            )));
+        }
+    };
+    Ok(GraphChange {
+        at,
+        opened: opened.into() != 0,
+        subject,
     })
 }
 

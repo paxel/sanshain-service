@@ -211,6 +211,7 @@ window.graphBranchPins = [];
 window.graphTimelineAt = null;
 window.graphTimelinePins = null;
 window.graphTimelineDates = [];
+window.graphTimelineMarks = {};
 window.graphUserPermissions = [];
 // Periphery (#46) of the main/branch view at the timeline position, fetched
 // per scope; the dev view reads the report's own set instead.
@@ -1389,6 +1390,16 @@ function graphTimelineLabel(at) {
   return at ? at.slice(0, 16).replace("T", " ") : "now";
 }
 
+// The tooltip of a mark: its instant, then what changed then (san-1067).
+/** @param {string} at */
+function graphTimelineMarkTitle(at) {
+  const mark = window.graphTimelineMarks[at];
+  const lines = [`${graphTimelineLabel(at)} UTC`, ...(mark ? mark.changes : [])];
+  if (mark && mark.more > 0) lines.push(`and ${String(mark.more)} more`);
+  return lines.join("\n");
+}
+window.graphTimelineMarkTitle = graphTimelineMarkTitle;
+
 // Move the handle and the label to `at` (null = the right edge).
 /** @param {string | null} at */
 function graphShowTimelinePosition(at) {
@@ -1431,7 +1442,7 @@ function syncTimelineControls() {
       const tick = document.createElement("span");
       tick.className = "absolute top-0 h-2 w-px bg-amber-500";
       tick.style.left = `${String(max ? (stop.secs / max) * 100 : 0)}%`;
-      tick.title = graphTimelineLabel(stop.at);
+      tick.title = graphTimelineMarkTitle(/** @type {string} */ (stop.at));
       ticks.appendChild(tick);
     }
   }
@@ -1469,16 +1480,17 @@ async function refreshTimeline(token = window._graphTimelineToken) {
       : `/admin/branches/${encodeURIComponent(/** @type {string} */ (window.graphBranchName))}/timeline`;
   const from = encodeURIComponent(`${range.from}T00:00:00Z`);
   const to = encodeURIComponent(`${range.to}T23:59:59Z`);
-  /** @type {string[]} */
-  let dates = [];
+  /** @type {GraphTimelineMark[]} */
+  let marks = [];
   try {
     const res = await apiCall(`${base}?from=${from}&to=${to}`);
-    dates = res.ok ? /** @type {string[]} */ (await res.json()) : [];
+    marks = res.ok ? /** @type {GraphTimelineMark[]} */ (await res.json()) : [];
   } catch (e) {
     console.warn("Could not load the timeline:", e);
   }
   if (token !== window._graphTimelineToken) return;
-  window.graphTimelineDates = dates;
+  window.graphTimelineDates = marks.map((m) => m.at);
+  window.graphTimelineMarks = Object.fromEntries(marks.map((m) => [m.at, m]));
   window.graphTimelineNowMs = Date.now();
   syncTimelineControls();
   // Greyed for those without release_ga (data-needs on the button), not hidden.

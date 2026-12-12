@@ -191,7 +191,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   last write per (consumer, producer, api type, endpoint) wins; trunk provides mark "trunk's
   current version" (`trunk_member_versions`). Stale after half `trunk_max_age_days` (90), closed
   after it. All graph writes append-only (`valid_from`/`valid_to`), so main and branches have a
-  timeline; history is never deleted.
+  timeline; history is never deleted. Timeline marks (`get_graph_timeline`, san-1067): `{at, changes,
+  more}`, one line per pin pair / member version / resource, at most 10.
 - A trunk require/bundle to P replaces the Consumer's other dependencies on P's API type (san-1018):
   other trunk pins closed, other dev edges (any version) deleted; plain/tag/failed/dry run replace
   nothing. One `sanshain.yaml` per Consumer. Dropped Producer: `DELETE

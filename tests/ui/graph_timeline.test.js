@@ -73,6 +73,35 @@ test.describe("Graph timeline and links", () => {
     expect(result.near).toBe("2026-11-04T00:00:00Z");
   });
 
+  test("a mark's tooltip names what changed then, at most ten lines", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/graph.html");
+    const titles = await page.evaluate(() => {
+      window.graphTimelineMarks = {
+        "2026-11-02T00:00:00Z": {
+          at: "2026-11-02T00:00:00Z",
+          changes: ["billing → payments 2.3.0 (was 2.2.0)", "orders → users: closed"],
+          more: 0,
+        },
+        "2026-11-04T00:00:00Z": {
+          at: "2026-11-04T00:00:00Z",
+          changes: ["billing → resource postgres"],
+          more: 3,
+        },
+      };
+      return [
+        window.graphTimelineMarkTitle("2026-11-02T00:00:00Z"),
+        window.graphTimelineMarkTitle("2026-11-04T00:00:00Z"),
+        window.graphTimelineMarkTitle("2026-11-05T00:00:00Z"),
+      ];
+    });
+    expect(titles).toEqual([
+      "2026-11-02 00:00 UTC\nbilling → payments 2.3.0 (was 2.2.0)\norders → users: closed",
+      "2026-11-04 00:00 UTC\nbilling → resource postgres\nand 3 more",
+      "2026-11-05 00:00 UTC",
+    ]);
+  });
+
   test("a link opens its branch, range and switches, and keeps them", async ({ page, request }) => {
     const login = await request.post("/auth/login", {
       data: { username: "root", password: adminPassword },

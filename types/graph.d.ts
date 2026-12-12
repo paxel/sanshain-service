@@ -5,6 +5,13 @@
 // functions of the scripts need no declaration: they are globals of the one program.
 // This file has no import or export, which keeps its declarations global.
 
+/** `TimelineMark` in `src/domain/models.rs`: one instant of a timeline and what changed then. */
+interface GraphTimelineMark {
+  at: string;
+  changes: string[];
+  more: number;
+}
+
 /** `TrunkPinInfo` in `src/domain/models.rs`: one pin of the main graph or of a branch. */
 interface GraphPin {
   client: string;
@@ -207,6 +214,9 @@ interface Window {
   graphTimelineTarget?: string | null;
   graphTimelinePins: GraphPin[] | null;
   graphTimelineDates: string[];
+  /** What changed at each instant of `graphTimelineDates` (san-1067). */
+  graphTimelineMarks: Record<string, GraphTimelineMark>;
+  graphTimelineMarkTitle: (at: string) => string;
   graphTimelineRange: GraphTimelineRange;
   graphTimelineRangeChosen: boolean;
   graphTimelineNowMs: number;

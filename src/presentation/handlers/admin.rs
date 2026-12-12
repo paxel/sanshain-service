@@ -2070,7 +2070,7 @@ pub async fn admin_trunk_timeline(
     Query(query): Query<TimelineQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     Ok(Json(
-        services::get_graph_change_dates(
+        services::get_graph_timeline(
             &state.repo,
             None,
             query.from.as_deref(),
@@ -2087,7 +2087,7 @@ pub async fn admin_branch_timeline(
     Query(query): Query<TimelineQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     Ok(Json(
-        services::get_graph_change_dates(
+        services::get_graph_timeline(
             &state.repo,
             Some(&name),
             query.from.as_deref(),

@@ -1714,6 +1714,45 @@ pub struct BranchMembership {
     pub branch: String,
 }
 
+/// What one open or close event of a graph's append-only stores is about
+/// (the timeline's marks, san-1067).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphChangeSubject {
+    /// A Consumer's Pin on a Producer; the store keeps one per endpoint.
+    Pin {
+        consumer: String,
+        producer: String,
+        version: SemVer,
+    },
+    /// A Producer version that became, or stopped being, the graph's current one.
+    Member { producer: String, version: SemVer },
+    /// A system's Peripheral Resource.
+    Resource { system: String, resource: String },
+}
+
+/// One event of a graph's append-only stores: a record opened (`opened`) or
+/// closed at the instant `at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphChange {
+    pub at: String,
+    pub opened: bool,
+    pub subject: GraphChangeSubject,
+}
+
+/// One mark of a graph's timeline: the instant and what changed then, at most
+/// [`TimelineMark::LINES`] lines, with how many more there were (san-1067).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct TimelineMark {
+    pub at: String,
+    pub changes: Vec<String>,
+    pub more: usize,
+}
+
+impl TimelineMark {
+    /// How many lines a mark names before "and N more".
+    pub const LINES: usize = 10;
+}
+
 /// One current trunk pin (ADR-0004): the open record of the append-only trunk
 /// dependency store, joined to names. The version is by value — it may
 /// reference a deleted entry (dangling until re-provided).

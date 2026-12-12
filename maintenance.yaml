@@ -239,10 +239,10 @@ paths:
       x-permission: any-signed-in
       x-scope: global
       description: |
-        The instants this branch's graph changed (every open/close event of
-        its append-only pin store), distinct and ascending — the timeline
-        slider's markers (ADR-0005), optionally only those between `from` and
-        `to` (both inclusive).
+        The marks of this branch's timeline (ADR-0005): each instant its graph
+        changed (an open or close event of its pins, its member versions or
+        its periphery), ascending, with what changed then (san-1067),
+        optionally only those between `from` and `to` (both inclusive).
       parameters:
         - name: name
           in: path
@@ -265,7 +265,13 @@ paths:
             format: date-time
       responses:
         "200":
-          description: The change instants as a JSON array of RFC 3339 strings.
+          description: The marks, ascending by instant.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimelineMark"
         "400":
           description: "`from` or `to` is no RFC 3339 instant, or `from` is after `to`."
           content:
@@ -315,9 +321,9 @@ paths:
       x-permission: any-signed-in
       x-scope: global
       description: |
-        The instants the main graph changed, distinct and ascending — the
-        timeline slider's markers (ADR-0005), optionally only those between
-        `from` and `to` (both inclusive).
+        The marks of the main graph's timeline (ADR-0005): each instant it
+        changed, ascending, with what changed then (san-1067), optionally only
+        those between `from` and `to` (both inclusive).
       parameters:
         - name: from
           in: query
@@ -335,7 +341,13 @@ paths:
             format: date-time
       responses:
         "200":
-          description: The change instants as a JSON array of RFC 3339 strings.
+          description: The marks, ascending by instant.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimelineMark"
         "400":
           description: "`from` or `to` is no RFC 3339 instant, or `from` is after `to`."
           content:
@@ -5318,6 +5330,29 @@ components:
       type: array
       items:
         $ref: "#/components/schemas/WebhookDelivery"
+    TimelineMark:
+      type: object
+      description: |
+        One instant a graph changed and what changed then (san-1067): one line
+        per Consumer → Producer pair, per Producer whose current version moved
+        and per Peripheral Resource, pins first, at most ten lines.
+      required: [at, changes, more]
+      properties:
+        at:
+          type: string
+          format: date-time
+        changes:
+          type: array
+          items:
+            type: string
+          example:
+            - "billing → payments 2.3.0 (was 2.2.0)"
+            - "orders → users: closed"
+            - "payments 2.3.0 is trunk's version (was 2.2.0)"
+            - "billing → resource postgres"
+        more:
+          type: integer
+          description: How many lines there were beyond the ten in `changes`.
     ErrorBody:
       type: object
       description: |
