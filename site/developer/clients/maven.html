@@ -2,26 +2,39 @@
 <p class="lede">
   The Maven plugin <code>sanshain-maven-plugin</code> reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and runs provide, require and the
-  catalog push as Maven goals. This page describes version <code>2.8.0</code>; the source is
+  catalog push as Maven goals. This page describes version <code>2.9.0</code>; the source is
   <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>. Under
   Options, the Since line of each option names the plugin version whose changelog entry introduced the
   option.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.1</p>
+  <ul>
+    <li>
+      sanshain-maven-plugin 2.9.0: the <code>compatibility</code> goal asks Sanshain whether each spec
+      a provide would send would be accepted, and prints what breaks, without providing. A provide
+      refused for a break without a new major, or for a changed GA, now prints the same report
+      (<a href="#commands">Commands</a>).
+    </li>
+  </ul>
+</div>
+
 <h2 id="install">Install</h2>
 <p>
   The plugin is on Maven Central as
-  <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.8.0</code>. It needs Java 11 or later and
+  <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.9.0</code>. It needs Java 11 or later and
   Maven 3.6.3 or later, and it speaks Sanshain Service 2.x. The catalog goal and
   <code>format: openapi</code> need 2.4.0 or later, the build's origin is stored from 2.9.0,
   annotations need 2.13.0 or later, the git branches and the require-set hash 2.18.0 or later, and
-  the catalog push's tag and the <code>upgrade</code> goal 2.20.0 or later. Bind the goals in
+  the catalog push's tag and the <code>upgrade</code> goal 2.20.0 or later, the
+  <code>compatibility</code> goal and the report after a refused provide 2.22.0 or later. Bind the goals in
   <code>pom.xml</code>:
 </p>
 <pre><code>&lt;plugin&gt;
     &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
     &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-    &lt;version&gt;2.8.0&lt;/version&gt;
+    &lt;version&gt;2.9.0&lt;/version&gt;
     &lt;executions&gt;
         &lt;execution&gt;
             &lt;phase&gt;initialize&lt;/phase&gt;
@@ -40,7 +53,7 @@
   warns and skips, and without <code>sanshain.yaml</code> it fails unless the POM gives it
   everything it needs (see <a href="#strict-and-best-effort">Strict mode and best effort</a>).
   <code>upgrade</code> has no phase and is not bound: it edits <code>sanshain.yaml</code>, so run it
-  on purpose.
+  on purpose. <code>compatibility</code> has no phase either: run it when you want the report.
 </p>
 
 <h2 id="commands">Commands</h2>
@@ -52,10 +65,11 @@
 mvn sanshain:require
 mvn sanshain:catalog
 mvn sanshain:upgrade            # moves the pins in sanshain.yaml (2.7.0)
+mvn sanshain:compatibility      # reports on the specs a provide would send, provides nothing (2.9.0)
 mvn verify                      # runs the goals bound to initialize</code></pre>
 <p>
   The goals also run without a <code>pom.xml</code>; then name the plugin in full, for example
-  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.8.0:provide</code>, and
+  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.9.0:provide</code>, and
   <code>sanshain.yaml</code> is read from the current directory. Properties are Maven properties:
   <code>-Dsanshain.ga=true</code> anywhere on the command line, or the same name in the
   <code>&lt;configuration&gt;</code> of the plugin (the element names are in the
@@ -134,6 +148,49 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     <code>sanshain.serverId</code>, <code>configFile</code> and <code>sanshain.insecure</code>; it
     has no options of its own.
   </li>
+  <li>
+    <strong>compatibility</strong> (2.9.0, needs Sanshain Service 2.22.0) sends every spec a provide
+    would send to
+    <a href="../compatibility.html#report"><code>POST /compatibility-report</code></a> and prints the
+    report; it provides nothing and records nothing, so a read-only token is enough. The specs are
+    the provide's, in the same order: every entry of <code>provides</code>, the single
+    <code>provide</code> block, else <code>target/openapi.yaml</code>; entries with
+    <code>retired: true</code> are skipped. Each spec is checked under the stability a provide would
+    declare (<code>sanshain.ga</code>, <code>SANSHAIN_GA</code>, <code>autoGa</code> with trunk or a
+    tag, else snapshot; see <a href="#stability-and-streams">Stability and streams</a>). Per spec it
+    logs <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
+    &lt;stability&gt;)</code>, then the report, as info lines when the spec would be accepted and as
+    errors when it would be refused, in this order:
+    <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;apiType&gt;, &lt;stability&gt;)
+    from &lt;file&gt;: accepted</code> (or <code>refused (&lt;rule&gt;)</code>);
+    <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code> when there
+    is a baseline; the service's message; <code>Proposed version: &lt;version&gt;</code>; the
+    explanation; one line per break, <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>;
+    then each OpenAPI proposal's text and its YAML as the service sent them. After every spec was
+    reported, a refused one fails the build (exit code 1) with
+    <code>Sanshain would refuse &lt;file&gt;, &lt;file&gt;; see the compatibility report
+    above.</code>; with all accepted the goal succeeds. When <code>sanshain.yaml</code> configures no
+    spec, the goal fails with
+    <code>No specification files found to check. Configure provide in sanshain.yaml.</code>; when
+    no spec is left because entries are retired, it logs
+    <code>Sanshain: every provide of sanshain.yaml is retired; nothing to check.</code> and
+    succeeds. A service before 2.22.0 (<code>404</code>) gets the warning
+    <code>Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, the goal stops
+    there and the build does not fail. Other failures fail the goal at that spec:
+    <code>Compatibility report refused (400), the spec is unreadable: &lt;body&gt;</code>,
+    <code>Compatibility report failed (&lt;status&gt;): &lt;body&gt;</code>,
+    <code>Could not read the compatibility report: &lt;body&gt;</code>, a missing file
+    (<code>Specification file does not exist: &lt;path&gt;</code>) or a network error. Best effort
+    turns each of these into <code>Sanshain goal failed (best effort): &lt;message&gt;</code> and
+    goes on with the next spec, and a refusal into the warning <code>Sanshain would refuse …; see
+    the compatibility report above. (best effort)</code>; the build stays green. Under strict a
+    Sanshain-Warning on the call fails the goal, best effort or not. It reads
+    <code>sanshain.url</code>, <code>sanshain.token</code>, <code>sanshain.serverId</code>,
+    <code>configFile</code>, <code>sanshain.service.name</code>, <code>sanshain.ga</code>,
+    <code>sanshain.trunk</code>, <code>sanshain.tag</code>, <code>sanshain.combine</code>,
+    <code>sanshain.openapi.file</code>, <code>sanshain.insecure</code>,
+    <code>sanshain.bestEffort</code>, <code>sanshain.strict</code> and <code>sanshain.skip</code>.
+  </li>
 </ul>
 <p>
   With <code>-Dsanshain.dry.run=true</code>, provide and require send <code>dry_run</code>: the
@@ -146,7 +203,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
 
 <h2 id="options">Options</h2>
 <p>
-  Goals: P provide, R require, C catalog, U upgrade. A property without an environment variable or a file
+  Goals: P provide, R require, C catalog, U upgrade, K compatibility. A property without an environment variable or a file
   field can only be set as a Maven property or in the plugin's <code>&lt;configuration&gt;</code>
   (element name in brackets).
 </p>
@@ -163,7 +220,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.2.1</dd>
     </dl>
-    <p class="option-meaning">P R C U. The service URL; also from <a href="#settings-xml"><code>settings.xml</code></a>.</p>
+    <p class="option-meaning">P R C U K. The service URL; also from <a href="#settings-xml"><code>settings.xml</code></a>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.token</code> (<code>token</code>)</p>
@@ -177,7 +234,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.2.1</dd>
     </dl>
-    <p class="option-meaning">P R C U. The API token, sent as <code>Authorization: Bearer</code>; also the <code>settings.xml</code> password. Never in the file.</p>
+    <p class="option-meaning">P R C U K. The API token, sent as <code>Authorization: Bearer</code>; also the <code>settings.xml</code> password. Never in the file.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.serverId</code> (<code>serverId</code>)</p>
@@ -191,7 +248,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.2.1</dd>
     </dl>
-    <p class="option-meaning">P R C U. The <code>settings.xml</code> server whose password and URL are read.</p>
+    <p class="option-meaning">P R C U K. The <code>settings.xml</code> server whose password and URL are read.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>configFile</code> (<code>configFile</code>)</p>
@@ -205,7 +262,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.2.1</dd>
     </dl>
-    <p class="option-meaning">P R C U. Where the file is. Relative paths in it resolve against its own directory.</p>
+    <p class="option-meaning">P R C U K. Where the file is. Relative paths in it resolve against its own directory.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.service.name</code> (<code>serviceName</code>)</p>
@@ -219,7 +276,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.6.0 property, 1.0.0 <code>serviceName</code> and <code>SANSHAIN_SERVICE_NAME</code></dd>
     </dl>
-    <p class="option-meaning">P R C. The system's name: Producer on provide, Consumer on require, system on catalog.</p>
+    <p class="option-meaning">P R C K. The system's name: Producer on provide and compatibility, Consumer on require, system on catalog.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.ga</code> (<code>ga</code>)</p>
@@ -233,7 +290,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">P. <code>true</code> provides as GA, <code>false</code> as snapshot. See <a href="#stability-and-streams">Stability and streams</a>.</p>
+    <p class="option-meaning">P K. <code>true</code> provides (or checks) as GA, <code>false</code> as snapshot. See <a href="#stability-and-streams">Stability and streams</a>.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -247,7 +304,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>2.5.0</dd>
     </dl>
-    <p class="option-meaning">P. GA whenever the build declares trunk or a tag.</p>
+    <p class="option-meaning">P K. GA whenever the build declares trunk or a tag.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.trunk</code> (<code>trunk</code>)</p>
@@ -261,7 +318,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">P R C. This build is trunk's.</p>
+    <p class="option-meaning">P R C K. This build is trunk's; for compatibility it only decides <code>autoGa</code>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.tag</code> (<code>tag</code>)</p>
@@ -275,7 +332,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">P R C. This build belongs to the named sanshain-branch. Catalog sends it since 2.7.0.</p>
+    <p class="option-meaning">P R C K. This build belongs to the named sanshain-branch; for compatibility it only decides <code>autoGa</code>. Catalog sends it since 2.7.0.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.compression</code> (<code>compression</code>)</p>
@@ -303,7 +360,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.7.0</dd>
     </dl>
-    <p class="option-meaning">P R C U. Skip TLS certificate and hostname checks; warns <code>SSL certificate validation is disabled (insecure=true)</code>.</p>
+    <p class="option-meaning">P R C U K. Skip TLS certificate and hostname checks; warns <code>SSL certificate validation is disabled (insecure=true)</code>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.bestEffort</code> (<code>bestEffort</code>)</p>
@@ -317,7 +374,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>1.8.0 property, 1.0.0 field and variable</dd>
     </dl>
-    <p class="option-meaning">P R C. A failed call warns instead of failing the build.</p>
+    <p class="option-meaning">P R C K. A failed call warns instead of failing the build.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.strict</code> (<code>strict</code>)</p>
@@ -331,7 +388,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>1.5.0 property, 2.2.0 field</dd>
     </dl>
-    <p class="option-meaning">P R C. Missing configuration, unknown fields, warnings fail the build.</p>
+    <p class="option-meaning">P R C K. Missing configuration, unknown fields, warnings fail the build.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.combine</code> (<code>combine</code>)</p>
@@ -345,7 +402,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>1.9.0</dd>
     </dl>
-    <p class="option-meaning">P. Inline local <code>$ref</code>s and proto imports before upload. See <a href="#combining">Combining</a>.</p>
+    <p class="option-meaning">P K. Inline local <code>$ref</code>s and proto imports before upload. See <a href="#combining">Combining</a>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.dry.run</code> (<code>dryRun</code>)</p>
@@ -373,7 +430,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.4.0</dd>
     </dl>
-    <p class="option-meaning">P R C. Skip every goal.</p>
+    <p class="option-meaning">P R C K. Skip every goal.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.provide.skip</code> (<code>skipProvide</code>)</p>
@@ -415,7 +472,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.6.0</dd>
     </dl>
-    <p class="option-meaning">P. The OpenAPI file provided when the file configures no provide.</p>
+    <p class="option-meaning">P K. The OpenAPI file provided when the file configures no provide.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.buildUrl</code> (<code>buildUrl</code>)</p>
@@ -527,7 +584,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>1.0.0</dd>
     </dl>
-    <p class="option-meaning">P. A spec to provide; <code>apiType</code> is <code>openapi</code>, <code>asyncapi</code> or <code>proto</code> (<code>grpc</code> means proto).</p>
+    <p class="option-meaning">P K. A spec to provide; <code>apiType</code> is <code>openapi</code>, <code>asyncapi</code> or <code>proto</code> (<code>grpc</code> means proto).</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -541,7 +598,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">P. Retire the family instead of uploading.</p>
+    <p class="option-meaning">P K. Retire the family instead of uploading; compatibility skips the entry.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -555,7 +612,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>0.2.1</dd>
     </dl>
-    <p class="option-meaning">P. Single-block form: an OpenAPI file.</p>
+    <p class="option-meaning">P K. Single-block form: an OpenAPI file.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -569,7 +626,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>1.0.0</dd>
     </dl>
-    <p class="option-meaning">P. Single-block form: an AsyncAPI or proto file.</p>
+    <p class="option-meaning">P K. Single-block form: an AsyncAPI or proto file.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -583,7 +640,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning">P. The single block takes the same fields as a <code>provides</code> entry.</p>
+    <p class="option-meaning">P K. The single block takes the same fields as a <code>provides</code> entry.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -938,6 +995,20 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   &lt;message&gt;</code>.
 </p>
 <p>
+  The <code>compatibility</code> goal (2.9.0) follows both. A refused spec fails the build with
+  <code>Sanshain would refuse &lt;file&gt;; see the compatibility report above.</code>; best effort
+  turns that into the warning
+  <code>Sanshain would refuse &lt;file&gt;; see the compatibility report above. (best effort)</code>
+  and a failed call or missing file into
+  <code>Sanshain goal failed (best effort): &lt;message&gt;</code>, going on with the next spec.
+  Unlike provide, a missing service name or no spec to check fails without strict too, with
+  <code>serviceName is required (either in pom.xml or sanshain.yaml)</code> or
+  <code>No specification files found to check. Configure provide in sanshain.yaml.</code>; best
+  effort skips the goal with <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>. Under
+  strict a Sanshain-Warning on the report call fails with
+  <code>strict: Sanshain warned: &lt;first warning&gt;</code>.
+</p>
+<p>
   Strict wins over best effort: with <code>-Dsanshain.strict=true</code> a broken file and a missing
   one a goal needs fail also with best effort, and so do the strict failures on missing
   configuration, unknown fields, warnings, trunk and tag, and annotations.
@@ -961,8 +1032,14 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <td>Provide refused by the version rules (<code>409</code>)</td>
       <td><code>Provide rejected (409): &lt;error&gt;</code>, and with a proposed version
         <code>Publish as 1.3.0 — update info.version in openapi.yaml and re-run.</code> (for proto:
-        <code>the // sanshain-version: comment</code>). The plugin never edits the spec. What counts
-        as breaking: <a href="../compatibility.html">Backward compatibility</a>.</td>
+        <code>the // sanshain-version: comment</code>). The plugin never edits the spec. Since 2.9.0,
+        for rule <code>breaking_without_major</code> or <code>immutable_ga</code>, the compatibility
+        report follows those error lines, before the build fails (see
+        <a href="#commands">Commands</a>); when that call fails the plugin warns
+        <code>No compatibility report: &lt;reason&gt;</code>, and a service before 2.22.0 gets
+        <code>Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>. The
+        <code>409</code> stays the error either way. What counts as breaking:
+        <a href="../compatibility.html">Backward compatibility</a>.</td>
     </tr>
     <tr>
       <td>Provide <code>400</code></td>
@@ -1061,6 +1138,17 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         <code>Could not read the upgrade plan: &lt;body&gt;</code>. A move the plugin cannot find in
         the file fails with <code>Cannot move &lt;path&gt;: &lt;reason&gt;</code> and the file is
         not written. Best effort does not apply to <code>upgrade</code>.</td>
+    </tr>
+    <tr>
+      <td>Service too old for <code>compatibility</code> (before 2.22.0, <code>404</code>)</td>
+      <td>Warns <code>Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>; the
+        goal stops and succeeds.</td>
+    </tr>
+    <tr>
+      <td><code>compatibility</code>: refused or unreadable report</td>
+      <td><code>Compatibility report refused (400), the spec is unreadable: &lt;body&gt;</code>;
+        <code>Compatibility report failed (&lt;status&gt;): &lt;body&gt;</code>;
+        <code>Could not read the compatibility report: &lt;body&gt;</code>.</td>
     </tr>
     <tr>
       <td>Unknown field in <code>sanshain.yaml</code></td>
@@ -1187,7 +1275,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         &lt;plugin&gt;
             &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
             &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-            &lt;version&gt;2.8.0&lt;/version&gt;
+            &lt;version&gt;2.9.0&lt;/version&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;phase&gt;initialize&lt;/phase&gt;
@@ -1261,7 +1349,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         &lt;plugin&gt;
             &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
             &lt;artifactId&gt;sanshain-maven-plugin&lt;/artifactId&gt;
-            &lt;version&gt;2.8.0&lt;/version&gt;
+            &lt;version&gt;2.9.0&lt;/version&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;phase&gt;initialize&lt;/phase&gt;
@@ -1365,8 +1453,11 @@ mvn verify</code></pre>
 <p>
   A pull request pipeline can check a changed spec first with
   <code>mvn -B verify -Dsanshain.dry.run=true</code>; a <code>409</code> names the version to
-  publish as. Release and hotfix pipelines set <code>SANSHAIN_TAG=&lt;branch&gt;</code> instead of
+  publish as. Without providing at all,
+  <code>mvn -B sanshain:compatibility -Dsanshain.ga=true</code> (2.9.0), run after the step that
+  writes the spec, prints what breaks and fails the job when a GA provide would be refused; a
+  read-only token is enough. Release and hotfix pipelines set <code>SANSHAIN_TAG=&lt;branch&gt;</code> instead of
   the trunk switch.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-maven-plugin 2.8.0.</p>
+<p class="checked">Checked against v2.22.1 and sanshain-maven-plugin 2.9.0.</p>

@@ -1,12 +1,26 @@
-<!-- page: title="JavaScript client" track="developer" order=3.4 summary="The sanshain npm package: install, the provide, require, catalog and upgrade commands, every option with its default and the version it arrived in, precedence, stability and streams, origin, annotations, the ETag cache, strict mode and best effort, failure modes, the library exports, the GitHub Action and CI recipes." -->
+<!-- page: title="JavaScript client" track="developer" order=3.4 summary="The sanshain npm package: install, the provide, require, catalog, upgrade and compatibility commands, every option with its default and the version it arrived in, precedence, stability and streams, origin, annotations, the ETag cache, strict mode and best effort, failure modes, the library exports, the GitHub Action and CI recipes." -->
 <p class="lede">
   <code>sanshain</code> is the npm package for Node builds: a CLI, a library for Node code and a
-  composite GitHub Action, version <code>2.10.0</code>, from
+  composite GitHub Action, version <code>2.11.2</code>, from
   <a href="https://github.com/paxel/sanshain-js">paxel/sanshain-js</a>. It reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require and
   catalog. This page covers what this client reads, its defaults and how it behaves. The Since
   line of each option gives the client version each option arrived in.
 </p>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.1</p>
+  <ul>
+    <li>
+      sanshain 2.11.0: the <code>compatibility</code> command prints Sanshain's compatibility report
+      for each local spec without providing it, and a provide refused for a break prints the report
+      after its error (<a href="#commands">Commands</a>).
+    </li>
+    <li>
+      sanshain 2.11.2: the GitHub Action runs <code>sanshain@2.11.1</code> and takes
+      <code>command: compatibility</code> (<a href="#github-action">The GitHub Action</a>).
+    </li>
+  </ul>
+</div>
 
 <h2 id="install">Install</h2>
 <pre><code>npm install --save-dev sanshain</code></pre>
@@ -34,7 +48,8 @@ npx sanshain require
 npx sanshain require --dry-run
 npx sanshain catalog
 npx sanshain catalog --trunk
-npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</code></pre>
+npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)
+npx sanshain compatibility           # what in the local specs breaks a Consumer (2.11.0)</code></pre>
 <ul>
   <li>
     <strong><code>provide</code></strong> uploads every entry of <code>provide</code> and
@@ -61,6 +76,12 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
     <code>method</code> when that changes). Only those values change; comments, order and
     formatting stay. It never commits: the change is a diff to review. It has no options of its own
     and no <code>--dry-run</code>; see <a href="#upgrade">The upgrade command</a>.
+  </li>
+  <li>
+    <strong><code>compatibility</code></strong> (since 2.11.0, needs Sanshain Service 2.22.0)
+    sends every spec a provide would send to <code>POST /compatibility-report</code> and prints the
+    report, without providing; see <a href="#compatibility">The compatibility command</a>. It has
+    no options of its own and no <code>--dry-run</code>.
   </li>
 </ul>
 <p>
@@ -155,7 +176,7 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
       <dt>Since</dt>
       <dd>2.3.0</dd>
     </dl>
-    <p class="option-meaning">Provide as GA. <code>SANSHAIN_GA=false</code> keeps a snapshot even under <code>autoGa</code>.</p>
+    <p class="option-meaning">Provide as GA (<code>compatibility</code>: check as GA). <code>SANSHAIN_GA=false</code> keeps a snapshot even under <code>autoGa</code>.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -309,7 +330,7 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
       <dt>Since</dt>
       <dd>2.3.0 (variable and field 1.0.0)</dd>
     </dl>
-    <p class="option-meaning">Turn failed calls, and a missing or broken <code>sanshain.yaml</code>, into warnings, exit 0.</p>
+    <p class="option-meaning">Turn failed calls, and a missing or broken <code>sanshain.yaml</code>, into warnings, exit 0. For <code>compatibility</code> it softens a refused report, not a failed call.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -505,7 +526,7 @@ npx sanshain upgrade                 # moves the pins in sanshain.yaml (2.9.0)</
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning">Print the version (<code>2.10.0</code>) or the help.</p>
+    <p class="option-meaning">Print the version (<code>2.11.2</code>) or the help.</p>
   </div>
 </div>
 <p>
@@ -845,6 +866,14 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
   </li>
 </ul>
 <p>
+  <code>compatibility</code> (since 2.11.0) does not read strict mode: a missing
+  <code>serviceName</code> always fails it, and a <code>Sanshain-Warning</code> is printed but never
+  fails it. Best effort softens a refused report: <code>⚠ Sanshain would refuse &lt;file&gt;</code>,
+  then <code>Continuing (best effort)</code>, exit 0 (from <code>bestEffort: true</code> in
+  <code>sanshain.yaml</code> since 2.11.1). It does not soften a failed call or an unreadable spec
+  file. See <a href="#compatibility">The compatibility command</a>.
+</p>
+<p>
   Without strict mode, each warning Sanshain sends is printed on its own line, starting with a
   warning sign, and the build carries on. An upgrade proposal on a require (see
   <a href="#upgrade">The upgrade command</a>) is information, not a warning: a strict build does
@@ -872,7 +901,14 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
         <code>Provide rejected by the version rules (409): &lt;reason&gt;</code>, then
         <code>Publish as &lt;proposed version&gt; — update info.version in &lt;file&gt;</code> (for
         proto: <code>the '// sanshain-version:' comment</code>). Exit 1. The client never edits
-        the spec file. What counts as breaking: <a href="../compatibility.html">Backward compatibility</a>.
+        the spec file. Since 2.11.0, when the <code>rule</code> is <code>breaking_without_major</code>
+        or <code>immutable_ga</code>, the compatibility report of the spec follows the error on stderr,
+        in the lines of <a href="#compatibility">The compatibility command</a>, also under best
+        effort; when that call fails, one warning
+        <code>⚠ No compatibility report: &lt;reason&gt;</code> takes its place, and from a service
+        without the report <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs
+        2.22.0)</code>. The 409 stays the error. What counts as breaking:
+        <a href="../compatibility.html">Backward compatibility</a>.
       </td>
     </tr>
     <tr>
@@ -991,6 +1027,22 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 npx sanshain provide</code></pre>
         softens only a missing or broken <code>sanshain.yaml</code>. A require or endpoint of the
         plan that the client cannot find in the file (e.g. <code>require 2 is not in
         sanshain.yaml</code>) fails before anything is written.
+      </td>
+    </tr>
+    <tr>
+      <td>Service too old for <code>compatibility</code> (before 2.22.0)</td>
+      <td>
+        A <code>404</code> on <code>POST /compatibility-report</code>: it warns once
+        <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> and exits 0.
+      </td>
+    </tr>
+    <tr>
+      <td>Failed <code>compatibility</code></td>
+      <td>
+        <code>Error during compatibility: &lt;reason&gt;</code>, exit 1, also under best effort, which
+        softens only a refused report and a missing or broken <code>sanshain.yaml</code>. A refused
+        report exits 1 after all specs are reported:
+        <code>Error during compatibility: Sanshain would refuse &lt;file&gt;</code>.
       </td>
     </tr>
     <tr>
@@ -1153,6 +1205,80 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;upgrade&gt; breaks none of 
   </li>
 </ul>
 
+<h2 id="compatibility">The compatibility command</h2>
+<p>
+  Since 2.11.0, <code>npx sanshain compatibility</code> asks Sanshain Service 2.22.0 what in the
+  local specs would break a Consumer, without providing them. It reads <code>sanshain.yaml</code>
+  (also with <code>-c</code>) and takes the specs a provide would send: the <code>file</code> of the
+  single <code>provide</code> entry and of each <code>provides</code> entry (with its
+  <code>apiType</code>, <code>openapi</code> by default), and the older
+  <code>openApiFile</code>, <code>asyncApiFile</code> and <code>protoFile</code> keys. An entry with
+  <code>retired: true</code> is skipped. For each spec, in that order, it sends
+  <code>producername</code>, <code>api_type</code> (<code>grpc</code> as <code>proto</code>), the
+  content with LF line endings and the stability to <code>POST /compatibility-report</code>, which
+  records nothing, so a read-only token is enough (see
+  <a href="../compatibility.html#report">The report</a>). It sends no stream, origin or
+  annotations.
+</p>
+<ul>
+  <li>
+    The stability is the one a provide would have: <code>--ga</code>, <code>SANSHAIN_GA</code>,
+    then <code>autoGa: true</code> with <code>--trunk</code> or <code>--tag</code> (or their
+    variables), else snapshot. Trunk and tag count only for <code>autoGa</code>; they are not sent.
+  </li>
+  <li>
+    <code>serviceName</code> is required, also without strict mode:
+    <code>Error during compatibility: serviceName is required (in sanshain.yaml or via
+    SANSHAIN_SERVICE_NAME)</code>, exit 1.
+  </li>
+  <li>
+    No spec to check: <code>Sanshain: sanshain.yaml has no provide to check.</code>, no call,
+    exit 0.
+  </li>
+</ul>
+<p>Each report is printed on stdout, in this order:</p>
+<pre><code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;) from &lt;file&gt;: accepted
+Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;) from &lt;file&gt;: refused (&lt;rule&gt;)
+Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
+&lt;explanation&gt;
+&lt;kind&gt; &lt;location&gt;: &lt;message&gt;
+&lt;proposal text&gt;
+&lt;proposal yaml&gt;</code></pre>
+<p>
+  The first line is one of the two; <code>&lt;file&gt;</code> is the path as written in
+  <code>sanshain.yaml</code>. The <code>Compared with</code> line appears only when the report has a
+  baseline, the rule and the impact only when the report names them. Then the explanation, one line
+  per break, and for OpenAPI the text and YAML of each proposal, line by line. Control characters
+  the service sends are printed as <code>?</code>. A <code>Sanshain-Warning</code> is printed as
+  <code>⚠ &lt;text&gt;</code> and never fails the command, also under strict mode.
+</p>
+<ul>
+  <li>
+    Every spec is reported first. If Sanshain would refuse one, the command then fails:
+    <code>Error during compatibility: Sanshain would refuse &lt;file&gt;, &lt;file&gt;</code>,
+    exit 1. Under best effort it prints <code>⚠ Sanshain would refuse &lt;file&gt;</code>, then
+    <code>Continuing (best effort)</code>, and exits 0. Best effort is <code>--best-effort</code>,
+    <code>SANSHAIN_BEST_EFFORT</code> or, since 2.11.1, <code>bestEffort: true</code> in
+    <code>sanshain.yaml</code>; <code>SANSHAIN_BEST_EFFORT=false</code> overrides the file.
+  </li>
+  <li>
+    All accepted: exit 0.
+  </li>
+  <li>
+    A service before 2.22.0 answers <code>404</code>: it warns once
+    <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, asks for no
+    further spec and exits 0.
+  </li>
+  <li>
+    A failed call (any other error status, a network error, an answer that is no report:
+    <code>Sanshain answered no compatibility report: &lt;body&gt;</code>) and a spec file that cannot
+    be read (<code>Cannot read spec file &lt;absolute path&gt;: &lt;reason&gt;</code>) print
+    <code>Error during compatibility: &lt;reason&gt;</code> and exit 1, also under best effort. A
+    missing or broken <code>sanshain.yaml</code> behaves as for the other commands, with the prefix
+    <code>Error during compatibility</code>.
+  </li>
+</ul>
+
 <h2 id="library">The library</h2>
 <p>
   The package entry exports the client, the cache, the configuration helpers and the CLI program.
@@ -1177,7 +1303,9 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;upgrade&gt; breaks none of 
         <code>requireBundle(payload, compression, etag?, format?)</code> and
         <code>pushCatalog(systemname, catalogInfoYaml, stream?, compression, annotations?)</code>,
         and since 2.9.0 <code>upgradePlan(requires)</code> (the upgrade plan, or
-        <code>null</code> from a service without one).
+        <code>null</code> from a service without one), and since 2.11.0
+        <code>compatibilityReport({producername, api_type?, content, stability?})</code> (the
+        compatibility report, or <code>null</code> from a service without one).
         <code>takeWarnings()</code> returns the <code>Sanshain-Warning</code> values received so
         far and clears them; <code>takeUpgrades()</code> does the same for the
         <code>X-Sanshain-Upgrade</code> proposals of requires (since 2.9.0).
@@ -1186,8 +1314,8 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;upgrade&gt; breaks none of 
     <tr>
       <td><code>VersionConflictError</code>, <code>UnknownVersionError</code>, <code>AbsentEndpointError</code></td>
       <td>
-        Thrown for <code>409</code> (with <code>proposedVersion</code>), <code>404</code> and
-        <code>410</code>.
+        Thrown for <code>409</code> (with <code>proposedVersion</code>, and since 2.11.0
+        <code>rule</code> from Sanshain Service 2.22.0), <code>404</code> and <code>410</code>.
       </td>
     </tr>
     <tr>
@@ -1223,6 +1351,13 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;upgrade&gt; breaks none of 
       </td>
     </tr>
     <tr>
+      <td><code>REPORTED_RULES</code></td>
+      <td>
+        Since 2.11.0, the rules after which a refused provide prints the compatibility report:
+        <code>breaking_without_major</code> and <code>immutable_ga</code>.
+      </td>
+    </tr>
+    <tr>
       <td><code>program</code>, <code>StrictFailure</code></td>
       <td>The commander program behind the CLI, and the error type of a strict failure.</td>
     </tr>
@@ -1231,7 +1366,8 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;upgrade&gt; breaks none of 
 <p>
   The payload and result types (<code>ProvidePayload</code>, <code>ProvideResponseBody</code>,
   <code>RequireResult</code>, <code>Stream</code>, <code>Origin</code>, <code>Annotation</code>,
-  <code>UpgradeProposal</code>, <code>PlannedUpgrade</code> and more) ship as TypeScript
+  <code>UpgradeProposal</code>, <code>PlannedUpgrade</code>, <code>CompatibilityReport</code> and
+  more) ship as TypeScript
   declarations.
 </p>
 <pre><code>const { SanshainClient, VersionConflictError } = require('sanshain');
@@ -1275,7 +1411,7 @@ async function publish(spec) {
       <td><code>command</code></td>
       <td>yes</td>
       <td>—</td>
-      <td><code>provide</code>, <code>require</code> or <code>catalog</code></td>
+      <td><code>provide</code>, <code>require</code>, <code>catalog</code> or, since 2.11.2, <code>compatibility</code>; split into words, so <code>--best-effort compatibility</code> works too</td>
     </tr>
     <tr>
       <td><code>token</code></td>
@@ -1339,11 +1475,11 @@ async function publish(spec) {
     The build and pull-request URLs come from GitHub's own variables. The Action has no outputs.
   </li>
   <li>
-    The Action's <code>action.yml</code> still pins <code>sanshain@2.8.0</code>, and its
-    <code>command</code> input names <code>provide</code>, <code>require</code> or
-    <code>catalog</code>. Until the pin is raised, nothing of 2.9.0 or 2.10.0 runs through the Action:
-    no <code>upgrade</code>, no tag on the catalog push, no upgrade proposal on a require and no
-    <code>outputFile</code> or refusal of two entries writing one file. Run the CLI for those.
+    The Action's <code>action.yml</code> pins <code>sanshain@2.11.1</code> (since 2.11.2), so everything up to 2.11.1 runs through the Action, the
+    <code>compatibility</code> command and the report after a refused provide included. With
+    <code>command: compatibility</code> the inputs <code>token</code>, <code>ga</code>,
+    <code>trunk</code>, <code>tag</code> and <code>working-directory</code> apply;
+    <code>tickets</code> and <code>note</code> have no effect.
   </li>
 </ul>
 
@@ -1376,6 +1512,13 @@ async function publish(spec) {
       SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}</code></pre>
 <p class="example-caption">GitHub Actions, a pull-request check with the CLI (the Action has no dry run)</p>
 <pre><code>  - run: npx sanshain provide --dry-run
+    env:
+      SANSHAIN_URL: ${{ vars.SANSHAIN_URL }}
+      SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}</code></pre>
+<p class="example-caption">GitHub Actions, a pull-request compatibility check with the Action</p>
+<pre><code>  - uses: paxel/sanshain-js@summer
+    with:
+      command: compatibility
     env:
       SANSHAIN_URL: ${{ vars.SANSHAIN_URL }}
       SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}</code></pre>
@@ -1420,4 +1563,4 @@ async function publish(spec) {
     }
 }</code></pre>
 
-<p class="checked">Checked against v2.13.0 and sanshain 2.10.0.</p>
+<p class="checked">Checked against v2.22.1 and sanshain 2.11.2.</p>

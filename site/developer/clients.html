@@ -10,6 +10,16 @@
   <a href="clients/conan.html">Conan</a>.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.1</p>
+  <ul>
+    <li>
+      The clients' releases with the compatibility command, which reports what a provide would
+      break before it runs (<a href="#what-every-client-has-in-common">What every client has in common</a>).
+    </li>
+  </ul>
+</div>
+
 <h2>The clients at a glance</h2>
 <table id="clients">
   <thead>
@@ -26,9 +36,9 @@
     <tr>
       <td><code>maven</code></td>
       <td><a href="https://github.com/paxel/sanshain-maven-plugin">sanshain-maven-plugin</a></td>
-      <td><code>2.8.0</code></td>
+      <td><code>2.9.0</code></td>
       <td>
-        <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.8.0</code> in <code>pom.xml</code>
+        <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.9.0</code> in <code>pom.xml</code>
       </td>
       <td><code>mvn sanshain:provide</code></td>
       <td><code>mvn sanshain:require</code></td>
@@ -36,7 +46,7 @@
     <tr>
       <td><code>cargo</code></td>
       <td><a href="https://github.com/paxel/sanshain-rs">cargo-sanshain</a></td>
-      <td><code>4.3.0</code></td>
+      <td><code>4.4.0</code></td>
       <td><code>cargo install cargo-sanshain</code></td>
       <td><code>cargo sanshain provide</code></td>
       <td><code>cargo sanshain require</code></td>
@@ -44,7 +54,7 @@
     <tr>
       <td><code>go</code></td>
       <td><a href="https://github.com/paxel/sanshain-go">sanshain-go</a></td>
-      <td><code>2.9.0</code></td>
+      <td><code>2.10.0</code></td>
       <td><code>go install github.com/paxel/sanshain-go/v2/cmd/sanshain-go@latest</code></td>
       <td><code>sanshain-go provide</code></td>
       <td><code>sanshain-go require</code></td>
@@ -52,7 +62,7 @@
     <tr>
       <td><code>npm</code></td>
       <td><a href="https://github.com/paxel/sanshain-js">sanshain</a></td>
-      <td><code>2.10.0</code></td>
+      <td><code>2.11.2</code></td>
       <td><code>npm install --save-dev sanshain</code></td>
       <td><code>npx sanshain provide</code></td>
       <td><code>npx sanshain require</code></td>
@@ -60,7 +70,7 @@
     <tr>
       <td><code>conan</code></td>
       <td><a href="https://github.com/paxel/sanshain-conan">sanshain-conan</a></td>
-      <td><code>2.8.0</code></td>
+      <td><code>2.9.0</code></td>
       <td><code>pip install sanshain-conan</code></td>
       <td><code>sanshain-conan provide</code></td>
       <td><code>sanshain-conan require</code></td>
@@ -80,10 +90,22 @@
     versioned on its own and is at 4.x). The catalog push and <code>format: openapi</code> need
     Sanshain Service 2.4.0 or later, the origin of a provide 2.9.0 or later, annotations 2.13.0 or
     later, the git branch and the require-set hash 2.18.0 or later (an older service refuses them;
-    the client warns and sends the call again without them); everything else works with any 2.x
-    service.
+    the client warns and sends the call again without them), the compatibility command 2.22.0 or
+    later (an older service has no report: the client warns once and exits 0); everything else
+    works with any 2.x service.
   </li>
   <li><strong>Three commands</strong>: provide, require, catalog, each a separate step.</li>
+  <li>
+    <strong>The compatibility command</strong> (Maven 2.9.0, cargo-sanshain 4.4.0, sanshain-go
+    2.10.0, sanshain 2.11.0, sanshain-conan 2.9.0) asks
+    <a href="compatibility.html#report"><code>POST /compatibility-report</code></a> for every spec a
+    provide would send, with the stability the provide would have, and prints each report: whether
+    Sanshain would accept it, what breaks against which GA, and for OpenAPI the proposals. It
+    provides nothing and fails the build when a spec would be refused; best effort, also
+    <code>bestEffort: true</code> in <code>sanshain.yaml</code>, turns that into a warning. A
+    provide refused with <code>breaking_without_major</code> or <code>immutable_ga</code> prints
+    the same report after the error.
+  </li>
   <li>
     <strong>The ga switch</strong>: every provide is a
     <a href="../start/glossary.html#snapshot">snapshot</a> unless <code>SANSHAIN_GA=true</code> (or
@@ -155,12 +177,14 @@
 <p>
   <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>, artifact
   <code>io.github.paxel.sanshain:sanshain-maven-plugin</code> on Maven Central, Java 11 or later.
-  Three goals, all bound to the <code>initialize</code> phase by default:
+  Three goals, all bound to the <code>initialize</code> phase by default, and since 2.9.0
+  <code>compatibility</code>, run on its own:
 </p>
 <pre><code>mvn sanshain:provide     # snapshot
 mvn sanshain:provide -Dsanshain.ga=true
 mvn sanshain:require
-mvn sanshain:catalog</code></pre>
+mvn sanshain:catalog
+mvn sanshain:compatibility     # what a provide would break, without providing</code></pre>
 <p>
   Configuration comes from <code>sanshain.yaml</code>, overridable by Maven properties
   (<code>-Dsanshain.url</code>, <code>-Dsanshain.token</code>, <code>-Dsanshain.ga</code>,
@@ -191,6 +215,7 @@ cargo sanshain provide        # snapshot (the default)
 cargo sanshain provide --ga   # immutable GA
 cargo sanshain require        # download the pinned snippets
 cargo sanshain catalog        # push catalog-info.yaml
+cargo sanshain compatibility  # what a provide would break, without providing
 cargo sanshain provide --tickets PAY-12 --note "card refunds"</code></pre>
 <p>
   The flags of each command, the configuration it reads, the failure modes, CI recipes and the
@@ -212,6 +237,7 @@ sanshain-go --trunk provide      # or SANSHAIN_TRUNK=true
 sanshain-go --tag R1 provide     # or SANSHAIN_TAG=R1
 sanshain-go require
 sanshain-go catalog
+sanshain-go compatibility        # what a provide would break, without providing
 sanshain-go -tickets PAY-12 -note "card refunds" provide</code></pre>
 <p>
   <code>--config path/to/sanshain.yaml</code> points it at another file; <code>strict: true</code>
@@ -232,6 +258,7 @@ npx sanshain provide --ga
 npx sanshain provide --trunk  # or --tag R1
 npx sanshain require
 npx sanshain catalog
+npx sanshain compatibility       # what a provide would break, without providing
 npx sanshain provide --dry-run   # validate only, e.g. on a pull request
 npx sanshain provide --tickets PAY-12 --note "card refunds"</code></pre>
 <p>
@@ -242,7 +269,7 @@ npx sanshain provide --tickets PAY-12 --note "card refunds"</code></pre>
   wins over the file.
 </p>
 <p>
-  The Action wraps the CLI. Its inputs are <code>command</code> (provide, require or catalog),
+  The Action wraps the CLI. Its inputs are <code>command</code> (provide, require, catalog, or since 2.11.2 compatibility),
   <code>token</code> (or the <code>SANSHAIN_TOKEN</code> secret in the environment),
   <code>ga</code>, <code>trunk</code>, <code>tag</code>, <code>tickets</code>, <code>note</code> and
   <code>working-directory</code>; the build and pull-request URLs come from GitHub's own variables:
@@ -281,7 +308,8 @@ class MyProject(ConanFile):
   Providing runs from the CLI, after the tests: <code>sanshain-conan provide</code> (or
   <code>python3 -m sanshainconan.cli provide</code>), with <code>--ga</code>, <code>--trunk</code>,
   <code>--tag</code>, <code>--best-effort</code> and the origin flags <code>--build-url</code>,
-  <code>--change-url</code>, <code>--tickets</code> and <code>--note</code>. The
+  <code>--change-url</code>, <code>--tickets</code> and <code>--note</code>;
+  <code>sanshain-conan compatibility</code> prints what a provide would break, without providing. The
   <code>conanfile.py</code> integration reads the <code>SANSHAIN_*</code> variables only.
   <code>strict: true</code> in <code>sanshain.yaml</code> turns on strict mode. The CLI's flags go
   before the command. Every flag and variable, the precedence, what the
@@ -300,4 +328,4 @@ class MyProject(ConanFile):
   <code>api.yaml</code> in the repository is the OpenAPI document to generate a client from.
 </p>
 
-<p class="checked">Checked against v2.10.0.</p>
+<p class="checked">Checked against v2.22.1.</p>

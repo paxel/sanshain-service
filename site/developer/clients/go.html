@@ -1,11 +1,25 @@
-<!-- page: title="Go client" track="developer" order=3.3 summary="The sanshain-go CLI: install, the provide, require, catalog and upgrade commands, every flag, variable and sanshain.yaml field it reads with its precedence, stability and streams, origin, annotations, the ETag state file, strict mode and best effort, failure modes, go generate wiring and CI recipes." -->
+<!-- page: title="Go client" track="developer" order=3.3 summary="The sanshain-go CLI: install, the provide, require, catalog, upgrade and compatibility commands, every flag, variable and sanshain.yaml field it reads with its precedence, stability and streams, origin, annotations, the ETag state file, strict mode and best effort, failure modes, go generate wiring and CI recipes." -->
 <p class="lede">
   <code>sanshain-go</code> is the command-line client for Go projects: it reads
   <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and calls provide, require, the
-  catalog push and the upgrade plan. This page documents version <code>2.9.0</code> from
-  <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a>. The Since line of each
-  option names the client version an option arrived in.
+  catalog push, the upgrade plan and the compatibility report. This page documents version
+  <code>2.10.0</code> from <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a>.
+  The Since line of each option names the client version an option arrived in.
 </p>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.1</p>
+  <ul>
+    <li>
+      sanshain-go 2.10.0: the <code>compatibility</code> command prints what each spec breaks,
+      without providing it, and exits 1 when a provide would be refused (<a href="#commands">Commands</a>).
+    </li>
+    <li>
+      sanshain-go 2.10.0: a provide refused with rule <code>breaking_without_major</code> or
+      <code>immutable_ga</code> prints the compatibility report on stderr after the error
+      (<a href="#failure-modes">Failure modes</a>).
+    </li>
+  </ul>
+</div>
 
 <h2 id="install">Install</h2>
 <pre><code>go install github.com/paxel/sanshain-go/v2/cmd/sanshain-go@latest</code></pre>
@@ -22,10 +36,11 @@
     binaries need macOS 12 or later.
   </li>
   <li>The command is <code>sanshain-go</code>; <code>sanshain-go --version</code> prints
-    <code>sanshain-go 2.9.0</code>.</li>
+    <code>sanshain-go 2.10.0</code>.</li>
   <li>Client 2.x speaks Sanshain Service 2.x. The catalog push and <code>format: openapi</code> need
     2.4.0 or later, the origin 2.9.0, annotations 2.13.0, the git branches and the require-set
-    hash 2.18.0, the catalog push's tag and <code>upgrade</code> 2.20.0; against an older service
+    hash 2.18.0, the catalog push's tag and <code>upgrade</code> 2.20.0, <code>compatibility</code>
+    2.22.0; against an older service
     the client reacts as described under <a href="#failure-modes">Failure modes</a>.</li>
 </ul>
 
@@ -49,6 +64,7 @@ sanshain-go --set ID=42 provide      # fills {{ID}} in the annotations
 sanshain-go require
 sanshain-go catalog
 sanshain-go upgrade                  # moves the pins in sanshain.yaml (2.8.0)
+sanshain-go compatibility            # what each spec breaks, without providing (2.10.0)
 sanshain-go --config deploy/sanshain.yaml require</code></pre>
 <ul>
   <li>
@@ -126,11 +142,42 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
     <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> and
     exits 0.
   </li>
+  <li>
+    <strong><code>compatibility</code></strong> (since 2.10.0, needs Sanshain Service 2.22.0) asks
+    the <a href="../compatibility.html#report">compatibility report</a> for every file of every
+    <code>provides</code> entry (OpenAPI, AsyncAPI, proto) and provides nothing; a
+    <code>retired: true</code> entry is skipped. Each file goes to
+    <code>POST /compatibility-report</code> with <code>producername</code>, <code>api_type</code>,
+    <code>content</code> (CRLF sent as LF) and <code>stability</code>, and nothing else: no stream,
+    no origin, no annotations. Sanshain records nothing, so a read-only token may ask. The stability
+    is the one a provide would have: <code>--ga</code>, <code>SANSHAIN_GA</code>,
+    <code>autoGa: true</code> with a declared stream, else snapshot (see
+    <a href="#precedence">Precedence</a>). For each file the client prints
+    <code>Checking &lt;api type&gt; &lt;serviceName&gt; (stability: &lt;stability&gt;) at &lt;url&gt;...</code>,
+    then on stdout:
+    <pre><code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;) from &lt;file&gt;: accepted
+Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
+&lt;explanation&gt;
+  &lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code></pre>
+    A refused spec ends its first line in <code>refused (&lt;rule&gt;)</code>. The
+    <code>Compared with</code> line comes only when there is a GA to compare with, its
+    <code>impact</code> part only when the report has one, the explanation only when it is not
+    empty, and one indented line per break. For OpenAPI each proposal follows: its text, then its
+    YAML as the service sent it. When every spec is accepted the command exits 0. When one would be
+    refused, it reports all of them first and then fails with
+    <code>a provide would be refused for &lt;file&gt;, &lt;file&gt;</code>, exit 1 (with best
+    effort <code>Warning: …</code>, exit 0). Against a service before 2.22.0 (a <code>404</code>)
+    it prints <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> once
+    and exits 0. Without a spec file it prints
+    <code>⚠ No specification files found to report on. Skipping. Set strict: true to fail in this case.</code>
+    and exits 0. The command has no flags of its own.
+  </li>
 </ul>
 <p>
   There is no dry run: this client never sends <code>dry_run</code>. A pull-request pipeline that
   wants the checks without storing anything calls the route with <code>curl</code>, see
   <a href="../ci-integration.html#dry-runs-for-pull-requests">Dry runs for pull requests</a>.
+  Since 2.10.0 <code>compatibility</code> runs the version rules without providing.
 </p>
 
 <h2 id="options">Options</h2>
@@ -217,7 +264,7 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning">Gzip the request body of provide, bundle and catalog push. Single requires and retires are never compressed.</p>
+    <p class="option-meaning">Gzip the request body of provide, bundle, catalog push and (since 2.10.0) compatibility report. Single requires and retires are never compressed.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>--ga</code></p>
@@ -231,7 +278,7 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Provide as immutable GA; <code>--ga=false</code> or <code>SANSHAIN_GA=false</code> keeps a snapshot despite <code>autoGa</code>.</p>
+    <p class="option-meaning">Provide as immutable GA (<code>compatibility</code> checks as GA); <code>--ga=false</code> or <code>SANSHAIN_GA=false</code> keeps a snapshot despite <code>autoGa</code>.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -259,7 +306,7 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">This build is trunk's: provides, requires and the catalog push feed the main graph.</p>
+    <p class="option-meaning">This build is trunk's: provides, requires and the catalog push feed the main graph. <code>compatibility</code> sends no stream; there it counts only for <code>autoGa</code>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>--tag &lt;branch&gt;</code></p>
@@ -273,7 +320,7 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dt>Since</dt>
       <dd>2.1.0</dd>
     </dl>
-    <p class="option-meaning">This build belongs to a sanshain-branch (release or hotfix pipeline). Sent on the catalog push since 2.8.0.</p>
+    <p class="option-meaning">This build belongs to a sanshain-branch (release or hotfix pipeline). Sent on the catalog push since 2.8.0. <code>compatibility</code> sends no stream; there it counts only for <code>autoGa</code>.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>--build-url &lt;url&gt;</code></p>
@@ -581,7 +628,7 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Print <code>sanshain-go 2.9.0</code> and exit, before any configuration is read.</p>
+    <p class="option-meaning">Print <code>sanshain-go 2.10.0</code> and exit, before any configuration is read.</p>
   </div>
 </div>
 <p>
@@ -706,7 +753,8 @@ sanshain-go --ga=false --trunk provide   # trunk, but a snapshot despite autoGa<
     The <a href="../../start/glossary.html#stream">stream</a> applies to <code>provide</code> and
     <code>require</code>, and to <code>catalog</code>: since 2.8.0 a tag build's catalog push sends
     its tag, which Sanshain Service 2.20.0 keeps in that sanshain-branch (an older service gets the
-    push again without it, with a warning).
+    push again without it, with a warning). <code>compatibility</code> sends no stream; a declared
+    stream only makes it check as GA under <code>autoGa: true</code>.
   </li>
   <li>
     Trunk and a tag together: the client prints
@@ -782,7 +830,7 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
     The check runs for every command, also for an entry the command would not send.</li>
   <li><code>provide</code> sends both scopes; <code>require</code> (the <code>annotations</code>
     query parameter), the bundle and <code>catalog</code> send the <code>system</code> entries; a
-    retire and <code>upgrade</code> send none.</li>
+    retire, <code>upgrade</code> and <code>compatibility</code> send none.</li>
   <li>A service before 2.13.0 refuses them; the client repeats the call without them, sends none for
     the rest of the run and prints once on stderr
     <code>⚠ Sanshain Service before 2.13.0 does not take annotations; sending without them</code>.</li>
@@ -827,16 +875,19 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
 </p>
 <ul>
   <li><code>⚠ No serviceName configured. Skipping provide. Set strict: true to fail in this case.</code>
-    (also <code>require</code>, <code>catalog</code>)</li>
+    (also <code>require</code>, <code>catalog</code>, <code>compatibility</code>)</li>
   <li><code>⚠ No provide configuration found in sanshain.yaml. Skipping. Set strict: true to fail in this case.</code></li>
   <li><code>⚠ No requires configured in sanshain.yaml. Skipping. Set strict: true to fail in this case.</code></li>
   <li><code>⚠ No catalogInfo in sanshain.yaml - skipping catalog.</code></li>
+  <li><code>⚠ No specification files found to report on. Skipping. Set strict: true to fail in this case.</code>
+    (<code>compatibility</code>, since 2.10.0)</li>
 </ul>
 <p>
   Under strict mode these fail instead, with <code>serviceName is required (in sanshain.yaml or via
   environment)</code>, <code>no provide configuration found in sanshain.yaml</code>,
-  <code>no requires configured in sanshain.yaml</code> and
-  <code>strict: sanshain.yaml has no catalogInfo</code> (the catalog checks only
+  <code>no requires configured in sanshain.yaml</code>,
+  <code>strict: sanshain.yaml has no catalogInfo</code> and
+  <code>no specification files found to report on</code> (the catalog checks only
   <code>serviceName</code> and <code>catalogInfo</code>). Strict mode also fails on:
 </p>
 <ul>
@@ -861,6 +912,11 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
   error status, a network error) or an unreadable spec or catalog file then prints
   <code>Warning: &lt;error&gt;</code>, and the command goes on with the next
   <code>provides</code> or <code>requires</code> entry and exits 0.
+  <code>compatibility</code> follows it: a failed report call is a warning and the next file is
+  reported, and a refusal prints
+  <code>Warning: a provide would be refused for &lt;file&gt;</code> and exits 0. Under strict mode a
+  <code>Sanshain-Warning</code> on a report fails it, as on any call; the older-service notice
+  <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> never fails.
 </p>
 <p>
   A <code>sanshain.yaml</code> that is missing, cannot be read or does not load (invalid YAML,
@@ -883,7 +939,8 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
   The client prints <code>Error: &lt;message&gt;</code> and exits 1, or with best effort
   <code>Warning: &lt;message&gt;</code> and exits 0. A malformed flag, such as <code>--set AREA</code>
   without <code>=</code>, exits 2 with the usage. Messages and <code>⚠</code> lines go to stdout;
-  only the unknown-field notice and the "Sanshain Service before …" notices go to stderr.
+  only the unknown-field notice, the "Sanshain Service before …" notices and the compatibility
+  report after a refused provide go to stderr.
 </p>
 <table>
   <thead>
@@ -899,7 +956,15 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
         <code>&lt;server message&gt;</code> and
         <code>Publish as &lt;version&gt; — update info.version in &lt;file&gt; and re-run</code>
         (for proto: <code>the // sanshain-version comment</code>). The spec file is never changed.
-        Exit 1.
+        Since 2.10.0, when the rule is <code>breaking_without_major</code> or
+        <code>immutable_ga</code>, the client asks
+        <a href="../compatibility.html#report">the compatibility report</a> (Sanshain Service 2.22.0)
+        and prints it on stderr after the error, in the form of the <code>compatibility</code>
+        command. When that call fails it prints
+        <code>⚠ No compatibility report: &lt;reason&gt;</code> instead (a service before 2.22.0:
+        <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>); the
+        <code>409</code> stays the error, and a warning on the report call does not fail a strict
+        build. Exit 1.
       </td>
     </tr>
     <tr>
@@ -996,6 +1061,22 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
         A <code>404</code> on the upgrade plan prints
         <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>.
         Exit 0.
+      </td>
+    </tr>
+    <tr>
+      <td>Service before 2.22.0: <code>compatibility</code></td>
+      <td>
+        A <code>404</code> on the report prints
+        <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> once; no
+        further file is asked. Exit 0, also under strict mode.
+      </td>
+    </tr>
+    <tr>
+      <td>Compatibility report refused</td>
+      <td>
+        Any other error status:
+        <code>compatibility report failed with status &lt;code&gt;: &lt;error&gt;</code>. Exit 1,
+        or a warning under best effort and the next file is reported.
       </td>
     </tr>
     <tr>
@@ -1156,6 +1237,17 @@ SANSHAIN_URL=https://sanshain.example.com SANSHAIN_TOKEN=san_… go generate ./.
     SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}
     SANSHAIN_TRUNK: ${{ github.ref == 'refs/heads/main' }}
     SANSHAIN_GA: ${{ github.ref == 'refs/heads/main' &amp;&amp; 'true' || '' }}</code></pre>
+<p class="example-caption">GitHub Actions, pull request check (client 2.10.0, service 2.22.0)</p>
+<pre><code>- name: Sanshain Compatibility
+  if: github.event_name == 'pull_request'
+  run: sanshain-go --ga compatibility
+  env:
+    SANSHAIN_URL: ${{ vars.SANSHAIN_URL }}
+    SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}</code></pre>
+<p>
+  <code>--ga</code> checks the spec as the release would provide it; a read-only token is enough.
+  The step fails when a provide would be refused.
+</p>
 <p>
   The repository's own GitHub recipes, in
   <a href="https://github.com/paxel/sanshain-go/blob/summer/docs/integration.md">docs/integration.md</a>,
@@ -1220,4 +1312,4 @@ sanshain-provide:
   <code>CHANGE_URL</code> by itself.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-go 2.9.0.</p>
+<p class="checked">Checked against v2.22.1 and sanshain-go 2.10.0.</p>

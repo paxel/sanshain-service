@@ -1,12 +1,27 @@
-<!-- page: title="Conan client" track="developer" order=3.5 summary="The Conan client sanshain-conan: install, the provide, require, catalog and upgrade commands, every flag, variable and sanshain.yaml field it reads with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the conanfile.py helper and CI recipes." -->
+<!-- page: title="Conan client" track="developer" order=3.5 summary="The Conan client sanshain-conan: install, the provide, require, catalog, upgrade and compatibility commands, every flag, variable and sanshain.yaml field it reads with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the conanfile.py helper and CI recipes." -->
 <p class="lede">
-  <code>sanshain-conan</code> 2.8.0 is the client for Conan projects (C, C++): a Python package on
+  <code>sanshain-conan</code> 2.9.0 is the client for Conan projects (C, C++): a Python package on
   PyPI with a command line tool and a helper for <code>conanfile.py</code>. Its repository is
   <a href="https://github.com/paxel/sanshain-conan">paxel/sanshain-conan</a>. This page says what
   this client reads and how it behaves; what each <code>sanshain.yaml</code> field means for the
   service is in <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a>. The Since line of
   each option names the client version an option arrived in.
 </p>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.1</p>
+  <ul>
+    <li>
+      sanshain-conan 2.9.0: the <code>compatibility</code> command prints Sanshain's compatibility
+      report for every spec a provide would send, without providing, and exits 1 when a provide
+      would be refused (<a href="#commands">Commands</a>).
+    </li>
+    <li>
+      sanshain-conan 2.9.0: a provide refused with rule <code>breaking_without_major</code> or
+      <code>immutable_ga</code> prints the same report after the error
+      (<a href="#failure-modes">Failure modes</a>).
+    </li>
+  </ul>
+</div>
 
 <h2 id="install">Install</h2>
 <p>Install the package from PyPI into the same Python environment Conan runs in:</p>
@@ -36,8 +51,8 @@ class MyProject(ConanFile):
 
 <h2 id="commands">Commands</h2>
 <p>
-  There are four commands: <code>provide</code>, <code>require</code>, <code>catalog</code> and
-  <code>upgrade</code>.
+  There are five commands: <code>provide</code>, <code>require</code>, <code>catalog</code>,
+  <code>upgrade</code> and <code>compatibility</code>.
   Every flag belongs to the tool, not to the command, so flags go <strong>before</strong> the command.
   A flag after the command is refused with a usage error (exit code 2). If no command is given, the
   tool prints its help and exits 1.
@@ -55,6 +70,9 @@ sanshain-conan catalog
 
 # Move the pins in sanshain.yaml (2.7.0, needs Sanshain Service 2.20.0)
 sanshain-conan upgrade
+
+# Print what each provided spec breaks, without providing (2.9.0, needs Sanshain Service 2.22.0)
+sanshain-conan compatibility
 
 # The same tool as a module, with another config file
 python3 -m sanshainconan.cli --config build/sanshain.yaml provide</code></pre>
@@ -147,14 +165,49 @@ Sanshain: user-service 1.2.0 -&gt; 1.4.0 breaks none of your endpoints. Run 'san
     <code>⚠ Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> on standard
     error and exits 0.
   </li>
+  <li>
+    <strong>compatibility</strong> (2.9.0, needs Sanshain Service 2.22.0) sends every spec that
+    <code>provide</code> would send (the <code>provide</code> entry, then each
+    <code>provides</code> entry: <code>file</code>, <code>openApiFile</code>,
+    <code>asyncApiFile</code>, <code>protoFile</code>; retired entries are skipped) to
+    <code>POST /compatibility-report</code> (see
+    <a href="../compatibility.html#report">The report</a>). Nothing is provided or recorded. The
+    call carries <code>producername</code> (<code>serviceName</code>), <code>api_type</code>
+    (<code>grpc</code> as <code>proto</code>), the spec with CRLF line endings made LF, and the
+    stability a provide would have: GA with <code>--ga</code>, <code>SANSHAIN_GA</code> on, or
+    <code>autoGa: true</code> on a trunk or tag build, else snapshot (see
+    <a href="#precedence">Precedence</a>). It carries no stream, origin or annotations. The command
+    has no flags of its own. For each spec it prints
+    <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;)
+    from &lt;file&gt;: accepted</code> (or <code>refused (&lt;rule&gt;)</code>), then, when the
+    service compared it with a version,
+    <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code>, then the
+    explanation, one line <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code> per break, and
+    each proposal's text and YAML as the service sent them.
+    <pre><code>Compatibility of svc 1.0.0 (openapi, snapshot) from openapi.yaml: refused (breaking_without_major)
+Compared with 1.0.0 (ga), impact major
+The spec removes an operation consumers use.
+operation_removed DELETE /users/{id}: the operation is gone
+Keep v1 and add the change as /v2/users/{id}.
+/v2/users/{id}:
+  delete: {}</code></pre>
+    It exits 0 when every spec is accepted. A refused spec does not stop the others; the command
+    exits 1 at the end. A failed call (a missing spec file, <code>Unreadable spec (400): &lt;body&gt;</code>,
+    any other status) prints <code>✗ &lt;error&gt;</code> and stops with exit 1. Without
+    <code>provide</code> or <code>provides</code>, or with only retired entries, it prints nothing
+    and exits 0. A service before 2.22.0 has no report: the client prints
+    <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> once, asks for no
+    further spec and exits 0. Best effort and strict mode: see
+    <a href="#strict-and-best-effort">Strict mode and best effort</a>.
+  </li>
 </ul>
 <p>
   Every relative path in <code>sanshain.yaml</code> (<code>file</code>, <code>openApiFile</code>,
   <code>asyncApiFile</code>, <code>protoFile</code>, <code>outputDirectory</code>,
   <code>catalogInfo</code>) is resolved against the folder that holds <code>sanshain.yaml</code>;
   absolute paths stay absolute. Every call times out after 30 seconds. There is no dry run: this
-  client never sends <code>dry_run</code>. A pull-request check calls the route with
-  <code>curl</code> as in
+  client never sends <code>dry_run</code>. A pull-request check runs
+  <code>sanshain-conan compatibility</code> (2.9.0), or calls the route with <code>curl</code> as in
   <a href="../ci-integration.html#dry-runs-for-pull-requests">Dry runs for pull requests</a>.
 </p>
 
@@ -865,7 +918,7 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
 </p>
 <p>Without strict, missing configuration only skips, with a warning:</p>
 <ul>
-  <li><code>⚠ No serviceName configured. Skipping provide. Set strict: true to fail in this case.</code> (also <code>Skipping require.</code>)</li>
+  <li><code>⚠ No serviceName configured. Skipping provide. Set strict: true to fail in this case.</code> (also <code>Skipping require.</code>, and since 2.9.0 <code>Skipping compatibility.</code>)</li>
   <li><code>⚠ No provide configuration found in sanshain.yaml. Skipping. Set strict: true to fail in this case.</code></li>
   <li><code>⚠ No specification files found to provide. Skipping. Set strict: true to fail in this case.</code></li>
   <li><code>⚠ No requires configured in sanshain.yaml. Skipping. Set strict: true to fail in this case.</code></li>
@@ -880,7 +933,8 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
     <code>No specification files found to provide.</code>,
     <code>No requires configured in sanshain.yaml</code>,
     <code>strict: sanshain.yaml has no catalogInfo</code>. The <code>catalog</code> command checks
-    only <code>serviceName</code> and <code>catalogInfo</code>.
+    only <code>serviceName</code> and <code>catalogInfo</code>, the <code>compatibility</code>
+    command only <code>serviceName</code>.
   </li>
   <li>An unknown field. The report ends in <code>rejected (strict)</code>. Under best effort only
     when the file otherwise loads; a file that does not is broken (see below), and the report ends
@@ -917,6 +971,12 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   <li>
     On <code>catalog</code>, a failed push prints <code>⚠ &lt;error&gt;</code> and
     <code>Continuing (best effort)</code>.
+  </li>
+  <li>
+    On <code>compatibility</code> (2.9.0), a refused spec prints its report and
+    <code>Continuing (best effort)</code>; a failed call prints <code>✗ &lt;error&gt;</code> and
+    <code>Continuing (best effort)</code>, and the client goes on with the next spec. Under strict a
+    <code>Sanshain-Warning</code> on the report call fails the command, as above.
   </li>
 </ul>
 <p>
@@ -958,6 +1018,13 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
         <code>  Publish as &lt;proposed&gt; — update info.version in &lt;spec file&gt;</code> (for
         proto: <code>the // sanshain-version: marker</code>). Exits 1. The client never edits
         the spec file. What counts as breaking: <a href="../compatibility.html">Backward compatibility</a>.
+        Since 2.9.0, for rule <code>breaking_without_major</code> or <code>immutable_ga</code> the
+        client then asks for the <a href="../compatibility.html#report">compatibility report</a> of
+        the spec and prints it on standard error after the error, in the lines of the
+        <code>compatibility</code> command. If that call fails it prints
+        <code>⚠ No compatibility report: &lt;reason&gt;</code> instead (a service before 2.22.0:
+        <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>), also on
+        standard error. The <code>409</code> stays the error. Other rules ask for no report.
       </td>
     </tr>
     <tr>
@@ -1070,6 +1137,21 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
         <code>Error: Upgrade plan failed with status &lt;n&gt;: &lt;body&gt;</code> (an unreadable
         answer: <code>Error: Could not read the upgrade plan</code>), exit 1, or exit 0 under best
         effort. <code>sanshain.yaml</code> is unchanged.
+      </td>
+    </tr>
+    <tr>
+      <td><code>compatibility</code> against a service before 2.22.0</td>
+      <td>
+        <code>⚠ Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, exit 0.
+      </td>
+    </tr>
+    <tr>
+      <td><code>compatibility</code>: the report call fails</td>
+      <td>
+        <code>✗ Unreadable spec (400): &lt;body&gt;</code>, otherwise
+        <code>✗ Compatibility report failed with status &lt;n&gt;: &lt;body&gt;</code> (an unreadable
+        answer: <code>✗ Could not read the compatibility report</code>), exit 1, or exit 0 under best
+        effort.
       </td>
     </tr>
     <tr>
@@ -1193,7 +1275,11 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
     spec file raises unless <code>bestEffort</code> is set. A failed call (a <code>409</code>
     included) logs <code>Sanshain: &lt;error&gt;</code> and raises; with
     <code>bestEffort: true</code> it warns <code>Sanshain: &lt;error&gt;</code> and
-    <code>Sanshain: Continuing (best effort)</code> and goes on with the next entry. Providing is a publish step, so run it from the CLI in CI after the
+    <code>Sanshain: Continuing (best effort)</code> and goes on with the next entry. Since 2.9.0 a
+    <code>409</code> with rule <code>breaking_without_major</code> or <code>immutable_ga</code>
+    first logs the compatibility report as Conan warnings, each line as
+    <code>Sanshain: &lt;line&gt;</code>, before the error (if that call fails:
+    <code>Sanshain: No compatibility report: &lt;reason&gt;</code>). Providing is a publish step, so run it from the CLI in CI after the
     tests (<code>sanshain-conan provide</code>), not in a recipe method.
   </li>
   <li>
@@ -1205,6 +1291,10 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   <li>
     The helper has no <code>upgrade</code>: moving <code>sanshain.yaml</code> is the command's
     (<code>sanshain-conan upgrade</code>).
+  </li>
+  <li>
+    The helper has no <code>compatibility</code>: asking for the report without providing is the
+    command's (<code>sanshain-conan compatibility</code>).
   </li>
   <li>
     The helper has no skip checks for a missing <code>serviceName</code>, <code>provides</code> or
@@ -1248,6 +1338,9 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
       - run: sanshain-conan provide
         env:
           SANSHAIN_GA: ${{ github.ref == 'refs/heads/main' &amp;&amp; 'true' || '' }}</code></pre>
+<p class="example-caption">GitHub Actions: a pull request checks its specs without providing them (2.9.0)</p>
+<pre><code>      - run: sanshain-conan compatibility
+        if: github.event_name == 'pull_request'</code></pre>
 <p class="example-caption">GitLab CI</p>
 <pre><code>build:
   image: python:3.11
@@ -1285,4 +1378,4 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   A trunk build can push the catalog with <code>SANSHAIN_TRUNK=true sanshain-conan catalog</code>.
 </p>
 
-<p class="checked">Checked against v2.13.0 and sanshain-conan 2.8.0.</p>
+<p class="checked">Checked against v2.22.1 and sanshain-conan 2.9.0.</p>

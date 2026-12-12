@@ -1,19 +1,34 @@
 <!-- page: title="Rust client" track="developer" order=3.2 summary="The cargo-sanshain subcommand and the sanshain library: install, commands, every flag, variable and sanshain.yaml field with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the library API for build scripts, and CI recipes." -->
 <p class="lede">
   <code>cargo-sanshain</code> is the <code>cargo sanshain</code> subcommand, and
-  <code>sanshain</code> is the Rust library behind it. Both are at 4.3.0 and live in
+  <code>sanshain</code> is the Rust library behind it. Both are at 4.4.0 and live in
   <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>. The two crates always share
   one version number. Version 4.x speaks Sanshain Service 2.x. Under Options, the Since line of each
   option gives the client version it arrived in, as the repository's changelog names it.
 </p>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.1</p>
+  <ul>
+    <li>
+      cargo-sanshain 4.4.0: the <code>compatibility</code> command prints Sanshain's compatibility
+      report for every spec a provide would send, without providing, and fails when a provide would
+      be refused (<a href="#commands">Commands</a>).
+    </li>
+    <li>
+      cargo-sanshain 4.4.0: a provide refused as <code>breaking_without_major</code> or
+      <code>immutable_ga</code> prints the report after the error
+      (<a href="#failure-modes">Failure modes</a>).
+    </li>
+  </ul>
+</div>
 
 <h2 id="install">Install</h2>
 <pre><code>cargo install cargo-sanshain</code></pre>
 <p>
   Both crates need Rust 1.89 or later (edition 2024). CI builds and tests with 1.89. They are
   published on crates.io only; there are no prebuilt binaries. The subcommand runs as
-  <code>cargo sanshain</code> and has four commands: <code>provide</code>, <code>require</code>,
-  <code>catalog</code> and <code>upgrade</code>.
+  <code>cargo sanshain</code> and has five commands: <code>provide</code>, <code>require</code>,
+  <code>catalog</code>, <code>upgrade</code> and <code>compatibility</code>.
 </p>
 <p>A build that embeds the client, for example in <code>build.rs</code>, depends on the library instead:</p>
 <p class="example-caption"><code>Cargo.toml</code></p>
@@ -34,6 +49,11 @@ sanshain = "4"</code></pre>
     2.20.0. An older service gets the catalog push again without the tag and warns, sends no
     proposal, and leaves <code>upgrade</code> without a plan.
   </li>
+  <li>
+    <code>compatibility</code> and the report after a refused provide need 2.22.0. An older service
+    leaves <code>compatibility</code> without a report, with a warning, and a refused provide without
+    one.
+  </li>
   <li>Everything else works with any 2.x service.</li>
 </ul>
 
@@ -47,13 +67,16 @@ cargo sanshain require --trunk
 cargo sanshain catalog --trunk          # push catalog-info.yaml
 cargo sanshain provide --set AREA=7 --set ID=42
 cargo sanshain --best-effort require    # --best-effort may also follow the command
-cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0)</code></pre>
+cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0)
+cargo sanshain compatibility --ga       # what would break, without providing (4.4.0)</code></pre>
 <p>
   <code>--best-effort</code> is the only global flag: it may come before or after the command.
-  Every other flag belongs to its command and goes after it. <code>--trunk</code>,
-  <code>--tag</code> and <code>--set</code> exist on <code>provide</code>, <code>require</code> and
-  <code>catalog</code>; <code>upgrade</code> takes no flag of its own. <code>--ga</code> and the
-  origin flags exist on <code>provide</code> only. There are no short forms, apart from
+  Every other flag belongs to its command and goes after it. <code>--trunk</code> and
+  <code>--tag</code> exist on <code>provide</code>, <code>require</code>, <code>catalog</code> and
+  <code>compatibility</code>; <code>--set</code> on <code>provide</code>, <code>require</code> and
+  <code>catalog</code>; <code>upgrade</code> takes no flag of its own. <code>--ga</code> exists on
+  <code>provide</code> and <code>compatibility</code>, the origin flags on <code>provide</code>
+  only. There are no short forms, apart from
   <code>-h</code>/<code>--help</code> and <code>-V</code>/<code>--version</code>.
 </p>
 <p>
@@ -129,6 +152,39 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
     service before 2.20.0 has no upgrade plan: the command prints
     <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> and
     exits 0, also in strict mode. Best effort does not soften a failed plan call.
+  </li>
+  <li>
+    <strong><code>compatibility</code></strong> (since 4.4.0, needs Sanshain Service 2.22.0) sends
+    every <code>provides</code> entry to <code>POST /compatibility-report</code>, one call per spec
+    file, and provides nothing. Entries marked <code>retired: true</code> are skipped. The spec is
+    checked as the stability a provide would have: <code>--ga</code>, then
+    <code>SANSHAIN_GA</code>, then <code>autoGa: true</code> on a build that declares a stream, then
+    snapshot (see <a href="#precedence">Precedence</a>). <code>--trunk</code> and
+    <code>--tag</code> (or their variables) only declare that stream for <code>autoGa</code>; the
+    call carries no stream, origin or annotations. For each spec the report goes to stdout:
+    <pre><code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;) from &lt;file&gt;: accepted
+Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
+&lt;explanation&gt;
+&lt;kind&gt; &lt;location&gt;: &lt;message&gt;
+&lt;proposal text&gt;
+&lt;proposal yaml&gt;</code></pre>
+    The verdict is <code>accepted</code>, <code>refused (&lt;rule&gt;)</code> or
+    <code>refused</code>. The <code>Compared with</code> line appears only when the line has a GA to
+    compare with, and <code>, impact &lt;impact&gt;</code> only when the report names one. One line
+    follows per break, then the text and YAML of each proposal (OpenAPI only). What the report holds
+    is in <a href="../compatibility.html#report">The report</a>. When a provide would be refused for
+    any spec, the command fails after the last report with
+    <code>compatibility: the provide would be refused for &lt;file&gt;, &lt;file&gt;</code> (exit
+    1); otherwise it exits 0. Best effort turns that failure, and a failed report call, into a
+    warning followed by <code>Continuing (best effort)</code> and exit 0; a failed call then ends
+    the run without the remaining specs. A missing spec file fails the command with
+    <code>Spec file not found: &lt;path&gt;</code>, or under best effort is printed and skipped. A
+    service before 2.22.0 has no report: the command prints
+    <code>warning: Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> once,
+    asks for no further spec and exits 0, also in strict mode. Without <code>serviceName</code> or
+    <code>provides</code> entries it skips with
+    <code>No provide/provides entries in sanshain.yaml - skipping compatibility. Set strict: true to fail in this case.</code>
+    (likewise for <code>serviceName</code>).
   </li>
 </ul>
 <p>
@@ -329,7 +385,7 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
     <p class="option-meaning">Entries of <code>scope</code>, <code>name</code> and <code>value</code>, all strings; see <a href="#annotations">Annotations</a>.</p>
   </div>
   <div class="option">
-    <p class="option-name"><code>--ga</code> (provide)</p>
+    <p class="option-name"><code>--ga</code> (provide, compatibility)</p>
     <dl class="option-facts">
       <dt>Environment</dt>
       <dd><code>SANSHAIN_GA</code></dd>
@@ -340,7 +396,10 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Publish as immutable GA.</p>
+    <p class="option-meaning">
+      Publish as immutable GA. On <code>compatibility</code> (since 4.4.0), ask for the report as a
+      GA.
+    </p>
   </div>
   <div class="option">
     <p class="option-name"><code>--trunk</code></p>
@@ -813,6 +872,14 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
     prints
     <code>No specification files found to provide. Skipping. Set strict: true to fail in this case.</code>
   </li>
+  <li>
+    <code>compatibility</code> (since 4.4.0) follows the same rules. A provide that would be refused
+    fails it with
+    <code>compatibility: the provide would be refused for &lt;file&gt;, &lt;file&gt;</code>; best
+    effort prints that, then <code>Continuing (best effort)</code>, and exits 0. Strict mode still
+    fails on a <code>Sanshain-Warning</code> and on trunk and a tag together, also under best
+    effort.
+  </li>
 </ul>
 <p>
   A <code>sanshain.yaml</code> that is missing, cannot be read or does not validate (invalid YAML,
@@ -844,7 +911,13 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
         <code>provide rejected (409): &lt;message&gt;</code>. When the server proposes a version,
         this follows:
         <code>Publish as &lt;proposed&gt; — update info.version in &lt;file&gt; and provide again.</code>
-        For proto the hint names <code>the // sanshain-version: marker</code>. The client never
+        For proto the hint names <code>the // sanshain-version: marker</code>. Since 4.4.0, for the
+        rule <code>breaking_without_major</code> or <code>immutable_ga</code>, the client asks
+        Sanshain Service 2.22.0 for the compatibility report on the same document, and the report
+        follows the error on stderr, in the form shown under <code>compatibility</code> in
+        <a href="#commands">Commands</a>. When that call fails, the client prints
+        <code>warning: No compatibility report: &lt;reason&gt;</code> before the error, which stays
+        the 409; a service before 2.22.0 adds its no-report warning instead. The client never
         edits the spec file. Exit 1. What counts as breaking: <a href="../compatibility.html">Backward compatibility</a>.
       </td>
     </tr>
@@ -954,6 +1027,21 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
         <code>sanshain.yaml</code> is not touched:
         <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>.
         Exit 0; strict mode does not fail on it.
+      </td>
+    </tr>
+    <tr>
+      <td>Service before 2.22.0: <code>compatibility</code></td>
+      <td>
+        No report:
+        <code>warning: Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, once.
+        Exit 0; strict mode does not fail on it.
+      </td>
+    </tr>
+    <tr>
+      <td><code>compatibility</code>: report call refused</td>
+      <td>
+        <code>No compatibility report: &lt;status&gt;: &lt;message&gt;</code>. Exit 1, or a warning
+        under best effort.
       </td>
     </tr>
     <tr>
@@ -1127,6 +1215,16 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
         <code>catalog(name, &amp;path)</code> returns a <code>CatalogResponse</code> with
         <code>recorded</code> and the resources.
       </li>
+      <li>
+        Since 4.4.0, <code>compatibility_report(name, &amp;entry, Stability)</code> asks Sanshain
+        Service 2.22.0 for the report on one spec file and records nothing. It returns a
+        <code>CompatibilityReport</code> (<code>accepted</code>, <code>rule</code>,
+        <code>baseline</code>, <code>impact</code>, <code>explanation</code>, <code>breaks</code>,
+        <code>proposals</code>, …), or <code>None</code> before 2.22.0, after writing the no-report
+        warning to stderr. <code>report.header(&amp;file)</code> is the first line or two the
+        subcommand prints, and its <code>Display</code> is the rest. A <code>provide</code> refused
+        by one of the two rules carries the report in its <code>Error::Api</code> message.
+      </li>
     </ul>
   </li>
   <li>
@@ -1192,7 +1290,10 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
     since 4.2.0, the catalog tag warning (for each tagged catalog push on a service before
     2.20.0). They are also public as <code>ORIGIN_DROPPED_WARNING</code>,
     <code>ANNOTATIONS_DROPPED_WARNING</code>, <code>GIT_BRANCH_DROPPED_WARNING</code>,
-    <code>REQUIRES_HASH_DROPPED_WARNING</code> and <code>CATALOG_TAG_DROPPED_WARNING</code>.
+    <code>REQUIRES_HASH_DROPPED_WARNING</code> and <code>CATALOG_TAG_DROPPED_WARNING</code>. Since
+    4.4.0 the library also writes two report warnings itself, public as no constant: the no-report
+    warning of a service before 2.22.0, and <code>warning: No compatibility report: &lt;reason&gt;</code>
+    when the report after a refused provide cannot be had.
   </li>
   <li>
     <strong>Errors.</strong> Every call returns <code>sanshain::Result</code>. The
@@ -1213,7 +1314,10 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
 - run: cargo sanshain catalog --trunk      # needs Sanshain Service 2.4.0+
 
 # release-branch hotfix
-- run: cargo sanshain provide --tag "Release-Maribou" --ga</code></pre>
+- run: cargo sanshain provide --tag "Release-Maribou" --ga
+
+# pull request: what the GA provide would break (needs Sanshain Service 2.22.0+)
+- run: cargo sanshain compatibility --ga</code></pre>
 <p>
   The three recipes below are written for this page. Each one requires before the build and
   provides after it, declares trunk and GA on the default branch only, and keeps the URL and the
@@ -1279,4 +1383,4 @@ jobs:
   without any configuration.
 </p>
 
-<p class="checked">Checked against v2.13.0 and cargo-sanshain 4.3.0.</p>
+<p class="checked">Checked against v2.22.1 and cargo-sanshain 4.4.0.</p>

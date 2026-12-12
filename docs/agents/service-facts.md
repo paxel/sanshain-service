@@ -149,11 +149,11 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 
   | Repo                    | Clone folder    | Version | Language, layout                                                                                                                                                                         | Checks (its `AGENTS.md` has the commands)                                       |
   |-------------------------|-----------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-  | `sanshain-maven-plugin` | `SanshainMaven` | 2.8.0   | Java 11, `SanshainMaven/src/main/java/com/sanshain/maven/` (Mojos, `SanshainMojoDelegate` = precedence, `SanshainConfig` = yaml, `SanshainOrigin`, `SanshainHttpClient`, `SpecCombiner`) | `mvn --batch-mode verify` (JUnit 5, WireMock, Error Prone, SpotBugs, JaCoCo)    |
-  | `sanshain-rs`           | `sanshain-rs`   | 4.3.0   | Rust workspace: `sanshain/src/lib.rs` (library), `cargo-sanshain/src/main.rs` (CLI)                                                                                                      | `cargo fmt`, both clippy runs, `cargo test --locked --all-features`             |
-  | `sanshain-go`           | `sanshain-go`   | 2.9.0   | Go: `cmd/sanshain-go/main.go`, `internal/{api,config,cache}` (`api/origin.go`)                                                                                                           | `gofmt -l .`, `golangci-lint run ./...`, `go test -race ./...`                  |
-  | `sanshain-js`           | `sanshain-js`   | 2.10.0  | TypeScript: `sanshain-js/src/{api,cli,config,cache}.ts`, `bin/`, `action.yml` (GitHub Action)                                                                                            | prettier, eslint, `tsc --noEmit`, `npm run test:coverage` (jest)                |
-  | `sanshain-conan`        | `SanshainConan` | 2.8.0   | Python: `sanshainconan/{client,cli,config,integration,catalog,cache}.py`                                                                                                                 | `uv run` with `ruff format --check .`, `ruff check .`, `mypy .`, `pytest --cov` |
+  | `sanshain-maven-plugin` | `SanshainMaven` | 2.9.0   | Java 11, `SanshainMaven/src/main/java/com/sanshain/maven/` (Mojos, `SanshainMojoDelegate` = precedence, `SanshainConfig` = yaml, `SanshainOrigin`, `SanshainHttpClient`, `SpecCombiner`) | `mvn --batch-mode verify` (JUnit 5, WireMock, Error Prone, SpotBugs, JaCoCo)    |
+  | `sanshain-rs`           | `sanshain-rs`   | 4.4.0   | Rust workspace: `sanshain/src/lib.rs` (library), `cargo-sanshain/src/main.rs` (CLI)                                                                                                      | `cargo fmt`, both clippy runs, `cargo test --locked --all-features`             |
+  | `sanshain-go`           | `sanshain-go`   | 2.10.0  | Go: `cmd/sanshain-go/main.go`, `internal/{api,config,cache}` (`api/origin.go`)                                                                                                           | `gofmt -l .`, `golangci-lint run ./...`, `go test -race ./...`                  |
+  | `sanshain-js`           | `sanshain-js`   | 2.11.2  | TypeScript: `sanshain-js/src/{api,cli,config,cache}.ts`, `bin/`, `action.yml` (GitHub Action)                                                                                            | prettier, eslint, `tsc --noEmit`, `npm run test:coverage` (jest)                |
+  | `sanshain-conan`        | `SanshainConan` | 2.9.0   | Python: `sanshainconan/{client,cli,config,integration,catalog,cache}.py`                                                                                                                 | `uv run` with `ruff format --check .`, `ruff check .`, `mypy .`, `pytest --cov` |
 
 - Every client does the same steps: load `sanshain.yaml`, resolve settings by precedence (flag >
   env > file > default), resolve the Origin (flag > `SANSHAIN_*` > runner variables, e.g.
@@ -167,12 +167,15 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Env: `SANSHAIN_URL`, `SANSHAIN_TOKEN`, `SANSHAIN_GA`, `SANSHAIN_TRUNK`, `SANSHAIN_TAG`,
   `SANSHAIN_BEST_EFFORT`, `SANSHAIN_SET_<NAME>` (annotation placeholders), the origin variables.
   Strict mode fails on any `Sanshain-Warning`.
-- Commands: provide, require, catalog. Dry run only Maven (`-Dsanshain.dry.run`) and JS CLI.
+- Commands: provide, require, catalog, compatibility (report per spec, no provide; exit 1 when
+  refused unless best effort, file included; also printed after a 409 `breaking_without_major`/
+  `immutable_ga`). Dry run only Maven (`-Dsanshain.dry.run`) and JS CLI.
 - The service keeps each client's name, repo, version, install line and commands as data in
   `src/application/setup_service.rs` (`CLIENTS`); `tests/site_clients_table_test.rs` holds it
   equal to the table in `site/developer/clients.html`. A client release updates both.
 - Clients speak service 2.x (sanshain-rs is versioned on its own, 4.x); origin needs service
-  ≥2.9.0, catalog push ≥2.4.0, annotations ≥2.13.0 (older: retried without, with a warning).
+  ≥2.9.0, catalog push ≥2.4.0, annotations ≥2.13.0 (older: retried without, with a warning),
+  compatibility ≥2.22.0 (older: one warning, exit 0).
 - The site is the authority for each client (#93): one page per client,
   `site/developer/clients/*.html` (maven, rust, go, javascript, conan), every option with the client
   version it arrived in; the client READMEs keep install, a minimal example and a link. A client
