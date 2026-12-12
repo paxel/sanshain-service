@@ -360,17 +360,30 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 </p>
 
 <h2>The dependency graph</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.23.0</p>
+  <ul>
+    <li>
+      The controls sit in a labelled column beside the graph, in and out of fullscreen, and the
+      Layout panel says what each switch does.
+    </li>
+    <li>A marker on the timeline names what changed then.</li>
+  </ul>
+</div>
 <p>
-  <code>/graph.html</code> renders the graph as an interactive SVG. The toolbar selects one of three
-  views:
+  <code>/graph.html</code> renders the graph as an interactive SVG. Its controls sit in a column of
+  labelled buttons beside the graph: Focus, View, Filter, Highlight, Layout, Picture, Export,
+  Compare, Legend, Timeline and Full. Each of the first eight opens its panel next to the
+  column; <kbd>Esc</kbd>, a click into the graph or the same button closes it. <strong>View</strong>
+  selects one of three views:
 </p>
 <figure class="screenshot">
   <img
-    src="../assets/images/graph_toolbar_crop.png"
-    alt="The graph toolbar: focus tags, the Dev/Main toggle, branch selector, protocol filters and highlight toggles"
+    src="../assets/images/graph_rail_crop.png"
+    alt="The column of graph controls: Focus, View, Filter, Highlight, Layout, Picture, Export, Compare, Legend, Timeline, Full"
     loading="lazy"
   />
-  <figcaption>Focus, view, branch, protocol filters, highlights.</figcaption>
+  <figcaption>The controls beside the graph, each with its label.</figcaption>
 </figure>
 <ul>
   <li>
@@ -397,7 +410,8 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   hovering the edge says <code>superseded by X ga</code>.
 </p>
 <p>
-  These switches shape the drawing itself. Each is remembered in the browser and written into the
+  The <strong>Layout</strong> panel lists the switches that shape the drawing itself, each with a
+  line saying what it does. Each is remembered in the browser and written into the
   page's address, so a shared link shows the drawing its sender saw:
   <strong>Vertical</strong>/<strong>Horizontal</strong> pivots the flow, the density button steps
   through <strong>Normal</strong>, <strong>Compact</strong> (tighter gaps between nodes and ranks,
@@ -428,9 +442,8 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 <p>
   <strong>Fullscreen</strong> (<kbd>f</kbd>) is for small monitors and screen sharing: the graph
   fills the browser window, a second <kbd>f</kbd> the whole screen, and <kbd>Esc</kbd> steps back.
-  The page around the graph goes; the toolbar's groups (focus, view, filters, highlights, switches,
-  mode, export, compare) sit behind a column of icons on the left, the timeline is a thin bar at the
-  bottom and the legend a panel on the right. <kbd>c</kbd>, <kbd>b</kbd> and <kbd>l</kbd> hide the
+  The page around the graph goes; the column of controls moves to the window's left edge, the
+  timeline is a thin bar at the bottom and the legend a panel on the right. <kbd>c</kbd>, <kbd>b</kbd> and <kbd>l</kbd> hide the
   column, the timeline bar and the legend to give their space to the graph.
 </p>
 <p>

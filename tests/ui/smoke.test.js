@@ -1,4 +1,4 @@
-import { test, expect, json } from "./fixtures.js";
+import { test, expect, json, openGraphPanelOf, closeGraphPanel } from "./fixtures.js";
 
 /** @typedef {{ x: number, y: number, width: number, height: number }} Rect */
 /** @typedef {{ marker?: string }[] | null} Marked The stubbed answers carry a marker instead of real rows. */
@@ -618,7 +618,9 @@ test.describe("Main graph view (ADR-0004)", () => {
     await page.goto("/graph.html");
     await expect(page.locator("#custom-graph")).toBeVisible({ timeout: 10000 });
 
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     // The trunk edge and both nodes are drawn, the producer carries its
     // trunk version label, and the main-only legend entry appears.
     await expect(page.locator("#custom-graph")).toContainText(SERVICE, { timeout: 10000 });
@@ -628,7 +630,9 @@ test.describe("Main graph view (ADR-0004)", () => {
     await expect(page.locator('[data-legend-highlight="edge-type:missing"]')).toBeHidden();
 
     // Back to Dev: legend flips back.
+    await openGraphPanelOf(page, "#stream-dev");
     await page.click("#stream-dev");
+    await closeGraphPanel(page);
     await expect(page.locator('[data-legend-highlight="edge-flag:conflict"]')).toBeHidden();
     await expect(page.locator('[data-legend-highlight="edge-type:missing"]')).toBeVisible();
   });
@@ -653,7 +657,9 @@ test.describe("Main graph view (ADR-0004)", () => {
 
     await page.goto("/graph.html");
     await expect(page.locator("#custom-graph")).toBeVisible({ timeout: 10000 });
+    await openGraphPanelOf(page, "#graph-branch-select");
     await page.selectOption("#graph-branch-select", "Smoke Graph Branch");
+    await closeGraphPanel(page);
     await expect(page.locator("#custom-graph")).toContainText(SERVICE, { timeout: 10000 });
     await expect(page.locator('[data-legend-highlight="edge-flag:dangling"]')).toBeVisible();
 
@@ -661,15 +667,25 @@ test.describe("Main graph view (ADR-0004)", () => {
     // releaser, so the retroactive-cut affordance shows.
     await expect(page.locator("#graph-timeline-row")).toBeVisible();
     await expect(page.locator("#graph-create-branch-here")).toBeVisible();
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     await expect(page.locator("#graph-timeline-row")).toBeVisible();
+    await openGraphPanelOf(page, "#stream-dev");
     await page.click("#stream-dev");
+    await closeGraphPanel(page);
     await expect(page.locator("#graph-timeline-row")).toBeHidden();
 
     // The compare panel diffs any two selections; identical sides say so.
+    await openGraphPanelOf(page, "#diff-left");
     await page.selectOption("#diff-left", "main");
+    await closeGraphPanel(page);
+    await openGraphPanelOf(page, "#diff-right");
     await page.selectOption("#diff-right", "main");
+    await closeGraphPanel(page);
+    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.click('button:has-text("Diff")');
+    await closeGraphPanel(page);
     await expect(page.locator("#graph-diff-output")).toContainText("No differences", {
       timeout: 10000,
     });
@@ -837,7 +853,9 @@ test.describe("Release-graph regressions", () => {
     // The main view is drawn once its scope is in; a test that breaks the
     // session must not do so while that request is still in flight.
     const scope = page.waitForResponse((r) => r.url().includes("/admin/graph/scope?scope=main"));
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     await scope;
     await expect(page.locator("#custom-graph")).toContainText(PINNED, { timeout: 10000 });
   }
@@ -849,8 +867,11 @@ test.describe("Release-graph regressions", () => {
     // Unfiltered: the never-pinned producer is injected on purpose.
     await expect(page.locator("#custom-graph")).toContainText(LONER);
 
+    await openGraphPanelOf(page, "#graph-service-filter");
     await page.fill("#graph-service-filter", PINNED);
+    await openGraphPanelOf(page, "#graph-service-filter");
     await page.press("#graph-service-filter", "Enter");
+    await closeGraphPanel(page);
     await expect(page.locator("#custom-graph")).toContainText(PINNED);
     await expect(page.locator("#custom-graph")).not.toContainText(LONER, { timeout: 10000 });
   });
@@ -938,7 +959,9 @@ test.describe("Release-graph regressions", () => {
       localStorage.setItem("sanshain_token", "expired-garbage");
       document.cookie = "sanshain_token=expired-garbage;path=/";
     });
+    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.click('button:has-text("Diff")');
+    await closeGraphPanel(page);
     await page.waitForURL("**/account.html", { timeout: 10000 });
   });
 });
@@ -1365,7 +1388,9 @@ test.describe("Diff views", () => {
   test("Producers page: the line diff has both switches", async ({ page }) => {
     await login(page);
     await page.goto(`/producers.html?service=${WS}`);
+    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.getByRole("button", { name: "Diff", exact: true }).click();
+    await closeGraphPanel(page);
     const view = page.locator(".diff-view");
     await expect(view).toHaveAttribute("data-layout", "split", { timeout: 20000 });
     const changed = view.locator('.diff-row:not([data-diff="ctx"])');
@@ -1385,7 +1410,9 @@ test.describe("Diff views", () => {
   test("Producers page: the line diff has a URL that opens it again", async ({ page }) => {
     await login(page);
     await page.goto(`/producers.html?service=${WS}`);
+    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.getByRole("button", { name: "Diff", exact: true }).click();
+    await closeGraphPanel(page);
     await expect(page.locator(".diff-view")).toBeVisible({ timeout: 20000 });
     const shared = new URL(page.url());
     expect(Object.fromEntries(shared.searchParams)).toEqual({
@@ -1636,7 +1663,9 @@ test.describe("Graph without the BROKER node", () => {
 
   test("the mermaid renderer draws the same missing channel node", async ({ page }) => {
     await openGraph(page);
+    await openGraphPanelOf(page, "#graph-mode-mermaid");
     await page.click("#graph-mode-mermaid");
+    await closeGraphPanel(page);
     await expect(page.locator("#mermaid-graph svg")).toContainText(MISSING, { timeout: 20000 });
     await expect(page.locator("#mermaid-graph svg")).not.toContainText("BROKER");
     const code = await page.evaluate(() => lastMermaidCode);
@@ -1910,7 +1939,9 @@ test.describe("Graph provides/requires badges", () => {
     await expect(topicA).toHaveCount(0);
     await expect(node(page, "s7.nobody.events ?")).toHaveCount(1);
 
+    await openGraphPanelOf(page, "#graph-topics-toggle");
     await page.click("#graph-topics-toggle");
+    await closeGraphPanel(page);
     await expect(page.locator("#custom-graph")).toHaveAttribute("data-topics", "1");
     await expect(topicA).toHaveAttribute("data-role", "topic");
     await expect(topicA).toContainText("s7.a.events");
@@ -1936,7 +1967,9 @@ test.describe("Graph provides/requires badges", () => {
     await page.goto("/graph.html");
     await expect(topicA).toHaveCount(1, { timeout: 20000 });
     await expect(page.locator("#graph-topics-toggle")).toHaveAttribute("aria-pressed", "true");
+    await openGraphPanelOf(page, "#graph-mode-mermaid");
     await page.click("#graph-mode-mermaid");
+    await closeGraphPanel(page);
     await expect(page.locator("#graph-topics-toggle")).toBeHidden();
   });
 
@@ -2080,7 +2113,9 @@ test.describe("Graph provides/requires badges", () => {
     await expect(node(page, TRUNK)).toHaveAttribute("data-provides", "rest,msg", {
       timeout: 20000,
     });
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     const trunk = node(page, TRUNK);
     await expect(trunk).toHaveAttribute("data-provides", "rest", { timeout: 20000 });
     await expect(trunk.locator('[data-badge="provides-msg"]')).toHaveCount(0);
@@ -2100,7 +2135,9 @@ test.describe("Graph provides/requires badges", () => {
   test("mermaid nodes carry a provides/requires line", async ({ page }) => {
     await openGraph(page);
     await expect(node(page, REST)).toHaveCount(1, { timeout: 20000 });
+    await openGraphPanelOf(page, "#graph-mode-mermaid");
     await page.click("#graph-mode-mermaid");
+    await closeGraphPanel(page);
     await expect(page.locator("#mermaid-graph svg")).toContainText(ASYNC_A, { timeout: 20000 });
     const code = await page.evaluate(() => lastMermaidCode);
     expect(code).toContain(`s7_rest_svc["${REST}<br/>▲ REST"]`);
@@ -2395,7 +2432,9 @@ test.describe("Graph (unrequired) box", () => {
   test("the Unrequired switch hides the box and is remembered in the URL", async ({ page }) => {
     await openGraph(page);
     await expect(box(page)).toHaveCount(1, { timeout: 20000 });
+    await openGraphPanelOf(page, "#filter-unrequired");
     await page.click("#filter-unrequired");
+    await closeGraphPanel(page);
     await expect(box(page)).toHaveCount(0);
     expect(page.url()).toContain("hide_protocols=unrequired");
     await page.goto("/graph.html?hide_protocols=unrequired");
@@ -2407,15 +2446,24 @@ test.describe("Graph (unrequired) box", () => {
   test("protocol, focus and circular filters narrow the box", async ({ page }) => {
     await openGraph(page);
     await expect(chip(page, ASYNC)).toHaveCount(1, { timeout: 20000 });
+    await openGraphPanelOf(page, "#filter-asyncapi");
     await page.click("#filter-asyncapi");
+    await closeGraphPanel(page);
     await expect(chip(page, ASYNC)).toHaveCount(0);
     await expect(chip(page, LONE)).toHaveCount(1);
+    await openGraphPanelOf(page, "#filter-asyncapi");
     await page.click("#filter-asyncapi");
+    await closeGraphPanel(page);
+    await openGraphPanelOf(page, "#graph-service-filter");
     await page.fill("#graph-service-filter", LONE);
+    await openGraphPanelOf(page, "#graph-service-filter");
     await page.press("#graph-service-filter", "Enter");
+    await closeGraphPanel(page);
     await expect(chip(page, ASYNC)).toHaveCount(0);
     await expect(chip(page, LONE)).toHaveCount(1);
+    await openGraphPanelOf(page, "#graph-redraw-circular");
     await page.click("#graph-redraw-circular");
+    await closeGraphPanel(page);
     await expect(box(page)).toHaveCount(0);
   });
 
@@ -2454,7 +2502,9 @@ test.describe("Graph (unrequired) box", () => {
       noneLr: "right",
     });
     expect(tb.boxX).toBeGreaterThan(tb.maxRight);
+    await openGraphPanelOf(page, "#graph-direction-toggle");
     await page.click("#graph-direction-toggle");
+    await closeGraphPanel(page);
     await expect(page.locator("#graph-direction-label")).toHaveText("Horizontal");
     const lr = await measure();
     expect(lr.boxY).toBeGreaterThan(lr.maxBottom);
@@ -2479,18 +2529,24 @@ test.describe("Graph (unrequired) box", () => {
     await expect(svg).toHaveAttribute("data-density", "normal");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     const airy = await height();
+    await openGraphPanelOf(page, "#graph-density-toggle");
     await toggle.click();
+    await closeGraphPanel(page);
     await expect(svg).toHaveAttribute("data-density", "compact");
     await expect(page.locator("#graph-density-label")).toHaveText("Compact");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     const compact = await height();
     expect(compact).toBeLessThan(airy * 0.6);
+    await openGraphPanelOf(page, "#graph-density-toggle");
     await toggle.click();
+    await closeGraphPanel(page);
     await expect(svg).toHaveAttribute("data-density", "dense");
     await expect(page.locator("#graph-density-label")).toHaveText("Dense");
     const dense = await height();
     expect(dense).toBeLessThan(compact * 0.8);
+    await openGraphPanelOf(page, "#graph-direction-toggle");
     await page.click("#graph-direction-toggle");
+    await closeGraphPanel(page);
     await expect(page.locator("#graph-direction-label")).toHaveText("Horizontal");
     // Both survive a reload. The URL carries them, so a shared link shows
     // them; a plain link takes the remembered switches.
@@ -2501,12 +2557,19 @@ test.describe("Graph (unrequired) box", () => {
     await expect(svg).toHaveAttribute("data-density", "dense");
     await expect(page.locator("#graph-direction-label")).toHaveText("Horizontal");
     // A third step goes back to Normal.
+    await openGraphPanelOf(page, "#graph-density-toggle");
     await toggle.click();
+    await closeGraphPanel(page);
     await expect(svg).toHaveAttribute("data-density", "normal");
     // Not a custom-renderer control: hidden in the other modes.
+    await openGraphPanelOf(page, "#graph-mode-mermaid");
     await page.click("#graph-mode-mermaid");
+    await closeGraphPanel(page);
+    await page.click("[data-fs-icon='switches']");
+    await expect(page.locator("#graph-fit-view")).toBeVisible();
     await expect(toggle).toBeHidden();
     await expect(page.locator("#graph-direction-toggle")).toBeHidden();
+    await closeGraphPanel(page);
   });
 
   test("Rainbow colours the plain edges per Consumer and leaves the warnings alone", async ({
@@ -2533,7 +2596,9 @@ test.describe("Graph (unrequired) box", () => {
     expect(plain.filter((e) => e.type === "normal").every((e) => e.stroke === "#94a3b8")).toBe(
       true,
     );
+    await openGraphPanelOf(page, "#graph-rainbow-toggle");
     await page.click("#graph-rainbow-toggle");
+    await closeGraphPanel(page);
     await expect(svg).toHaveAttribute("data-rainbow", "1");
     const coloured = await strokes();
     const normal = coloured.filter((e) => e.type === "normal");
@@ -2567,7 +2632,9 @@ test.describe("Graph (unrequired) box", () => {
     await openGraph(page);
     const periphery = page.locator("#filter-periphery");
     await expect(periphery).toHaveClass(/bg-indigo-600/);
+    await openGraphPanelOf(page, "#filter-periphery");
     await periphery.click();
+    await closeGraphPanel(page);
     await expect(periphery).toHaveClass(/bg-white/);
 
     await page.goto("/graph.html");
@@ -2654,7 +2721,9 @@ test.describe("Graph (unrequired) box", () => {
   test("the mermaid renderer draws the box as a subgraph", async ({ page }) => {
     await openGraph(page);
     await expect(chip(page, LONE)).toHaveCount(1, { timeout: 20000 });
+    await openGraphPanelOf(page, "#graph-mode-mermaid");
     await page.click("#graph-mode-mermaid");
+    await closeGraphPanel(page);
     await expect(page.locator("#mermaid-graph svg")).toContainText("(unrequired)", {
       timeout: 20000,
     });
@@ -2668,7 +2737,9 @@ test.describe("Graph (unrequired) box", () => {
     await openGraph(page);
     // Dev: the dev-only subscription points at its missing channel node.
     await expect(node(page, `${DEV_CHANNEL} ?`)).toHaveCount(1, { timeout: 20000 });
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     await expect(chip(page, LONE)).toHaveCount(1, { timeout: 20000 });
     await expect(node(page, LONE)).toHaveCount(0);
     // Not trunk-provided: not in main's box.
@@ -2681,7 +2752,9 @@ test.describe("Graph (unrequired) box", () => {
   test("a branch's own members are chips with their scoped lines", async ({ page }) => {
     await openGraph(page);
     await expect(box(page)).toHaveCount(1, { timeout: 20000 });
+    await openGraphPanelOf(page, "#graph-branch-select");
     await page.selectOption("#graph-branch-select", BRANCH);
+    await closeGraphPanel(page);
     await expect(chip(page, HOTFIX)).toHaveCount(1, { timeout: 20000 });
     await expect(chip(page, LONE)).toHaveCount(0);
     await chip(page, HOTFIX).click();
@@ -2806,7 +2879,9 @@ test.describe("Superseded snapshots", () => {
     await expect(tooltip.locator("[data-superseded]")).toHaveCount(0);
 
     // The Outdated highlight lights the superseded pin in the outdated colour.
+    await openGraphPanelOf(page, "#highlight-outdated");
     await page.click("#highlight-outdated");
+    await closeGraphPanel(page);
     await expect(edge(OLD_PIN)).toHaveAttribute("stroke", "#f43f5e");
   });
 });
@@ -2827,15 +2902,18 @@ test.describe("Graph toolbar layout", () => {
     await page.click('#login-panel button[type="submit"]');
     await expect(page.locator("#dashboard")).toBeVisible({ timeout: 10000 });
     await page.goto("/graph.html");
-    await expect(page.locator("#graph-download-png")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("#graph-fs-rail")).toBeVisible({ timeout: 10000 });
   };
-  // The ids (or labels) of visible toolbar controls reaching outside the viewport.
+  // The ids (or labels) of visible controls, of the rail and the open panel
+  // (san-1068), reaching outside the viewport.
   /** @param {import("@playwright/test").Page} page */
   const controlsOutside = (page) =>
     page.evaluate(() =>
       [
         .../** @type {NodeListOf<HTMLElement>} */ (
-          document.querySelectorAll("#graph-toolbar-row :is(button, select, input)")
+          document.querySelectorAll(
+            "#graph-fs-rail button, [data-fs-panel][data-fs-shown] :is(button, select, input)",
+          )
         ),
       ]
         .filter((el) => el.offsetParent !== null)
@@ -2847,13 +2925,28 @@ test.describe("Graph toolbar layout", () => {
   const pageScrollsSideways = (page) =>
     page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 
-  test("every toolbar control fits the viewport at 1440px", async ({ page }) => {
+  test("the rail and every panel's controls fit the viewport at 1440px", async ({ page }) => {
     await openGraphAt(page, 1440);
     expect(await controlsOutside(page)).toEqual([]);
     expect(await pageScrollsSideways(page)).toBe(false);
+    for (const name of [
+      "focus",
+      "view",
+      "filters",
+      "highlights",
+      "switches",
+      "mode",
+      "export",
+      "compare",
+    ]) {
+      await page.click(`[data-fs-icon="${name}"]`);
+      await expect(page.locator(`[data-fs-panel="${name}"]`)).toBeVisible();
+      expect(await controlsOutside(page), name).toEqual([]);
+      await closeGraphPanel(page);
+    }
   });
 
-  test("the toolbar wraps at phone width without a sideways page scroll", async ({ page }) => {
+  test("the rail fits at phone width without a sideways page scroll", async ({ page }) => {
     await openGraphAt(page, 375);
     expect(await controlsOutside(page)).toEqual([]);
     expect(await pageScrollsSideways(page)).toBe(false);

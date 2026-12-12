@@ -145,12 +145,21 @@ function switchGraphMode(mode) {
   const dlPngBtn = document.getElementById("graph-download-png");
   const toolbarRow = document.getElementById("graph-toolbar-row");
 
-  if (dirBtn) dirBtn.classList.toggle("hidden", mode !== "custom");
-  if (compactBtn) compactBtn.classList.toggle("hidden", mode !== "custom");
-  if (rainbowBtn) rainbowBtn.classList.toggle("hidden", mode !== "custom");
-  if (topicsBtn) topicsBtn.classList.toggle("hidden", mode !== "custom");
-  const domainsBtn = document.getElementById("graph-domains-toggle");
-  if (domainsBtn) domainsBtn.classList.toggle("hidden", mode !== "custom");
+  // A Layout switch goes with its explaining line (san-1068): the row hides.
+  /** @param {HTMLElement | null} btn */
+  const showInGraphModeOnly = (btn) => {
+    if (!btn) return;
+    btn.classList.toggle("hidden", mode !== "custom");
+    const row = btn.parentElement;
+    if (row?.closest("[data-fs-panel='switches']") && row.dataset.fsPanel === undefined) {
+      row.classList.toggle("hidden", mode !== "custom");
+    }
+  };
+  showInGraphModeOnly(dirBtn);
+  showInGraphModeOnly(compactBtn);
+  showInGraphModeOnly(rainbowBtn);
+  showInGraphModeOnly(topicsBtn);
+  showInGraphModeOnly(document.getElementById("graph-domains-toggle"));
   if (copyBtn) copyBtn.classList.remove("hidden");
   if (dlBtn) dlBtn.classList.remove("hidden");
   if (dlPngBtn) dlPngBtn.classList.remove("hidden");
@@ -1143,7 +1152,8 @@ function graphFsPanelOpen() {
   return !!document.querySelector("[data-fs-shown]");
 }
 
-// One panel at a time; its icon again closes it.
+// One panel at a time, in and out of fullscreen (san-1068); its button
+// again closes it.
 /** @param {string} name */
 function toggleGraphFsPanel(name) {
   const panel = /** @type {HTMLElement | null} */ (
@@ -1152,8 +1162,17 @@ function toggleGraphFsPanel(name) {
   const wasOpen = !!panel && panel.dataset.fsShown !== undefined;
   closeGraphFsPanel();
   if (!panel || wasOpen) return;
-  panel.dataset.fsShown = "1";
+  // The panel opens beside the rail, level with its button.
   const icon = document.querySelector(`[data-fs-icon="${name}"]`);
+  const rail = document.getElementById("graph-fs-rail");
+  if (rail && icon) {
+    const railBox = rail.getBoundingClientRect();
+    const iconBox = icon.getBoundingClientRect();
+    const body = graphFsBody();
+    body.style.setProperty("--panel-left", `${String(Math.round(railBox.right + 8))}px`);
+    body.style.setProperty("--panel-top", `${String(Math.round(Math.max(8, iconBox.top)))}px`);
+  }
+  panel.dataset.fsShown = "1";
   if (icon) icon.classList.add("bg-indigo-100", "text-indigo-700");
 }
 
@@ -1207,6 +1226,14 @@ function initGraphFullscreen() {
       if (el) observer.observe(el);
     }
   }
+  // Scrolling the page moves the rail away from an open panel: close it.
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (!graphFsLevel) closeGraphFsPanel();
+    },
+    { passive: true },
+  );
   // A click into the graph closes the open panel.
   const container = document.getElementById("graph-container");
   if (container)

@@ -52,4 +52,30 @@ export const test = /** @type {CoverageExtend} */ (base).extend({
   ],
 });
 
+/**
+ * Opens the panel of the graph page's rail (san-1068) that holds `selector`,
+ * unless it is open already, so the control can be used.
+ * @param {import("@playwright/test").Page} page
+ * @param {string} selector
+ */
+export async function openGraphPanelOf(page, selector) {
+  const name = await page
+    .locator(selector)
+    .first()
+    .evaluate((el) => el.closest("[data-fs-panel]")?.getAttribute("data-fs-panel") ?? "");
+  if (!name) return;
+  if ((await page.locator(`[data-fs-panel="${name}"][data-fs-shown]`).count()) > 0) return;
+  await page.click(`[data-fs-icon="${name}"]`);
+}
+
+/**
+ * Closes the open panel of the graph page's rail, so it covers no node.
+ * @param {import("@playwright/test").Page} page
+ */
+export async function closeGraphPanel(page) {
+  await page.evaluate(() => {
+    window.closeGraphFsPanel();
+  });
+}
+
 export { expect };

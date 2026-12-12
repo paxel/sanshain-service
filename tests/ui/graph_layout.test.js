@@ -2,7 +2,7 @@
 // hold their own nodes, the Topics switch draws a channel nobody requires,
 // and Rainbow gives every source its own colour, the catalog's dependsOn
 // lines included.
-import { test, expect, json } from "./fixtures.js";
+import { test, expect, json, openGraphPanelOf, closeGraphPanel } from "./fixtures.js";
 
 const adminPassword = process.env.INITIAL_ADMIN_PASSWORD;
 const P = "g10";
@@ -265,7 +265,9 @@ test("ungrouped, the domain is written on the node and no frame is drawn", async
   await openGraph(page);
   await expect(node(page, DOMAINS.beta[1])).toHaveCount(1, { timeout: 20000 });
   await expect(page.locator("#graph-domains-toggle")).toHaveAttribute("aria-pressed", "true");
+  await openGraphPanelOf(page, "#graph-domains-toggle");
   await page.click("#graph-domains-toggle");
+  await closeGraphPanel(page);
   await expect(page.locator("#graph-domains-toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#custom-graph rect[data-domain]")).toHaveCount(0);
   const a1 = node(page, DOMAINS.alpha[0]);
@@ -291,7 +293,9 @@ test("ungrouped, the domain is written on the node and no frame is drawn", async
 test("the Topics switch draws a channel nobody requires", async ({ page }) => {
   await openGraph(page);
   await expect(page.locator("#graph-unrequired-box")).toContainText(LONELY, { timeout: 20000 });
+  await openGraphPanelOf(page, "#graph-topics-toggle");
   await page.click("#graph-topics-toggle");
+  await closeGraphPanel(page);
   const topic = node(page, `topic:${CHANNEL}`);
   await expect(topic).toHaveAttribute("data-role", "topic");
   await expect(
@@ -306,7 +310,9 @@ test("the Topics switch draws a channel nobody requires", async ({ page }) => {
 test("Rainbow gives every source its own colour, catalog lines included", async ({ page }) => {
   await openGraph(page);
   await expect(node(page, CONSUMERS[0])).toHaveCount(1, { timeout: 20000 });
+  await openGraphPanelOf(page, "#graph-rainbow-toggle");
   await page.click("#graph-rainbow-toggle");
+  await closeGraphPanel(page);
   await expect(page.locator("#custom-graph")).toHaveAttribute("data-rainbow", "1");
   const edges = await page.evaluate(() =>
     [
@@ -364,6 +370,7 @@ test("hotkeys flip the switches, list themselves and stay out of fields", async 
   await expect(overlay).toBeHidden();
 
   // Typing in a field is typing, not a hotkey.
+  await openGraphPanelOf(page, "#graph-service-filter");
   await page.locator("#graph-service-filter").press("d");
   await expect(page.locator("#graph-density-label")).toHaveText("Compact");
 
@@ -436,8 +443,27 @@ test("fullscreen hides the page, keeps the controls beside the graph and steps b
   await page.locator("body").press("Escape");
   await expect(page.locator("body")).not.toHaveAttribute("data-graph-fs", /./);
   await expect(page.locator("#site-banner")).toBeVisible();
-  await expect(rail).toBeHidden();
-  await expect(page.locator("#graph-toolbar-row [data-fs-panel='focus']")).toBeVisible();
+  // Outside fullscreen the rail stays beside the graph and the panels stay closed (san-1068).
+  await expect(rail).toBeVisible();
+  await expect(page.locator("#graph-toolbar-row [data-fs-panel='focus']")).toBeHidden();
+});
+
+test("outside fullscreen the rail opens each panel beside itself, labelled", async ({ page }) => {
+  await openGraph(page);
+  const rail = page.locator("#graph-fs-rail");
+  await expect(rail).toBeVisible();
+  await expect(rail).toContainText("Layout");
+  await expect(page.locator("[data-fs-only]")).toBeHidden();
+  await expect(page.locator("#graph-density-toggle")).toBeHidden();
+  await page.click("[data-fs-icon='switches']");
+  const panel = page.locator("[data-fs-panel='switches']");
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("Arrows run top to bottom or left to right.");
+  const railRight = await rail.evaluate((el) => el.getBoundingClientRect().right);
+  const panelLeft = await panel.evaluate((el) => el.getBoundingClientRect().left);
+  expect(panelLeft).toBeGreaterThan(railRight);
+  await page.locator("body").press("Escape");
+  await expect(panel).toBeHidden();
 });
 
 test("b hides the timeline bar, in fullscreen its space goes to the graph", async ({ page }) => {
@@ -712,6 +738,8 @@ test("Periphery is greyed out where the view has none and says why", async ({ pa
   await expect(button).toBeEnabled();
   await expect(button).not.toHaveClass(/opacity-50/);
   await expect(button).toHaveAttribute("title", /Backstage catalog-info\.yaml/);
+  await openGraphPanelOf(page, "#filter-periphery");
   await button.click();
+  await closeGraphPanel(page);
   await expect(node(page, `resource:default/${P}-trunk-db`)).toHaveCount(0);
 });

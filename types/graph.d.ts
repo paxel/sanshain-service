@@ -217,6 +217,8 @@ interface Window {
   /** What changed at each instant of `graphTimelineDates` (san-1067). */
   graphTimelineMarks: Record<string, GraphTimelineMark>;
   graphTimelineMarkTitle: (at: string) => string;
+  /** Closes the open panel of the rail (san-1068). */
+  closeGraphFsPanel: () => void;
   graphTimelineRange: GraphTimelineRange;
   graphTimelineRangeChosen: boolean;
   graphTimelineNowMs: number;

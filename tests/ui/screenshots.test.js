@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures.js";
+import { test, expect, openGraphPanelOf, closeGraphPanel } from "./fixtures.js";
 import fs from "fs";
 import path from "path";
 
@@ -214,7 +214,9 @@ test.describe("Sanshain Screenshot Capture", () => {
     */
 
     // Horizontal mode
+    await openGraphPanelOf(page, "#graph-direction-toggle");
     await page.click("#graph-direction-toggle");
+    await closeGraphPanel(page);
     await page.waitForTimeout(5000);
     await capture(page, { path: path.join(screenshotDir, "graph_horizontal.png") });
 
@@ -231,14 +233,16 @@ test.describe("Sanshain Screenshot Capture", () => {
     await page.waitForSelector("#custom-graph", { timeout: 30000 });
     await page.waitForSelector("g.graph-node", { timeout: 120000 });
 
-    // Toolbar crop (Focus, Dev/Main toggle, branch selector, filters) — the
-    // cropped shots keep the controls legible on mobile-width doc pages.
-    await capture(page.locator("#graph-toolbar-row"), {
-      path: path.join(screenshotDir, "graph_toolbar_crop.png"),
+    // The rail of controls beside the graph (san-1068) — the cropped shot
+    // keeps the labels legible on mobile-width doc pages.
+    await capture(page.locator("#graph-fs-rail"), {
+      path: path.join(screenshotDir, "graph_rail_crop.png"),
     });
 
     // Main view: trunk pin set, red major-lag conflict, dangling pin.
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     await page.waitForTimeout(8000);
     await capture(page, { path: path.join(screenshotDir, "graph_main.png") });
     await capture(page.locator("#graph-legend"), {
@@ -254,14 +258,22 @@ test.describe("Sanshain Screenshot Capture", () => {
     }
 
     // Branch view: the release cut's pin set, hotfix + dangling included.
+    await openGraphPanelOf(page, "#graph-branch-select");
     await page.selectOption("#graph-branch-select", "release-maribou");
+    await closeGraphPanel(page);
     await page.waitForTimeout(8000);
     await capture(page, { path: path.join(screenshotDir, "graph_branch.png") });
 
     // Compare: branch vs main, structured diff rendered below the panel.
+    await openGraphPanelOf(page, "#diff-left");
     await page.selectOption("#diff-left", "release-maribou");
+    await closeGraphPanel(page);
+    await openGraphPanelOf(page, "#diff-right");
     await page.selectOption("#diff-right", "main");
+    await closeGraphPanel(page);
+    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.click('button:has-text("Diff")');
+    await closeGraphPanel(page);
     await page.waitForFunction(
       () =>
         /** @type {HTMLElement} */ (document.getElementById("graph-diff-output")).innerText.trim()
