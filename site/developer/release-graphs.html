@@ -8,6 +8,16 @@
   keep up to date.
 </p>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.23.0</p>
+  <ul>
+    <li>
+      A marker on the timeline names what changed then, not only when
+      (<a href="#the-timeline">The timeline</a>).
+    </li>
+  </ul>
+</div>
+
 <h2>The three streams</h2>
 <p>
   Every provide, require and bundle may carry one stream marker; the catalog push takes only
@@ -193,8 +203,11 @@ Sanshain-Warning: trunk and tag are mutually exclusive - this build was recorded
   Trunk and branch writes are append-only: "last write wins" is how the current graph is read, not
   how it is stored. So the main graph and every branch can be rendered as they were at any past
   instant, which the <a href="../start/glossary.html#timeline">timeline</a> slider on the graph page
-  does; its markers are the instants the graph changed. History is unbounded by default and is only
-  ever read.
+  does; its markers are the instants the graph changed. Pointing at a marker names what changed
+  then: one line per Consumer and Producer whose pin moved (<code>billing → payments 2.3.0 (was
+  2.2.0)</code>, <code>orders → users: closed</code>), per Producer whose current version moved and
+  per Peripheral Resource, at most ten lines and then how many more. History is unbounded by
+  default and is only ever read.
 </p>
 
 <h2>Cutting a branch</h2>

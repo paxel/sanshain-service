@@ -83,9 +83,10 @@ fn hash_session_token(token: &str) -> String {
 }
 
 use super::pin_rows::{
-    PinRow, ProductSnapshotRow, RequireSetRow, SystemContextRow, VersionOriginRow, links_json,
-    periphery_track_key, pin_row_to_info, product_snapshots_from_rows, require_sets_from_rows,
-    system_context_from_row, tags_json, tickets_json, version_origin_from_row,
+    GraphChangeRow, PinRow, ProductSnapshotRow, RequireSetRow, SystemContextRow, VersionOriginRow,
+    graph_change_from_row, links_json, periphery_track_key, pin_row_to_info,
+    product_snapshots_from_rows, require_sets_from_rows, system_context_from_row, tags_json,
+    tickets_json, version_origin_from_row,
 };
 use super::product_rows::{ProductMemberRow, ProductRow, import_plan, products_from_rows};
 use super::webhook_rows::{
@@ -1177,38 +1178,36 @@ impl SpecRepository for SqliteSpecRepository {
         rows.into_iter().map(pin_row_to_info).collect()
     }
 
-    async fn list_graph_change_dates(
+    async fn list_graph_changes(
         &self,
         branch_id: Option<i64>,
-    ) -> Result<Vec<String>, RepositoryError> {
-        let rows: Vec<(String,)> = match branch_id {
+    ) -> Result<Vec<GraphChange>, RepositoryError> {
+        // Member versions count as graph changes: a trunk provide of a new
+        // version with no trunk require, or a hotfix tag-provided with no
+        // tagged require, moves the graph without touching its pins.
+        let rows: Vec<GraphChangeRow<i64>> = match branch_id {
             None => {
                 sqlx::query_as(
-                    // Member versions count as on a branch: a trunk provide of a
-                    // new version with no trunk require moves the main graph too.
-                    "SELECT DISTINCT d FROM (SELECT valid_from AS d FROM trunk_dependencies \
-                       UNION SELECT valid_to AS d FROM trunk_dependencies WHERE valid_to IS NOT NULL \
-                       UNION SELECT valid_from AS d FROM peripheral_dependencies WHERE track = 'trunk' \
-                       UNION SELECT valid_to AS d FROM peripheral_dependencies WHERE track = 'trunk' AND valid_to IS NOT NULL \
-                       UNION SELECT valid_from AS d FROM trunk_member_versions \
-                       UNION SELECT valid_to AS d FROM trunk_member_versions WHERE valid_to IS NOT NULL) ORDER BY d",
+                    "SELECT at, kind, opened, a, b, major, minor, patch FROM (\
+                       SELECT valid_from AS at, 'pin' AS kind, 1 AS opened, client_name AS a, service_name AS b, major AS major, minor AS minor, patch AS patch FROM trunk_dependencies \
+                       UNION ALL SELECT valid_to, 'pin', 0, client_name, service_name, major, minor, patch FROM trunk_dependencies WHERE valid_to IS NOT NULL \
+                       UNION ALL SELECT valid_from, 'member', 1, service_name, '', major, minor, patch FROM trunk_member_versions \
+                       UNION ALL SELECT valid_to, 'member', 0, service_name, '', major, minor, patch FROM trunk_member_versions WHERE valid_to IS NOT NULL \
+                       UNION ALL SELECT valid_from, 'resource', 1, system_name, resource_ref, 0, 0, 0 FROM peripheral_dependencies WHERE track = 'trunk' \
+                       UNION ALL SELECT valid_to, 'resource', 0, system_name, resource_ref, 0, 0, 0 FROM peripheral_dependencies WHERE track = 'trunk' AND valid_to IS NOT NULL) x ORDER BY at",
                 )
                 .fetch_all(&self.pool)
                 .await
             }
             Some(bid) => {
                 sqlx::query_as(
-                    // Member versions count as graph changes too: a hotfix
-                    // tag-provided with no accompanying tagged require moves
-                    // the branch without touching branch_dependencies, and the
-                    // slider must still offer that instant.
-                    "SELECT DISTINCT d FROM (\
-                       SELECT valid_from AS d FROM branch_dependencies WHERE branch_id = ?1 \
-                       UNION SELECT valid_to AS d FROM branch_dependencies WHERE branch_id = ?1 AND valid_to IS NOT NULL \
-                       UNION SELECT valid_from AS d FROM branch_member_versions WHERE branch_id = ?1 \
-                       UNION SELECT valid_to AS d FROM branch_member_versions WHERE branch_id = ?1 AND valid_to IS NOT NULL \
-                       UNION SELECT valid_from AS d FROM peripheral_dependencies WHERE track = 'branch' AND branch_id = ?1 \
-                       UNION SELECT valid_to AS d FROM peripheral_dependencies WHERE track = 'branch' AND branch_id = ?1 AND valid_to IS NOT NULL) ORDER BY d",
+                    "SELECT at, kind, opened, a, b, major, minor, patch FROM (\
+                       SELECT valid_from AS at, 'pin' AS kind, 1 AS opened, client_name AS a, service_name AS b, major AS major, minor AS minor, patch AS patch FROM branch_dependencies WHERE branch_id = ?1 \
+                       UNION ALL SELECT valid_to, 'pin', 0, client_name, service_name, major, minor, patch FROM branch_dependencies WHERE branch_id = ?1 AND valid_to IS NOT NULL \
+                       UNION ALL SELECT valid_from, 'member', 1, service_name, '', major, minor, patch FROM branch_member_versions WHERE branch_id = ?1 \
+                       UNION ALL SELECT valid_to, 'member', 0, service_name, '', major, minor, patch FROM branch_member_versions WHERE branch_id = ?1 AND valid_to IS NOT NULL \
+                       UNION ALL SELECT valid_from, 'resource', 1, system_name, resource_ref, 0, 0, 0 FROM peripheral_dependencies WHERE track = 'branch' AND branch_id = ?1 \
+                       UNION ALL SELECT valid_to, 'resource', 0, system_name, resource_ref, 0, 0, 0 FROM peripheral_dependencies WHERE track = 'branch' AND branch_id = ?1 AND valid_to IS NOT NULL) x ORDER BY at",
                 )
                 .bind(bid)
                 .fetch_all(&self.pool)
@@ -1216,7 +1215,7 @@ impl SpecRepository for SqliteSpecRepository {
             }
         }
         .map_err(|e| RepositoryError::Internal(e.to_string()))?;
-        Ok(rows.into_iter().map(|(d,)| d).collect())
+        rows.into_iter().map(graph_change_from_row).collect()
     }
 
     async fn list_branch_memberships_for_service(
@@ -5558,8 +5557,13 @@ mod tests {
         );
 
         // Each new trunk version is a marker on the main timeline; a refresh is not.
+        let instants = |changes: Vec<GraphChange>| {
+            let mut at: Vec<String> = changes.into_iter().map(|c| c.at).collect();
+            at.dedup();
+            at
+        };
         assert_eq!(
-            repo.list_graph_change_dates(None).await.unwrap(),
+            instants(repo.list_graph_changes(None).await.unwrap()),
             vec![t1.to_string(), t2.to_string()]
         );
 
@@ -5568,7 +5572,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            repo.list_graph_change_dates(None).await.unwrap(),
+            instants(repo.list_graph_changes(None).await.unwrap()),
             vec![
                 t1.to_string(),
                 t2.to_string(),

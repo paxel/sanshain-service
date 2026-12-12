@@ -880,11 +880,11 @@ impl SpecRepository for CachedSpecRepository {
         self.inner.list_trunk_pins_at(at).await
     }
 
-    async fn list_graph_change_dates(
+    async fn list_graph_changes(
         &self,
         branch_id: Option<i64>,
-    ) -> Result<Vec<String>, RepositoryError> {
-        self.inner.list_graph_change_dates(branch_id).await
+    ) -> Result<Vec<GraphChange>, RepositoryError> {
+        self.inner.list_graph_changes(branch_id).await
     }
 
     async fn list_branch_memberships_for_service(

@@ -570,8 +570,15 @@ async fn periphery_changes_are_timeline_instants() {
         .execute(&ctx.pool)
         .await
         .unwrap();
-    let dates = get_json(&ctx, "/admin/trunk/timeline").await;
-    assert_eq!(dates, json!(["2026-01-01T00:00:00Z"]));
+    let marks = get_json(&ctx, "/admin/trunk/timeline").await;
+    assert_eq!(
+        marks,
+        json!([{
+            "at": "2026-01-01T00:00:00Z",
+            "changes": ["orders → resource resource:default/orders-db"],
+            "more": 0
+        }])
+    );
 }
 
 #[tokio::test]

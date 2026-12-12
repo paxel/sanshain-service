@@ -728,12 +728,12 @@ async fn test_postgres_periphery_append_only_and_at_an_instant() {
         ),
         vec![db("a"), db("b")]
     );
-    let dates = repo.list_graph_change_dates(None).await.unwrap();
+    let dates = change_dates(&repo, None).await;
     assert!(
         dates.contains(&"2026-02-01T00:00:00Z".to_string()),
         "{dates:?}"
     );
-    let branch_dates = repo.list_graph_change_dates(Some(rel)).await.unwrap();
+    let branch_dates = change_dates(&repo, Some(rel)).await;
     assert_eq!(branch_dates, vec!["2026-03-01T00:00:00Z".to_string()]);
 
     // Deleting a branch cascades its copy away.
@@ -926,7 +926,7 @@ async fn test_postgres_member_versions_record_close_and_read_at_an_instant() {
     assert_eq!(past[0].version.to_string(), "1.0.0");
     // Each new trunk version is a marker on the main timeline; a refresh is not.
     assert_eq!(
-        repo.list_graph_change_dates(None).await.unwrap(),
+        change_dates(&repo, None).await,
         vec!["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"]
     );
 
@@ -934,7 +934,7 @@ async fn test_postgres_member_versions_record_close_and_read_at_an_instant() {
         .await
         .unwrap();
     assert_eq!(
-        repo.list_graph_change_dates(None).await.unwrap(),
+        change_dates(&repo, None).await,
         vec![
             "2026-01-01T00:00:00Z",
             "2026-02-01T00:00:00Z",
@@ -1359,4 +1359,18 @@ async fn test_postgres_require_sets_numbered_listed_and_deleted() {
     .unwrap();
     repo.delete_all_clients().await.unwrap();
     assert!(repo.list_require_sets("app").await.unwrap().is_empty());
+}
+
+/// The distinct instants of a graph's change events, ascending: the timeline's marks.
+async fn change_dates(repo: &PostgresSpecRepository, branch_id: Option<i64>) -> Vec<String> {
+    use sanshain_service::domain::ports::SpecRepository;
+    let mut at: Vec<String> = repo
+        .list_graph_changes(branch_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.at)
+        .collect();
+    at.dedup();
+    at
 }

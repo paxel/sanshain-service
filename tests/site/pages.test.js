@@ -78,3 +78,21 @@ void test("the Renovate page extends the preset at the release tag and copies it
   assert.deepEqual({ ...copy.customManagers[0], managerFilePatterns: undefined }, own);
   assert.match(html, /<p class="checked">Checked against v[\d.]+/);
 });
+
+void test("the column takes the window's width while prose keeps its measure and tables may scroll", () => {
+  const css = fs.readFileSync(path.join(SITE, "assets/site.css"), "utf8");
+  /** @param {string} selector */
+  const rule = (selector) => {
+    const m = new RegExp(
+      `(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`,
+    ).exec(css);
+    assert.ok(m, `no rule for ${selector}`);
+    return String(m[1]);
+  };
+  assert.doesNotMatch(rule(".layout"), /max-width/);
+  assert.doesNotMatch(rule(".content"), /max-width/);
+  assert.match(css, /--measure: 90ch;/);
+  assert.match(css, /\.content p,[\s\S]*?\{\s*max-width: var\(--measure\);/);
+  assert.match(rule("th,\ntd"), /min-width: 9rem;/);
+  assert.match(rule(".table-wrap"), /overflow-x: auto;/);
+});

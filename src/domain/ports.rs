@@ -556,13 +556,14 @@ pub trait SpecRepository: Send + Sync {
         at: &str,
     ) -> impl Future<Output = Result<Vec<TrunkPinInfo>, RepositoryError>> + Send;
 
-    /// The instants a graph changed — every open/close event of its pin
-    /// store, distinct and ascending. `None` = trunk; `Some` = a branch.
-    /// The timeline slider's markers (ADR-0005).
-    fn list_graph_change_dates(
+    /// Every open and close event of a graph's stores — its pins, its member
+    /// versions and its periphery — ascending by instant. `None` = trunk;
+    /// `Some` = a branch. The timeline's marks and what they say (ADR-0005,
+    /// san-1067).
+    fn list_graph_changes(
         &self,
         branch_id: Option<i64>,
-    ) -> impl Future<Output = Result<Vec<String>, RepositoryError>> + Send;
+    ) -> impl Future<Output = Result<Vec<GraphChange>, RepositoryError>> + Send;
 
     /// Reverse lookup (ADR-0005): every (api_type, version, branch) a
     /// producer is referenced by across all branches' open records.

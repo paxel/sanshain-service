@@ -224,11 +224,11 @@ impl SpecRepository for DatabaseRepo {
         delegate!(self, list_trunk_pins_at(at))
     }
 
-    async fn list_graph_change_dates(
+    async fn list_graph_changes(
         &self,
         branch_id: Option<i64>,
-    ) -> Result<Vec<String>, RepositoryError> {
-        delegate!(self, list_graph_change_dates(branch_id))
+    ) -> Result<Vec<GraphChange>, RepositoryError> {
+        delegate!(self, list_graph_changes(branch_id))
     }
 
     async fn list_branch_memberships_for_service(

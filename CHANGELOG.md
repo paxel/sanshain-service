@@ -5,17 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 
-## [2.22.0]
+## [2.23.0]
 
 ### Added
-- `POST /compatibility-report` lists every change of a document that breaks a Consumer of the GA it is compared against, with the level of the change and why the proposal is a minor or a major; a dry run a read-only token may ask ([san-1061](https://github.com/paxel/sanshain-service/issues/190)).
-- For OpenAPI the compatibility report proposes, per broken operation, a YAML snippet that keeps the operation deprecated with `x-sanshain-replaced-by` and puts the change on a new versioned path (`/v1/x` to `/v2/x`), so the change ships without a new major ([san-1062](https://github.com/paxel/sanshain-service/issues/191)).
-- The MCP tool `review_spec` carries the compatibility report of the document in `compatibility`: every break and, for OpenAPI, the proposals ([san-1063](https://github.com/paxel/sanshain-service/issues/192)).
-- A documentation page on backward compatibility: when the check runs, what it compares against, every kind of break per API type and what is not checked ([san-1064](https://github.com/paxel/sanshain-service/issues/193)).
-- The 409 of a refused provide names its rule in `rule` (`immutable_ga`, `snapshot_on_ga`, `snapshot_owned`, `breaking_without_major`) ([san-1061](https://github.com/paxel/sanshain-service/issues/190)).
+- A marker on the graph's timeline names what changed then: one line per Consumer and Producer whose pin moved, per Producer whose current version moved and per Peripheral Resource, at most ten lines; `/admin/trunk/timeline` and `/admin/branches/{name}/timeline` answer each instant with its changes ([san-1067](https://github.com/paxel/sanshain-service/issues/197)).
 
 ### Changed
-- A snapshot provide that breaks the highest GA below it in the same major without a major bump is refused `409 breaking_without_major` with the next major proposed, as a GA provide is; a snapshot line without a GA below is not checked ([san-1060](https://github.com/paxel/sanshain-service/issues/189)).
+- The graph page keeps its controls in a column of labelled buttons beside the graph, in and out of fullscreen; each opens its panel next to the column, and the Layout panel lists direction, density, Rainbow, Topics and Domain frames with a line on what each does ([san-1068](https://github.com/paxel/sanshain-service/issues/198)).
+- The domain view of the graph is a regular feature with its own Domains button (still also `z`), and its arrows are curves like those of the service view ([san-1069](https://github.com/paxel/sanshain-service/issues/199)).
+- The documentation uses the window's width: text keeps a reading width of about 90 characters, while tables, code and images fill the column, and a table too wide for it scrolls sideways instead of wrapping each row into many lines ([san-1070](https://github.com/paxel/sanshain-service/issues/200)).
+- The client pages and the setup guide name the client releases with the compatibility command: sanshain-maven-plugin 2.9.0, cargo-sanshain 4.4.0, sanshain-go 2.10.0, sanshain 2.11.2 and sanshain-conan 2.9.0 ([san-1066](https://github.com/paxel/sanshain-service/issues/196)).
 
 ---
 

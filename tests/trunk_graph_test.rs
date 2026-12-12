@@ -1337,7 +1337,15 @@ async fn trunk_graph_is_reconstructable_at_a_date_with_change_markers() {
     let dates = dates.as_array().unwrap();
     assert!(dates.len() >= 2, "got: {dates:?}");
     // Sorted ascending, RFC 3339.
-    let strs: Vec<&str> = dates.iter().map(|d| d.as_str().unwrap()).collect();
+    let strs: Vec<&str> = dates.iter().map(|d| d["at"].as_str().unwrap()).collect();
+    // Each mark says what changed then (san-1067).
+    for mark in dates {
+        assert!(
+            !mark["changes"].as_array().unwrap().is_empty(),
+            "got: {mark}"
+        );
+        assert_eq!(mark["more"], 0, "got: {mark}");
+    }
     let mut sorted = strs.clone();
     sorted.sort();
     assert_eq!(strs, sorted);
@@ -1354,7 +1362,7 @@ async fn trunk_graph_is_reconstructable_at_a_date_with_change_markers() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|d| d.as_str().unwrap().to_string())
+                .map(|d| d["at"].as_str().unwrap().to_string())
                 .collect::<Vec<_>>()
         }
     };

@@ -326,17 +326,17 @@ pub async fn get_trunk_graph(
     Ok(pins)
 }
 
-/// The instants a graph changed — the main graph's (`branch` is `None`) or a
-/// sanshain-branch's — distinct and ascending: the timeline slider's ticks.
-/// `from` and `to` bound them inclusively; each is optional, and a start
-/// after the end is refused.
+/// The marks of a graph's timeline — the main graph's (`branch` is `None`) or
+/// a sanshain-branch's — ascending: each instant the graph changed and what
+/// changed then (san-1067). `from` and `to` bound them inclusively; each is
+/// optional, and a start after the end is refused.
 #[instrument(skip_all)]
-pub async fn get_graph_change_dates(
+pub async fn get_graph_timeline(
     repo: &impl SpecRepository,
     branch: Option<&str>,
     from: Option<&str>,
     to: Option<&str>,
-) -> Result<Vec<String>, AppError> {
+) -> Result<Vec<TimelineMark>, AppError> {
     // Normalized into the stored form, so the string comparison below is a
     // comparison of instants.
     let from = from.map(|f| normalize_instant("from", f)).transpose()?;
@@ -357,12 +357,138 @@ pub async fn get_graph_change_dates(
         ),
         None => None,
     };
-    let mut dates = repo.list_graph_change_dates(branch_id).await?;
-    dates.retain(|d| {
-        from.as_deref().is_none_or(|f| d.as_str() >= f)
-            && to.as_deref().is_none_or(|t| d.as_str() <= t)
-    });
-    Ok(dates)
+    let owner = if branch.is_some() {
+        "the branch's"
+    } else {
+        "trunk's"
+    };
+    let mut by_instant: std::collections::BTreeMap<String, Vec<GraphChange>> =
+        std::collections::BTreeMap::new();
+    for change in repo.list_graph_changes(branch_id).await? {
+        if from.as_deref().is_none_or(|f| change.at.as_str() >= f)
+            && to.as_deref().is_none_or(|t| change.at.as_str() <= t)
+        {
+            by_instant
+                .entry(change.at.clone())
+                .or_default()
+                .push(change);
+        }
+    }
+    Ok(by_instant
+        .into_iter()
+        .map(|(at, changes)| {
+            let mut lines = describe_graph_changes(&changes, owner);
+            let more = lines.len().saturating_sub(TimelineMark::LINES);
+            lines.truncate(TimelineMark::LINES);
+            TimelineMark {
+                at,
+                changes: lines,
+                more,
+            }
+        })
+        .collect())
+}
+
+/// Versions as one text, lowest first: `2.2.0, 2.3.0`.
+fn version_list(versions: &std::collections::BTreeSet<SemVer>) -> String {
+    versions
+        .iter()
+        .map(SemVer::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The lines a timeline mark shows for the events of one instant: one per
+/// Consumer → Producer pair (its pins are one per endpoint), one per Producer
+/// whose current version moved, one per Peripheral Resource; pins first,
+/// then versions, then resources, each sorted. `owner` names whose current
+/// version it is (`trunk's`, `the branch's`).
+pub fn describe_graph_changes(changes: &[GraphChange], owner: &str) -> Vec<String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Moves = (BTreeSet<SemVer>, BTreeSet<SemVer>);
+    let mut pins: BTreeMap<(&str, &str), Moves> = BTreeMap::new();
+    let mut members: BTreeMap<&str, Moves> = BTreeMap::new();
+    let mut resources: BTreeMap<(&str, &str), (bool, bool)> = BTreeMap::new();
+    for change in changes {
+        match &change.subject {
+            GraphChangeSubject::Pin {
+                consumer,
+                producer,
+                version,
+            } => {
+                let entry = pins.entry((consumer, producer)).or_default();
+                if change.opened {
+                    entry.0.insert(*version);
+                } else {
+                    entry.1.insert(*version);
+                }
+            }
+            GraphChangeSubject::Member { producer, version } => {
+                let entry = members.entry(producer).or_default();
+                if change.opened {
+                    entry.0.insert(*version);
+                } else {
+                    entry.1.insert(*version);
+                }
+            }
+            GraphChangeSubject::Resource { system, resource } => {
+                let entry = resources.entry((system, resource)).or_default();
+                if change.opened {
+                    entry.0 = true;
+                } else {
+                    entry.1 = true;
+                }
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    for ((consumer, producer), (opened, closed)) in &pins {
+        let was: BTreeSet<SemVer> = closed.difference(opened).copied().collect();
+        lines.push(if opened.is_empty() {
+            format!("{consumer} → {producer}: closed")
+        } else if !was.is_empty() {
+            format!(
+                "{consumer} → {producer} {} (was {})",
+                version_list(opened),
+                version_list(&was)
+            )
+        } else if closed.is_empty() {
+            format!("{consumer} → {producer} {}", version_list(opened))
+        } else {
+            format!(
+                "{consumer} → {producer} {}: endpoints changed",
+                version_list(opened)
+            )
+        });
+    }
+    for (producer, (opened, closed)) in &members {
+        let was: BTreeSet<SemVer> = closed.difference(opened).copied().collect();
+        if opened.is_empty() {
+            lines.push(format!(
+                "{producer} {} is no longer {owner} version",
+                version_list(closed)
+            ));
+        } else if was.is_empty() {
+            lines.push(format!(
+                "{producer} {} is {owner} version",
+                version_list(opened)
+            ));
+        } else {
+            lines.push(format!(
+                "{producer} {} is {owner} version (was {})",
+                version_list(opened),
+                version_list(&was)
+            ));
+        }
+    }
+    for ((system, resource), (opened, closed)) in &resources {
+        lines.push(if !opened && *closed {
+            format!("{system} → resource {resource}: closed")
+        } else {
+            format!("{system} → resource {resource}")
+        });
+    }
+    lines
 }
 
 /// One side of a graph diff: `main[@instant]` or `<branch>[@instant]`
@@ -556,9 +682,12 @@ mod tests {
             trunk_member("2026-02-01T00:00:00Z", Some("2026-03-01T00:00:00Z")),
             trunk_member("2026-03-01T00:00:00Z", None),
         ]);
-        let all = get_graph_change_dates(&repo, None, None, None)
+        let all = get_graph_timeline(&repo, None, None, None)
             .await
-            .unwrap();
+            .unwrap()
+            .into_iter()
+            .map(|m| m.at)
+            .collect::<Vec<_>>();
         assert_eq!(
             all,
             vec![
@@ -569,29 +698,145 @@ mod tests {
         );
         // Both bounds hit a change date exactly and keep it; an offset form is
         // compared as the instant it names.
-        let ranged = get_graph_change_dates(
+        let ranged = get_graph_timeline(
             &repo,
             None,
             Some("2026-02-01T02:00:00+02:00"),
             Some("2026-03-01T00:00:00Z"),
         )
         .await
-        .unwrap();
+        .unwrap()
+        .into_iter()
+        .map(|m| m.at)
+        .collect::<Vec<_>>();
         assert_eq!(ranged, vec!["2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"]);
-        let open_end = get_graph_change_dates(&repo, None, Some("2026-02-15T00:00:00Z"), None)
+        let open_end = get_graph_timeline(&repo, None, Some("2026-02-15T00:00:00Z"), None)
             .await
-            .unwrap();
+            .unwrap()
+            .into_iter()
+            .map(|m| m.at)
+            .collect::<Vec<_>>();
         assert_eq!(open_end, vec!["2026-03-01T00:00:00Z"]);
-        let open_start = get_graph_change_dates(&repo, None, None, Some("2026-01-31T23:59:59Z"))
+        let open_start = get_graph_timeline(&repo, None, None, Some("2026-01-31T23:59:59Z"))
             .await
-            .unwrap();
+            .unwrap()
+            .into_iter()
+            .map(|m| m.at)
+            .collect::<Vec<_>>();
         assert_eq!(open_start, vec!["2026-01-01T00:00:00Z"]);
+    }
+
+    fn change(at: &str, opened: bool, subject: GraphChangeSubject) -> GraphChange {
+        GraphChange {
+            at: at.to_string(),
+            opened,
+            subject,
+        }
+    }
+
+    fn pin(consumer: &str, producer: &str, version: &str) -> GraphChangeSubject {
+        GraphChangeSubject::Pin {
+            consumer: consumer.to_string(),
+            producer: producer.to_string(),
+            version: version.parse().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_mark_names_each_pair_once_with_the_version_it_left() {
+        let at = "2026-03-01T00:00:00Z";
+        let changes = vec![
+            // Two endpoints move from 2.2.0 to 2.3.0: one line.
+            change(at, false, pin("billing", "payments", "2.2.0")),
+            change(at, false, pin("billing", "payments", "2.2.0")),
+            change(at, true, pin("billing", "payments", "2.3.0")),
+            change(at, true, pin("billing", "payments", "2.3.0")),
+            change(at, false, pin("orders", "users", "1.0.0")),
+            change(at, true, pin("shop", "users", "1.0.0")),
+            change(at, false, pin("shop", "stock", "1.1.0")),
+            change(at, true, pin("shop", "stock", "1.1.0")),
+            change(
+                at,
+                false,
+                GraphChangeSubject::Member {
+                    producer: "payments".into(),
+                    version: "2.2.0".parse().unwrap(),
+                },
+            ),
+            change(
+                at,
+                true,
+                GraphChangeSubject::Member {
+                    producer: "payments".into(),
+                    version: "2.3.0".parse().unwrap(),
+                },
+            ),
+            change(
+                at,
+                false,
+                GraphChangeSubject::Member {
+                    producer: "legacy".into(),
+                    version: "0.9.0".parse().unwrap(),
+                },
+            ),
+            change(
+                at,
+                true,
+                GraphChangeSubject::Resource {
+                    system: "billing".into(),
+                    resource: "postgres".into(),
+                },
+            ),
+            change(
+                at,
+                false,
+                GraphChangeSubject::Resource {
+                    system: "orders".into(),
+                    resource: "s3".into(),
+                },
+            ),
+        ];
+        assert_eq!(
+            describe_graph_changes(&changes, "trunk's"),
+            vec![
+                "billing → payments 2.3.0 (was 2.2.0)",
+                "orders → users: closed",
+                "shop → stock 1.1.0: endpoints changed",
+                "shop → users 1.0.0",
+                "legacy 0.9.0 is no longer trunk's version",
+                "payments 2.3.0 is trunk's version (was 2.2.0)",
+                "billing → resource postgres",
+                "orders → resource s3: closed",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_mark_names_at_most_ten_changes_and_counts_the_rest() {
+        let repo = crate::application::mock_repo::MockRepo::new();
+        repo.periphery.lock().unwrap().extend((0..12).map(|i| {
+            crate::application::mock_repo::MockPeripheryRow {
+                track: PeripheryTrack::Trunk,
+                system: "billing".into(),
+                resource: format!("db{i:02}"),
+                valid_from: "2026-03-01T00:00:00Z".into(),
+                valid_to: None,
+            }
+        }));
+        let marks = get_graph_timeline(&repo, None, None, None).await.unwrap();
+        assert_eq!(marks.len(), 1);
+        let mark = &marks[0];
+        assert_eq!(mark.at, "2026-03-01T00:00:00Z");
+        assert_eq!(mark.changes.len(), 10);
+        assert_eq!(mark.changes[0], "billing → resource db00");
+        assert_eq!(mark.changes[9], "billing → resource db09");
+        assert_eq!(mark.more, 2);
     }
 
     #[tokio::test]
     async fn graph_change_dates_refuse_a_start_after_the_end_and_bad_instants() {
         let repo = crate::application::mock_repo::MockRepo::new();
-        match get_graph_change_dates(
+        match get_graph_timeline(
             &repo,
             None,
             Some("2026-03-01T00:00:00Z"),
@@ -605,11 +850,11 @@ mod tests {
             ),
             other => panic!("expected BadRequest, got {other:?}"),
         }
-        match get_graph_change_dates(&repo, None, Some("yesterday"), None).await {
+        match get_graph_timeline(&repo, None, Some("yesterday"), None).await {
             Err(AppError::BadRequest(msg)) => assert!(msg.starts_with("from is not"), "{msg}"),
             other => panic!("expected BadRequest, got {other:?}"),
         }
-        match get_graph_change_dates(&repo, Some("nope"), None, None).await {
+        match get_graph_timeline(&repo, Some("nope"), None, None).await {
             Err(AppError::NotFound(msg)) => assert_eq!(msg, "no sanshain-branch 'nope'"),
             other => panic!("expected NotFound, got {other:?}"),
         }

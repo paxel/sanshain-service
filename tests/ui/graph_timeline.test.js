@@ -1,7 +1,7 @@
 // The graph's timeline range and shareable links: the range fields, the
 // snapping slider, and the view, branch, range, instant and display switches
 // carried in the address.
-import { test, expect, json } from "./fixtures.js";
+import { test, expect, json, openGraphPanelOf, closeGraphPanel } from "./fixtures.js";
 
 const adminPassword = process.env.INITIAL_ADMIN_PASSWORD;
 const BRANCH = "Timeline Link Branch";
@@ -73,6 +73,35 @@ test.describe("Graph timeline and links", () => {
     expect(result.near).toBe("2026-11-04T00:00:00Z");
   });
 
+  test("a mark's tooltip names what changed then, at most ten lines", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/graph.html");
+    const titles = await page.evaluate(() => {
+      window.graphTimelineMarks = {
+        "2026-11-02T00:00:00Z": {
+          at: "2026-11-02T00:00:00Z",
+          changes: ["billing → payments 2.3.0 (was 2.2.0)", "orders → users: closed"],
+          more: 0,
+        },
+        "2026-11-04T00:00:00Z": {
+          at: "2026-11-04T00:00:00Z",
+          changes: ["billing → resource postgres"],
+          more: 3,
+        },
+      };
+      return [
+        window.graphTimelineMarkTitle("2026-11-02T00:00:00Z"),
+        window.graphTimelineMarkTitle("2026-11-04T00:00:00Z"),
+        window.graphTimelineMarkTitle("2026-11-05T00:00:00Z"),
+      ];
+    });
+    expect(titles).toEqual([
+      "2026-11-02 00:00 UTC\nbilling → payments 2.3.0 (was 2.2.0)\norders → users: closed",
+      "2026-11-04 00:00 UTC\nbilling → resource postgres\nand 3 more",
+      "2026-11-05 00:00 UTC",
+    ]);
+  });
+
   test("a link opens its branch, range and switches, and keeps them", async ({ page, request }) => {
     const login = await request.post("/auth/login", {
       data: { username: "root", password: adminPassword },
@@ -106,7 +135,9 @@ test.describe("Graph timeline and links", () => {
     expect(param(page, "density")).toBe("compact");
 
     // Switching to main keeps the range and adds a history entry.
+    await openGraphPanelOf(page, "#stream-main");
     await page.click("#stream-main");
+    await closeGraphPanel(page);
     await expect.poll(() => param(page, "view")).toBe("main");
     expect(param(page, "branch")).toBeNull();
     expect(param(page, "from")).toBe("2026-01-01");
@@ -215,7 +246,9 @@ test.describe("Graph timeline and links", () => {
     const unhandled = [];
     page.on("pageerror", (error) => unhandled.push(error.message));
     const dialog = page.waitForEvent("dialog");
+    await openGraphPanelOf(page, "#graph-branch-select");
     await page.selectOption("#graph-branch-select", BRANCH);
+    await closeGraphPanel(page);
     const shown = await dialog;
     expect(shown.message()).toBe(`Could not load sanshain-branch '${BRANCH}': drawing failed`);
     await shown.dismiss();

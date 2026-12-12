@@ -1023,54 +1023,103 @@ impl SpecRepository for MockRepo {
             .collect())
     }
 
-    async fn list_graph_change_dates(
+    async fn list_graph_changes(
         &self,
         branch_id: Option<i64>,
-    ) -> Result<Vec<String>, RepositoryError> {
-        let mut dates: Vec<String> = match branch_id {
+    ) -> Result<Vec<GraphChange>, RepositoryError> {
+        /// The open event of a record and, once closed, its close event.
+        fn events(
+            from: &str,
+            to: Option<&String>,
+            subject: GraphChangeSubject,
+        ) -> Vec<GraphChange> {
+            let mut out = vec![GraphChange {
+                at: from.to_string(),
+                opened: true,
+                subject: subject.clone(),
+            }];
+            if let Some(to) = to {
+                out.push(GraphChange {
+                    at: to.clone(),
+                    opened: false,
+                    subject,
+                });
+            }
+            out
+        }
+        let pin = |r: &MockTrunkPin| {
+            let info = self.pin_info(r);
+            events(
+                &r.valid_from,
+                r.valid_to.as_ref(),
+                GraphChangeSubject::Pin {
+                    consumer: info.client,
+                    producer: info.service,
+                    version: info.version,
+                },
+            )
+        };
+        let mut changes: Vec<GraphChange> = match branch_id {
             None => {
-                let mut dates: Vec<String> = self
+                let pins: Vec<MockTrunkPin> = self
                     .trunk_pins
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .iter()
-                    .flat_map(|r| std::iter::once(r.valid_from.clone()).chain(r.valid_to.clone()))
-                    .collect();
-                dates.extend(
+                    .clone();
+                let mut changes: Vec<GraphChange> = pins.iter().flat_map(pin).collect();
+                changes.extend(
                     self.trunk_members
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .iter()
                         .flat_map(|m| {
-                            std::iter::once(m.valid_from.clone()).chain(m.valid_to.clone())
+                            events(
+                                &m.valid_from,
+                                m.valid_to.as_ref(),
+                                GraphChangeSubject::Member {
+                                    producer: m.service_name.clone(),
+                                    version: m.version,
+                                },
+                            )
                         }),
                 );
-                dates
+                changes
             }
-            Some(bid) => self
-                .branch_pins
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .iter()
-                .filter(|(b, _)| *b == bid)
-                .flat_map(|(_, r)| std::iter::once(r.valid_from.clone()).chain(r.valid_to.clone()))
-                .collect(),
+            Some(bid) => {
+                let pins: Vec<MockTrunkPin> = self
+                    .branch_pins
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .filter(|(b, _)| *b == bid)
+                    .map(|(_, r)| r.clone())
+                    .collect();
+                pins.iter().flat_map(pin).collect()
+            }
         };
         let track = match branch_id {
             None => PeripheryTrack::Trunk,
             Some(bid) => PeripheryTrack::Branch(bid),
         };
-        dates.extend(
+        changes.extend(
             self.periphery
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .iter()
                 .filter(|r| r.track == track)
-                .flat_map(|r| std::iter::once(r.valid_from.clone()).chain(r.valid_to.clone())),
+                .flat_map(|r| {
+                    events(
+                        &r.valid_from,
+                        r.valid_to.as_ref(),
+                        GraphChangeSubject::Resource {
+                            system: r.system.clone(),
+                            resource: r.resource.clone(),
+                        },
+                    )
+                }),
         );
-        dates.sort();
-        dates.dedup();
-        Ok(dates)
+        changes.sort_by(|a, b| a.at.cmp(&b.at));
+        Ok(changes)
     }
 
     async fn list_branch_memberships_for_service(
