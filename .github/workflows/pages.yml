@@ -1,12 +1,15 @@
 name: Pages
 
-# Builds the documentation site (site/ -> site-dist/) on every pull request and
-# every release tag; deploys it to GitHub Pages only for release tags. Code
-# reaches summer only through a pull request, whose build already ran, so a
-# merge builds nothing again. Every build assembles every released version
-# (each tag that carries a site, under /vX.Y.Z/) plus the working tree at the
-# root, so a release whose docs no longer build fails on its pull request, not
-# on release day.
+# Builds the documentation site (site/ -> site-dist/) on every pull request, and
+# for a release from release.yml, which calls this workflow after its release
+# gate and deploys it to GitHub Pages (san-1071). A tag push does not start it
+# on its own: a second `build` on the tagged commit would still be running when
+# the gate reads the commit's required checks, and fail it. Code reaches summer
+# only through a pull request, whose build already ran, so a merge builds
+# nothing again. Every build assembles every released version (each tag that
+# carries a site, under /vX.Y.Z/) plus the working tree at the root, so a
+# release whose docs no longer build fails on its pull request, not on release
+# day.
 #
 # One-time manual steps for the repository owner:
 #   1. Settings -> Pages -> Source: "GitHub Actions".
@@ -14,9 +17,8 @@ name: Pages
 #      allow tags matching "v*" (the deploy job runs only on those).
 
 on:
-  push:
-    tags: ["v*"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
