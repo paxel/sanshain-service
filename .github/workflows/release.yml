@@ -4,6 +4,9 @@
 #   gate        - paxel/gates release-gate.yml: no open alert or SonarQube Cloud finding that
 #                 is not accepted, no known vulnerability, no licence outside the allowlist,
 #                 and a CHANGELOG section for the version
+#   pages       - pages.yml after the gate: the documentation site, built and deployed to
+#                 GitHub Pages (a manual re-run builds it but does not deploy, since its ref
+#                 is no tag)
 #   build       - the static musl binaries, sanshain-linux-x86_64 and sanshain-linux-aarch64
 #   provenance  - paxel/gates provenance.yml: a CycloneDX SBOM of the source, signed build
 #                 provenance for both binaries and its Sigstore bundle as a file of its own
@@ -72,6 +75,14 @@ jobs:
       version: ${{ needs.version.outputs.version }}
     secrets:
       alerts-token: ${{ secrets.GATES_ALERTS_TOKEN }}
+
+  pages:
+    needs: gate
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
 
   build:
     name: Binary (${{ matrix.arch }})
