@@ -637,8 +637,9 @@ requires:
   version reports its whole endpoint set as inserts, and byte-identical content reports all zero,
   the <a href="../start/glossary.html#idempotent-no-op">idempotent no-op</a>. An AsyncAPI provide
   adds <code>harvested_subscriptions</code>. A <code>409</code> carries
-  <code>proposed_version</code>: set it in the spec file and republish, there is nothing to pull or
-  merge. A <code>400</code> means the document itself is invalid, most often a missing or non-semver
+  <code>proposed_version</code> and the <code>rule</code> that refused it: set the version in the
+  spec file and republish, there is nothing to pull or merge. What counts as breaking, and the
+  report that lists every break, is on <a href="compatibility.html">Backward compatibility</a>. A <code>400</code> means the document itself is invalid, most often a missing or non-semver
   version.
 </p>
 

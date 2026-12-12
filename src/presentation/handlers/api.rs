@@ -1013,6 +1013,42 @@ pub async fn upgrade_plan(
     Ok(Json(serde_json::json!({ "plan": plan })))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompatibilityReportRequest {
+    pub producername: String,
+    #[serde(default)]
+    pub api_type: Option<ApiType>,
+    /// The document a provide would send, as text.
+    pub content: String,
+    /// The stability the provide would declare; `snapshot` when absent.
+    #[serde(default)]
+    pub stability: Option<Stability>,
+}
+
+/// `POST /compatibility-report` (san-1061): what a provide of the document
+/// would say, every change that breaks a Consumer of the GA it is compared
+/// against, and why the proposal is the number it is. A dry run that records
+/// nothing, so a read-only token may ask.
+pub async fn compatibility_report(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Json(payload): Json<CompatibilityReportRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    let report = services::compatibility_report(
+        &state.repo,
+        services::CompatibilityRequest {
+            producer: &payload.producername,
+            api_type: payload.api_type.unwrap_or(ApiType::OpenApi),
+            content: &payload.content,
+            stability: payload.stability.unwrap_or(Stability::Snapshot),
+            reviewer: user.as_ref().map(|u| u.username.as_str()),
+        },
+    )
+    .await?;
+    Ok(Json(report))
+}
+
 /// The catalog push payload (#46): the system's Backstage `catalog-info.yaml`
 /// as text, and whether this is a trunk build (ADR-0004).
 #[derive(Deserialize)]

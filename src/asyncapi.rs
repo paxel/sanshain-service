@@ -1,4 +1,4 @@
-use crate::domain::models::Impact;
+use crate::domain::models::{BreakKind, CompatBreak, Impact};
 use crate::yaml::{Mapping, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -299,6 +299,18 @@ fn is_marked_deprecated(node: &Value) -> bool {
 ///
 /// Returns Ok(()) if compatible, Err(description) if breaking.
 pub fn check_backward_compatibility(old_yaml: &str, new_yaml: &str) -> Result<(), String> {
+    match collect_backward_breaks(old_yaml, new_yaml)?
+        .into_iter()
+        .next()
+    {
+        Some(first) => Err(first.message),
+        None => Ok(()),
+    }
+}
+
+/// Every breaking change between two documents (san-1061), in the order of
+/// the walk; [`check_backward_compatibility`] answers with the first.
+pub fn collect_backward_breaks(old_yaml: &str, new_yaml: &str) -> Result<Vec<CompatBreak>, String> {
     let old: Value = crate::yaml::from_str(old_yaml)
         .map_err(|e| format!("Failed to parse old AsyncAPI YAML: {}", e))?;
     let new: Value = crate::yaml::from_str(new_yaml)
@@ -307,30 +319,42 @@ pub fn check_backward_compatibility(old_yaml: &str, new_yaml: &str) -> Result<()
     let old_messages = collect_messages(&old);
     let new_messages = collect_messages(&new);
 
+    let mut breaks = Vec::new();
     for (name, old_message) in &old_messages {
         match new_messages.get(name) {
             None => {
                 if !is_marked_deprecated(old_message) {
-                    return Err(format!("Message '{}' was removed", name));
+                    breaks.push(CompatBreak::new(
+                        BreakKind::MessageRemoved,
+                        name.as_str(),
+                        format!("Message '{}' was removed", name),
+                    ));
                 }
             }
             Some(new_message) => match (old_message.get("payload"), new_message.get("payload")) {
                 (Some(old_payload), Some(new_payload)) => {
-                    check_schema_compatible(
+                    let mut mismatches = Vec::new();
+                    find_schema_mismatches(
                         &format!("{}.payload", name),
                         old_payload,
                         new_payload,
-                    )?;
+                        &mut mismatches,
+                    );
+                    breaks.extend(mismatches.into_iter().map(describe_change));
                 }
                 (Some(_), None) => {
-                    return Err(format!("Payload of message '{}' was removed", name));
+                    breaks.push(CompatBreak::new(
+                        BreakKind::PayloadRemoved,
+                        format!("{}.payload", name),
+                        format!("Payload of message '{}' was removed", name),
+                    ));
                 }
                 _ => {}
             },
         }
     }
 
-    Ok(())
+    Ok(breaks)
 }
 
 /// Collect all messages of a document keyed by a stable name: the message
@@ -405,16 +429,28 @@ enum SchemaMismatch {
 /// a property present in `old` but absent from `new` (unless `old` marks it
 /// deprecated), or a type/`$ref` that differs.
 fn find_schema_mismatch(path: &str, old: &Value, new: &Value) -> Result<(), SchemaMismatch> {
+    let mut mismatches = Vec::new();
+    find_schema_mismatches(path, old, new, &mut mismatches);
+    match mismatches.into_iter().next() {
+        Some(first) => Err(first),
+        None => Ok(()),
+    }
+}
+
+/// Every place `new` fails to provide what `old` has, in walk order. A
+/// changed `$ref` or type is one mismatch: what lies below it is not compared.
+fn find_schema_mismatches(path: &str, old: &Value, new: &Value, out: &mut Vec<SchemaMismatch>) {
     let old_ref = old.get("$ref").and_then(Value::as_str);
     let new_ref = new.get("$ref").and_then(Value::as_str);
     if let (Some(old_ref), Some(new_ref)) = (old_ref, new_ref)
         && old_ref != new_ref
     {
-        return Err(SchemaMismatch::RefChanged {
+        out.push(SchemaMismatch::RefChanged {
             path: path.to_string(),
             old: old_ref.to_string(),
             new: new_ref.to_string(),
         });
+        return;
     }
 
     let old_type = old.get("type").and_then(Value::as_str);
@@ -422,11 +458,12 @@ fn find_schema_mismatch(path: &str, old: &Value, new: &Value) -> Result<(), Sche
     if let (Some(old_type), Some(new_type)) = (old_type, new_type)
         && old_type != new_type
     {
-        return Err(SchemaMismatch::TypeChanged {
+        out.push(SchemaMismatch::TypeChanged {
             path: path.to_string(),
             old: old_type.to_string(),
             new: new_type.to_string(),
         });
+        return;
     }
 
     if let Some(old_props) = old.get("properties").and_then(Value::as_object) {
@@ -436,35 +473,41 @@ fn find_schema_mismatch(path: &str, old: &Value, new: &Value) -> Result<(), Sche
             match new_props.and_then(|props| props.get(prop_name)) {
                 None => {
                     if !is_marked_deprecated(old_prop) {
-                        return Err(SchemaMismatch::PropertyMissing { path: prop_path });
+                        out.push(SchemaMismatch::PropertyMissing { path: prop_path });
                     }
                 }
-                Some(new_prop) => find_schema_mismatch(&prop_path, old_prop, new_prop)?,
+                Some(new_prop) => find_schema_mismatches(&prop_path, old_prop, new_prop, out),
             }
         }
     }
 
     if let (Some(old_items), Some(new_items)) = (old.get("items"), new.get("items")) {
-        find_schema_mismatch(&format!("{}[]", path), old_items, new_items)?;
+        find_schema_mismatches(&format!("{}[]", path), old_items, new_items, out);
     }
+}
 
-    Ok(())
+/// A mismatch phrased as a before/after change, the break it is.
+fn describe_change(mismatch: SchemaMismatch) -> CompatBreak {
+    match mismatch {
+        SchemaMismatch::RefChanged { path, old, new } => {
+            let message = format!("'{}' changed $ref from '{}' to '{}'", path, old, new);
+            CompatBreak::new(BreakKind::SchemaRefChanged, path, message)
+        }
+        SchemaMismatch::TypeChanged { path, old, new } => {
+            let message = format!("'{}' changed type from '{}' to '{}'", path, old, new);
+            CompatBreak::new(BreakKind::SchemaTypeChanged, path, message)
+        }
+        SchemaMismatch::PropertyMissing { path } => {
+            let message = format!("Property '{}' was removed", path);
+            CompatBreak::new(BreakKind::PropertyRemoved, path, message)
+        }
+    }
 }
 
 /// Recursively check that a payload schema change is backward-compatible,
 /// phrasing a mismatch as a before/after change.
 fn check_schema_compatible(path: &str, old: &Value, new: &Value) -> Result<(), String> {
-    find_schema_mismatch(path, old, new).map_err(|m| match m {
-        SchemaMismatch::RefChanged { path, old, new } => {
-            format!("'{}' changed $ref from '{}' to '{}'", path, old, new)
-        }
-        SchemaMismatch::TypeChanged { path, old, new } => {
-            format!("'{}' changed type from '{}' to '{}'", path, old, new)
-        }
-        SchemaMismatch::PropertyMissing { path } => {
-            format!("Property '{}' was removed", path)
-        }
-    })
+    find_schema_mismatch(path, old, new).map_err(|m| describe_change(m).message)
 }
 
 /// A `publish`/`send` (PUB) message extracted from an AsyncAPI document, for
@@ -1346,6 +1389,41 @@ channels:
         assert_eq!(
             err,
             "Property 'user-created/publish/UserCreated.payload.age' was removed"
+        );
+    }
+
+    #[test]
+    fn collect_backward_breaks_lists_every_break() {
+        let changed = COMPAT_BASE
+            .replace("            age: { type: integer }\n", "")
+            .replace("id: { type: string }", "id: { type: integer }");
+        let breaks = collect_backward_breaks(COMPAT_BASE, &changed).unwrap();
+        let found: Vec<(BreakKind, &str)> = breaks
+            .iter()
+            .map(|b| (b.kind, b.location.as_str()))
+            .collect();
+        assert_eq!(found.len(), 2, "{breaks:?}");
+        assert!(found.contains(&(
+            BreakKind::PropertyRemoved,
+            "user-created/publish/UserCreated.payload.age"
+        )));
+        assert!(found.contains(&(
+            BreakKind::SchemaTypeChanged,
+            "user-created/publish/UserCreated.payload.id"
+        )));
+
+        let gone = COMPAT_BASE.replace(
+            "        payload:\n          type: object\n          properties:\n            id: { type: string }\n            age: { type: integer }\n",
+            "",
+        );
+        let breaks = collect_backward_breaks(COMPAT_BASE, &gone).unwrap();
+        assert_eq!(
+            breaks,
+            vec![CompatBreak::new(
+                BreakKind::PayloadRemoved,
+                "user-created/publish/UserCreated.payload",
+                "Payload of message 'user-created/publish/UserCreated' was removed",
+            )]
         );
     }
 

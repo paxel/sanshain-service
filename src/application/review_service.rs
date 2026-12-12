@@ -4,6 +4,9 @@
 //! stored, audited or sent. No general style linting: every finding names a
 //! consequence inside Sanshain.
 
+use super::compatibility_service::{
+    CompatibilityReport, CompatibilityRequest, compatibility_report,
+};
 use super::provide_service::{ProvideVerdict, review_provide};
 use super::spec_service::{
     content_hash, extract_spec_version, normalize_spec_text, parse_spec_endpoints,
@@ -128,6 +131,10 @@ pub struct SpecReview {
     pub validation: Validation,
     /// `None` when the document is invalid: no rule can be asked.
     pub version_rules: Option<RuleVerdict>,
+    /// The compatibility report of the same document (san-1063): every break
+    /// against the GA compared with, and the OpenAPI proposals. `None` when
+    /// the document is invalid.
+    pub compatibility: Option<CompatibilityReport>,
     pub findings: Vec<Finding>,
 }
 
@@ -302,6 +309,7 @@ pub async fn review_spec(
                     endpoints: Vec::new(),
                 },
                 version_rules: None,
+                compatibility: None,
                 findings,
             });
         }
@@ -344,6 +352,17 @@ pub async fn review_spec(
         request.content,
         request.stability,
         request.reviewer,
+    )
+    .await?;
+    let compatibility = compatibility_report(
+        repo,
+        CompatibilityRequest {
+            producer: request.producer,
+            api_type,
+            content: request.content,
+            stability: request.stability,
+            reviewer: request.reviewer,
+        },
     )
     .await?;
     let version_rules = match verdict {
@@ -396,6 +415,7 @@ pub async fn review_spec(
                 .collect(),
         },
         version_rules: Some(version_rules),
+        compatibility: Some(compatibility),
         findings,
     })
 }

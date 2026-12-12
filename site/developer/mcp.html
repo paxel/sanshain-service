@@ -1,4 +1,4 @@
-<!-- page: title="MCP for AI assistants" track="developer" order=7 summary="Let an AI assistant query the catalog over the Model Context Protocol: the token, the endpoint, client configuration for Claude Code, Cursor and VS Code, the tools, setting a system up, reviewing a spec, and the limits." -->
+<!-- page: title="MCP for AI assistants" track="developer" order=8 summary="Let an AI assistant query the catalog over the Model Context Protocol: the token, the endpoint, client configuration for Claude Code, Cursor and VS Code, the tools, setting a system up, reviewing a spec, and the limits." -->
 <p class="lede">
   <a href="../start/glossary.html#sanshain">Sanshain</a> exposes its catalog to AI assistants over
   the <a href="https://modelcontextprotocol.io">Model Context Protocol</a>. An assistant with the
@@ -8,6 +8,16 @@
   system up with Sanshain and reviews a spec before it is provided. Read-only, and only the catalog:
   never users, roles, settings, authentication, audit or observability data.
 </p>
+
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.0</p>
+  <ul>
+    <li>
+      <code>review_spec</code> carries the compatibility report: every change that breaks, and for
+      OpenAPI the proposals that keep each broken operation (<a href="#reviewing-a-spec">Reviewing a spec</a>).
+    </li>
+  </ul>
+</div>
 
 <h2>In short</h2>
 <ul>
@@ -326,7 +336,7 @@
   on, so behind a proxy that rewrites it, set <code>PUBLIC_BASE_URL</code>.
 </p>
 
-<h3>Reviewing a spec</h3>
+<h3 id="reviewing-a-spec">Reviewing a spec</h3>
 <p>
   <code>review_spec</code> takes <code>service</code>, <code>api_type</code>, the whole spec text as
   <code>content</code> and <code>stability?</code> (<code>ga</code> by default, or
@@ -350,6 +360,15 @@
     <code>promoted</code> for a snapshot released in place, the endpoint <code>changes</code>, the
     <code>requires_role</code> of a GA provide, and the <code>line</code>: how many versions it has,
     the <code>existing</code> entry under this number and the <code>previous_ga</code>.
+  </li>
+  <li>
+    <code>compatibility</code> (since 2.22.0, absent when the text is invalid): the
+    <a href="api-lifecycle.html#compatibility-report">compatibility report</a> of the document, the
+    same answer as <code>POST /compatibility-report</code>: the GA it is compared against, the
+    <code>impact</code>, the <code>explanation</code> of the proposal, every change that breaks a
+    Consumer in <code>breaks</code> and, for OpenAPI on a refusal, the
+    <a href="api-lifecycle.html#keep-the-endpoint">proposals</a> that keep each broken operation.
+    An answer over the size limit carries the number of breaks and proposals instead.
   </li>
   <li>
     <code>findings</code>, only those that matter in Sanshain, each with a <code>code</code>, a
@@ -422,8 +441,9 @@
     the requires in parts;
   </li>
   <li>
-    <code>review_spec</code> answers the validation with the endpoint count, the version rules and
-    the findings counted per code, with a hint.
+    <code>review_spec</code> answers the validation with the endpoint count, the version rules, the
+    compatibility report with its breaks and proposals counted, and the findings counted per code,
+    with a hint.
   </li>
 </ul>
 

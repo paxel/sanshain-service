@@ -30,7 +30,7 @@ info:
     **Only the canonical names** `producername` and `consumername` are
     accepted; the 1.x aliases `servicename` and `clientname` are rejected as
     unknown fields like every other branch-era leftover.
-  version: "2.21.0"
+  version: "2.22.0"
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.txt
@@ -82,9 +82,10 @@ paths:
         for a version that has gone GA is rejected — a released number can
         never carry a snapshot again.
 
-        **Semver honesty**: a GA Provide whose changes relative to the highest
-        GA below it are breaking without a major bump is rejected 409 with the
-        highest major of the line plus one as `proposed_version`. Snapshots are never compatibility-checked.
+        **Semver honesty**: a Provide (GA or snapshot, since 2.22.0) whose
+        changes relative to the highest GA below it in the same major are
+        breaking without a major bump is rejected 409 with the highest major
+        of the line plus one as `proposed_version`.
       requestBody:
         required: true
         content:
@@ -924,6 +925,97 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
         "422":
           description: Request body has the wrong shape.
+  /compatibility-report:
+    post:
+      operationId: compatibilityReport
+      summary: Every change of a document that breaks a Consumer, and why the proposal is what it is
+      x-auth: session-or-api-token
+      security:
+        - bearerToken: []
+      description: |
+        For a client after a `409` from a provide (2.22.0): the provide's own
+        version rules run as a dry run on the document, plus every change that
+        breaks a Consumer of the GA it is compared against. After
+        `immutable_ga` or `snapshot_on_ga` that is the highest GA of the
+        major, the one the level of the proposal is read against; otherwise
+        the highest GA below the version. `explanation` says why the
+        proposal is a minor or a major. Snapshot ownership is checked for the
+        caller. No origin, stream or tag is read, so a maintenance branch's
+        patch proposal is not repeated here: the `409` of the provide is the
+        one that counts. Records nothing, so a read-only token may ask.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              producername: orders
+              api_type: openapi
+              stability: snapshot
+              content: "openapi: 3.0.3\ninfo:\n  title: Orders\n  version: 1.1.0\npaths: {}\n"
+            schema:
+              type: object
+              required: [producername, content]
+              additionalProperties: false
+              properties:
+                producername: { type: string }
+                api_type: { type: string, enum: [openapi, asyncapi, proto], default: openapi }
+                content: { type: string, description: The document a provide would send. }
+                stability: { type: string, enum: [snapshot, ga], default: snapshot }
+      responses:
+        "200":
+          description: |
+            `{producername, api_type, version, stability, accepted, rule, message,
+            proposed_version, baseline: {version, stability}, impact,
+            explanation, breaks: [{kind, location, message, operation: {method,
+            path}, component}]}`. `rule`, `message` and `proposed_version` are
+            there when the provide would be refused; `baseline` is `null` and
+            `breaks` empty when the line has no GA to compare with. `impact`
+            is the level against the baseline (`major`, `minor`, `patch`).
+            `breaks` is sorted; `operation` names the OpenAPI operation a break
+            is in, `component` the component schema. The kinds are listed on
+            the site's compatibility page. For OpenAPI, when the provide would
+            be refused and something breaks, `proposals: [{method, path,
+            new_path, text, yaml}]` say per broken operation how to keep it:
+            the operation stays as the GA has it, `deprecated: true` with an
+            `x-sanshain-replaced-by`, and the change goes to `new_path`
+            (`/v1/x` becomes `/v2/x`, a path without a version segment gets
+            `/v2` in front, the next free number when taken). A broken
+            component comes back as the GA has it and the changed shape takes
+            a new name (`User` to `UserV2`). An operation the document dropped
+            has no `new_path`: it stays, deprecated. `yaml` is the `paths` (and
+            `components`) to copy into the document.
+          content:
+            application/json:
+              example:
+                producername: orders
+                api_type: openapi
+                version: 1.1.0
+                stability: snapshot
+                accepted: false
+                rule: breaking_without_major
+                message: "version 1.1.0 of openapi 'orders' is breaking relative to GA 1.0.0 but does not bump the major — publish as 2.0.0 instead: Path '/orders' was removed"
+                proposed_version: 2.0.0
+                baseline: { version: 1.0.0, stability: ga }
+                impact: major
+                explanation: "1 change breaks Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible."
+                breaks:
+                  - kind: path_removed
+                    location: /orders
+                    message: Path '/orders' was removed
+        "400":
+          description: The document cannot be read, or has no version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: No valid session or API token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "422":
+          description: Request body has the wrong shape.
   /catalog/{systemname}:
     put:
       operationId: pushCatalog
@@ -1436,7 +1528,7 @@ paths:
           content:
             application/json:
               example:
-                "version": "2.21.0"
+                "version": "2.22.0"
               schema:
                 type: object
                 properties:
@@ -1621,6 +1713,14 @@ components:
             above the highest version of the major, or the next major for a
             breaking change; never a patch.
             Present only on a 409 refusing a Provide by the version rules.
+        rule:
+          type: string
+          enum: [immutable_ga, snapshot_on_ga, snapshot_owned, breaking_without_major]
+          description: |
+            The version rule that refused the Provide (since 2.22.0). Present
+            only beside `proposed_version`. After `immutable_ga` or
+            `breaking_without_major`, `POST /compatibility-report` with the
+            same document lists every change that breaks.
 
     ApiTokenScope:
       type: string

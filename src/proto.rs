@@ -1,3 +1,4 @@
+use crate::domain::models::{BreakKind, CompatBreak};
 use regex::Regex;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -251,28 +252,44 @@ struct ProtoRpc {
 ///
 /// Returns Ok(()) if compatible, Err(description) if breaking.
 pub fn check_backward_compatibility(old: &str, new: &str) -> Result<(), String> {
+    match collect_backward_breaks(old, new)?.into_iter().next() {
+        Some(first) => Err(first.message),
+        None => Ok(()),
+    }
+}
+
+/// Every breaking change between two documents (san-1061), in the order of
+/// the walk; [`check_backward_compatibility`] answers with the first.
+pub fn collect_backward_breaks(old: &str, new: &str) -> Result<Vec<CompatBreak>, String> {
+    let mut breaks = Vec::new();
     let old_rpcs = parse_rpcs(old)?;
     let new_rpcs = parse_rpcs(new)?;
     for ((service, method), old_rpc) in &old_rpcs {
+        let location = format!("{}.{}", service, method);
         match new_rpcs.get(&(service.clone(), method.clone())) {
             None => {
                 if !old_rpc.deprecated {
-                    return Err(format!(
-                        "rpc '{}' was removed from service '{}'",
-                        method, service
+                    breaks.push(CompatBreak::new(
+                        BreakKind::RpcRemoved,
+                        location,
+                        format!("rpc '{}' was removed from service '{}'", method, service),
                     ));
                 }
             }
             Some(new_rpc) => {
                 if old_rpc.request != new_rpc.request || old_rpc.response != new_rpc.response {
-                    return Err(format!(
-                        "rpc '{}' in service '{}' changed signature from ({}) returns ({}) to ({}) returns ({})",
-                        method,
-                        service,
-                        old_rpc.request,
-                        old_rpc.response,
-                        new_rpc.request,
-                        new_rpc.response
+                    breaks.push(CompatBreak::new(
+                        BreakKind::RpcSignatureChanged,
+                        location,
+                        format!(
+                            "rpc '{}' in service '{}' changed signature from ({}) returns ({}) to ({}) returns ({})",
+                            method,
+                            service,
+                            old_rpc.request,
+                            old_rpc.response,
+                            new_rpc.request,
+                            new_rpc.response
+                        ),
                     ));
                 }
             }
@@ -283,43 +300,61 @@ pub fn check_backward_compatibility(old: &str, new: &str) -> Result<(), String> 
     let new_messages = parse_messages(new)?;
     for (name, old_message) in &old_messages {
         let Some(new_message) = new_messages.get(name) else {
-            if old_message.deprecated {
-                continue;
+            if !old_message.deprecated {
+                breaks.push(CompatBreak::new(
+                    BreakKind::MessageRemoved,
+                    name.as_str(),
+                    format!("Message '{}' was removed", name),
+                ));
             }
-            return Err(format!("Message '{}' was removed", name));
+            continue;
         };
         for (field_name, old_field) in &old_message.fields {
+            let location = format!("{}.{}", name, field_name);
             let Some(new_field) = new_message.fields.get(field_name) else {
-                if old_field.deprecated {
-                    continue;
+                if !old_field.deprecated {
+                    breaks.push(CompatBreak::new(
+                        BreakKind::FieldRemoved,
+                        location,
+                        format!("Field '{}' was removed from message '{}'", field_name, name),
+                    ));
                 }
-                return Err(format!(
-                    "Field '{}' was removed from message '{}'",
-                    field_name, name
-                ));
+                continue;
             };
             if old_field.number != new_field.number {
-                return Err(format!(
-                    "Field '{}' in message '{}' changed number from {} to {}",
-                    field_name, name, old_field.number, new_field.number
+                breaks.push(CompatBreak::new(
+                    BreakKind::FieldNumberChanged,
+                    location.as_str(),
+                    format!(
+                        "Field '{}' in message '{}' changed number from {} to {}",
+                        field_name, name, old_field.number, new_field.number
+                    ),
                 ));
             }
             if old_field.field_type != new_field.field_type {
-                return Err(format!(
-                    "Field '{}' in message '{}' changed type from '{}' to '{}'",
-                    field_name, name, old_field.field_type, new_field.field_type
+                breaks.push(CompatBreak::new(
+                    BreakKind::FieldTypeChanged,
+                    location.as_str(),
+                    format!(
+                        "Field '{}' in message '{}' changed type from '{}' to '{}'",
+                        field_name, name, old_field.field_type, new_field.field_type
+                    ),
                 ));
             }
             if old_field.label != new_field.label {
-                return Err(format!(
-                    "Field '{}' in message '{}' changed label from '{}' to '{}'",
-                    field_name, name, old_field.label, new_field.label
+                breaks.push(CompatBreak::new(
+                    BreakKind::FieldLabelChanged,
+                    location,
+                    format!(
+                        "Field '{}' in message '{}' changed label from '{}' to '{}'",
+                        field_name, name, old_field.label, new_field.label
+                    ),
                 ));
             }
         }
     }
 
-    Ok(())
+    Ok(breaks)
 }
 
 fn parse_rpcs(content: &str) -> Result<HashMap<(String, String), ProtoRpc>, String> {
@@ -671,6 +706,35 @@ service UserService {
             check_backward_compatibility(&deprecated, &removed_deprecated),
             Ok(())
         );
+    }
+
+    #[test]
+    fn collect_backward_breaks_lists_every_break() {
+        let changed = COMPAT_BASE
+            .replace("  int32 age = 2;\n", "")
+            .replace("string id = 1;", "int64 id = 4;")
+            .replace(
+                "rpc GetUser (Req) returns (Res);",
+                "rpc FindUser (Req) returns (Res);",
+            );
+        let mut breaks = collect_backward_breaks(COMPAT_BASE, &changed).unwrap();
+        breaks.sort();
+        let found: Vec<(BreakKind, &str)> = breaks
+            .iter()
+            .map(|b| (b.kind, b.location.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (BreakKind::RpcRemoved, "UserService.GetUser"),
+                (BreakKind::FieldRemoved, "Req.age"),
+                (BreakKind::FieldNumberChanged, "Req.id"),
+                (BreakKind::FieldTypeChanged, "Req.id"),
+            ]
+        );
+        // The legacy check answers with one of them.
+        let first = check_backward_compatibility(COMPAT_BASE, &changed).unwrap_err();
+        assert!(breaks.iter().any(|b| b.message == first), "{first}");
     }
 
     #[test]

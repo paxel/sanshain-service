@@ -695,7 +695,8 @@ Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of yo
   <a href="../../start/glossary.html#snapshot">snapshot</a> unless the ga switch or
   <code>autoGa</code> says otherwise. Publishing <a href="../../start/glossary.html#ga">GA</a> needs
   the <a href="../../start/glossary.html#releaser">releaser</a> role; a GA provide that changes the
-  spec without a version bump fails with <code>409</code> and the proposed version.
+  spec without a version bump fails with <code>409</code> and the proposed version. What counts as
+  breaking is on <a href="../compatibility.html">Backward compatibility</a>.
 </p>
 <pre><code>sanshain-go --trunk provide          # main graph; GA with autoGa: true
 sanshain-go --tag R1 provide         # sanshain-branch R1; GA with autoGa: true

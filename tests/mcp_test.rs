@@ -1376,8 +1376,22 @@ async fn review_spec_checks_the_line_as_a_dry_run_without_the_releaser_role() {
     let mut codes = finding_codes(&review);
     codes.sort();
     assert_eq!(codes, expected, "{review}");
+    // san-1063: the compatibility report rides along, every break listed.
+    let compatibility = &review["compatibility"];
+    assert_eq!(compatibility["rule"], "breaking_without_major", "{review}");
+    assert_eq!(compatibility["baseline"]["version"], "1.1.0");
+    assert_eq!(compatibility["impact"], "major");
+    let kinds: Vec<(&str, &str)> = compatibility["breaks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["kind"].as_str().unwrap(), b["location"].as_str().unwrap()))
+        .collect();
+    assert_eq!(kinds, vec![("path_removed", "/orders")], "{review}");
+    assert_eq!(compatibility["proposals"][0]["path"], "/orders", "{review}");
 
-    // As a snapshot the rules pass; the findings stay.
+    // A snapshot is held to the same rule against the GA below (san-1060);
+    // the findings stay.
     let review = call_json(
         &seed.app,
         &seed.plain,
@@ -1388,8 +1402,9 @@ async fn review_spec_checks_the_line_as_a_dry_run_without_the_releaser_role() {
         }),
     )
     .await;
-    assert_eq!(review["version_rules"]["accepted"], true, "{review}");
-    assert_eq!(review["version_rules"]["changes"]["inserts"], 1);
+    assert_eq!(review["version_rules"]["accepted"], false, "{review}");
+    assert_eq!(review["version_rules"]["rule"], "breaking_without_major");
+    assert_eq!(review["version_rules"]["proposed_version"], "2.0.0");
     assert_eq!(review["version_rules"]["requires_role"], Value::Null);
     assert_eq!(finding_codes(&review).len(), 3, "{review}");
 
@@ -1489,9 +1504,13 @@ async fn review_spec_refuses_bad_parameters_and_over_budget_answers_counts() {
     )
     .await;
     assert!(
-        review["hint"].as_str().unwrap().contains("counts per code"),
+        review["hint"]
+            .as_str()
+            .unwrap()
+            .contains("counts of findings"),
         "{review}"
     );
+    assert_eq!(review["compatibility"]["breaks"], 1, "{review}");
     assert_eq!(review["validation"]["endpoints"], 1);
     assert_eq!(
         review["findings"],

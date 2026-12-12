@@ -3,6 +3,11 @@
 This file contains historical changelog entries for the Sanshain Service.
 For recent changes, see [CHANGELOG.md](CHANGELOG.md).
 
+## [2.21.0] - 2026-12-10
+
+### Added
+- A Renovate preset, `renovate/sanshain.json`, moves the version of every `requires` entry in a repository's `sanshain.yaml` to newer GA versions of the Producer's line, one pull request per Producer, linking the diff on the Producers page; its argument is the instance's URL ([san-1058](https://github.com/paxel/sanshain-service/issues/186)).
+
 ## [2.20.0] - 2026-12-03
 
 ### Added
