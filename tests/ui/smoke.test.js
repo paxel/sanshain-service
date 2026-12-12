@@ -1388,9 +1388,7 @@ test.describe("Diff views", () => {
   test("Producers page: the line diff has both switches", async ({ page }) => {
     await login(page);
     await page.goto(`/producers.html?service=${WS}`);
-    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.getByRole("button", { name: "Diff", exact: true }).click();
-    await closeGraphPanel(page);
     const view = page.locator(".diff-view");
     await expect(view).toHaveAttribute("data-layout", "split", { timeout: 20000 });
     const changed = view.locator('.diff-row:not([data-diff="ctx"])');
@@ -1410,9 +1408,7 @@ test.describe("Diff views", () => {
   test("Producers page: the line diff has a URL that opens it again", async ({ page }) => {
     await login(page);
     await page.goto(`/producers.html?service=${WS}`);
-    await openGraphPanelOf(page, '[data-click="runGraphDiff"]');
     await page.getByRole("button", { name: "Diff", exact: true }).click();
-    await closeGraphPanel(page);
     await expect(page.locator(".diff-view")).toBeVisible({ timeout: 20000 });
     const shared = new URL(page.url());
     expect(Object.fromEntries(shared.searchParams)).toEqual({
