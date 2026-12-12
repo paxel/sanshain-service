@@ -10,7 +10,7 @@
 <ol>
   <li>
     <strong>Iterate</strong> on <a href="../start/glossary.html#snapshot">snapshots</a>:
-    overwritable by their provider, never compatibility-checked, expire when unused.
+    overwritable by their provider, checked against the GA below them, expire when unused.
   </li>
   <li>
     <strong>Release</strong> the same number as <a href="../start/glossary.html#ga">GA</a>: it is
@@ -122,6 +122,29 @@
   </figcaption>
 </figure>
 
+<div class="callout">
+  <p class="eyebrow">What changed in 2.22.0</p>
+  <ul>
+    <li>
+      A snapshot is checked against the GA below it like a GA: breaking without a major bump is
+      refused <code>409 breaking_without_major</code> (<a href="#1-iterating-on-snapshots">Iterating on snapshots</a>).
+    </li>
+    <li>
+      <code>POST /compatibility-report</code> lists every change that breaks and explains the
+      proposal; the 409 names its <code>rule</code>
+      (<a href="#compatibility-report">The compatibility report</a>).
+    </li>
+    <li>
+      For OpenAPI the report proposes per broken operation how to keep it and put the change on a
+      <code>/v2</code> path (<a href="#keep-the-endpoint">The v2 proposal</a>).
+    </li>
+    <li>
+      What counts as breaking now has a page of its own:
+      <a href="compatibility.html">Backward compatibility</a>.
+    </li>
+  </ul>
+</div>
+
 <h2>1. Iterating on snapshots</h2>
 <p>
   While an API is in flux, provide it as a snapshot, which is the default: every build publishes a
@@ -139,7 +162,7 @@
     its developer already provided) stay a no-op. An administrator deletes the snapshot to free the
     number.
   </li>
-  <li><strong>Never compatibility-checked</strong>: break whatever you like between overwrites.</li>
+  <li><strong>Checked against the GA below</strong> (since 2.22.0): a snapshot that breaks the highest GA below it in the same major without bumping the major is refused <code>409 breaking_without_major</code> with the next major proposed, as a GA would be. Without a GA below there is nothing to break, and between overwrites of the same snapshot nothing is compared.</li>
   <li>
     <strong>Consumers may opt in</strong>: a Consumer that pins your snapshot builds against work in
     progress; the graph flags it as
@@ -217,6 +240,59 @@
 
 { "error": "version 1.3.0 of openapi 'orders' is breaking relative to GA 1.1.0 but does not bump the major — publish as 2.0.0 instead: &lt;what broke&gt;",
   "proposed_version": "2.0.0" }</code></pre>
+<p>
+  Since 2.22.0 the body also names the refusing rule, <code>"rule": "immutable_ga"</code>,
+  <code>"snapshot_on_ga"</code>, <code>"snapshot_owned"</code> or
+  <code>"breaking_without_major"</code>, so a build can react without reading the message.
+</p>
+<p>
+  What counts as breaking for each API type, and what is not checked, is on
+  <a href="compatibility.html">Backward compatibility</a>.
+</p>
+<h3 id="compatibility-report">Every break at once: the compatibility report</h3>
+<p>
+  The 409 names the first change that breaks. <code>POST /compatibility-report</code> takes the same
+  document (<code>producername</code>, <code>api_type</code>, <code>content</code>,
+  <code>stability</code>) and answers every change that breaks a Consumer of the GA it is compared
+  against, sorted, each with its <code>kind</code>, its <code>location</code> and the sentence the
+  409 would carry. It also names that GA (<code>baseline</code>), the level of the change against
+  it (<code>impact</code>: major, minor or patch) and, in <code>explanation</code>, why the
+  proposal is a minor or a major. After <code>immutable_ga</code> the GA compared against is the
+  highest GA of the major, the one the proposal is read against; otherwise it is the highest GA
+  below the version. The report runs the provide as a dry run and records nothing, so a read-only
+  token may ask.
+</p>
+<pre><code>{ "rule": "breaking_without_major", "proposed_version": "2.0.0",
+  "baseline": { "version": "1.0.0", "stability": "ga" }, "impact": "major",
+  "explanation": "2 changes break Consumers of GA 1.0.0, but 1.1.0 keeps its major 1. Publish as 2.0.0, or undo the changes below so 1.1.0 stays compatible.",
+  "breaks": [
+    { "kind": "path_removed", "location": "/orders", "message": "Path '/orders' was removed" },
+    { "kind": "property_removed", "location": "User.name", "component": "User",
+      "message": "Property 'name' was removed from schema 'User'" } ] }</code></pre>
+<h3 id="keep-the-endpoint">Keeping a broken endpoint: the v2 proposal</h3>
+<p>
+  For OpenAPI the report goes one step further when something breaks: <code>proposals</code>
+  holds, per broken operation, a way to ship the change without a new major. The operation stays
+  as the GA has it, marked <code>deprecated: true</code> with an
+  <code>x-sanshain-replaced-by</code>, and the changed operation goes to a new path:
+  <code>/v1/orders</code> becomes <code>/v2/orders</code>, a path without a version segment gets
+  <code>/v2</code> in front, and a path the document already has is skipped for the next number. A
+  schema that broke comes back as the GA has it, and the changed shape takes a new name
+  (<code>User</code> becomes <code>UserV2</code>) that only the new path uses. A break in a shared
+  schema is proposed for every operation that reaches it. An operation the document dropped only
+  stays, deprecated; once a GA carried the deprecation, a later version may remove it. Each
+  proposal carries a sentence and the YAML to copy into the document; Consumers of the old path
+  keep working and are moved by their <a href="#free-moves">upgrade</a>.
+</p>
+<pre><code>paths:
+  /v1/orders:
+    get:
+      deprecated: true
+      x-sanshain-replaced-by: { method: GET, path: /v2/orders }
+      # … the operation as the GA has it
+  /v2/orders:
+    get:
+      # … the changed operation</code></pre>
 <h3 id="maintenance-branches">On a maintenance branch: a patch in the same minor</h3>
 <p>
   A release, bugfix or hotfix branch is a side line of semver (2.18.0). When a refused provide comes

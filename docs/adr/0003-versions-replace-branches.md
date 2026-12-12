@@ -98,3 +98,11 @@ The rule "clients never read git" narrows to "clients read git only for the bran
 last resort": a client takes its flag, then `SANSHAIN_BRANCH`, then the runner's variables, and
 only then `git rev-parse --abbrev-ref HEAD`. A detached HEAD or no `git` gives no branch.
 
+## Amendment (2.22.0): snapshots are checked against the GA below
+
+"Snapshots are never compat-checked" no longer holds. A snapshot that is breaking against the
+highest GA below it in the same major, without a major bump, is refused `breaking_without_major`
+with the next major proposed, exactly as a GA is (san-1060). The semver lie was only found at
+promotion, after Consumers had pinned the snapshot and built against the wrong promise; at
+provide time the number is still free to change. Overwrites of a snapshot are still not compared
+with each other, nor with the endpoints its own Consumers require.

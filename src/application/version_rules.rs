@@ -20,6 +20,20 @@ pub fn check_compatibility(api_type: ApiType, old: &str, new: &str) -> Result<()
     }
 }
 
+/// Every breaking change between two documents of one API type (san-1061),
+/// in the order of the walk; [`check_compatibility`] reports the first.
+pub fn compatibility_breaks(
+    api_type: ApiType,
+    old: &str,
+    new: &str,
+) -> Result<Vec<CompatBreak>, String> {
+    match api_type {
+        ApiType::OpenApi => openapi::collect_backward_breaks(old, new),
+        ApiType::AsyncApi => asyncapi::collect_backward_breaks(old, new),
+        ApiType::Proto => crate::proto::collect_backward_breaks(old, new),
+    }
+}
+
 /// The number a refusal proposes instead of `version` (san-1020): the highest
 /// version of `version`'s major in `line` (or `version` itself when higher),
 /// bumped by one minor; a breaking change goes to the highest major of the

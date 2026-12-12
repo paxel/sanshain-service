@@ -28,7 +28,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 
 - Snapshot: overwritable only by the user who last provided it; anyone else's different content
   is `409 snapshot_owned` (a minor proposed); identical bytes from anyone are a no-op.
-  (ADR-0003 still says last-writer-wins; the code and site changed that.) Never compat-checked.
+  (ADR-0003 still says last-writer-wins; the code and site changed that.) Checked against the GA below
+  like a GA (`breaking_without_major`, san-1060); an overwrite is not checked against its Consumers.
   Expires when neither provided nor required for `snapshot_max_age_days` (30, 0 disables).
 - GA: immutable; identical bytes no-op; different = `409 immutable_ga` + `proposed_version`. A GA
   claims its number forever (`409 snapshot_on_ga`). GA of a snapshot number = promotion in place
@@ -45,6 +46,13 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
   `409 breaking_without_major`. Removing an element deprecated in the previous GA is not breaking;
   the marker must sit on the removed element (no whole-spec switch).
+- 409 body `{error, proposed_version, rule}` (`rule` 2.22.0). `POST /compatibility-report` (san-1061,
+  `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break
+  (`collect_backward_breaks` per spec module; legacy check = first break) vs baseline (after
+  immutable_ga/snapshot_on_ga highest GA of the major, else GA below), `impact`, `explanation`.
+  OpenAPI refused with breaks: `proposals` (san-1062, `endpoint_version_proposals` in `openapi.rs`):
+  keep the GA's operation deprecated + replaced-by, change on `/v<n+1>` (or `/v2` prefix), broken
+  schemas restored, changed shape as `<Name>V2`.
 - Normalized before anything (CRLF/CR→LF, BOM removed); hash and no-op compare the normalized
   text (`docs/adr/0008-ga-content-immutable-apart-from-line-endings.md`). Duplicate endpoints after path normalization: 400.
 - Answer `202 {version, stability, content_hash, changes{inserts,updates,deletes}, promoted}`
@@ -56,7 +64,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Escape hatch: audited delete-version (`manage_producers`, Producer-scoped); frees the number.
 - Code: `src/application/provide_service.rs`, `version_rules.rs`; splitting `src/openapi.rs`,
   `src/asyncapi.rs`, `src/proto.rs`.
-- Sources: `site/developer/api-lifecycle.html`, `site/developer/sanshain-yaml.html`.
+- Sources: `site/developer/api-lifecycle.html`, `site/developer/compatibility.html` (what breaks),
+  `site/developer/sanshain-yaml.html`.
 
 ## Require and resolution
 
@@ -317,7 +326,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   as a dry run past the GA gate (no releaser needed; snapshot ownership as the token's user;
   `VersionConflict.rule` names the rule), plus findings: missing_version_marker,
   absolute_server_url, unnamed_message, removed_without_deprecation (endpoint level, vs. the
-  previous GA, also under a major), missing_summary. Code: `src/application/review_service.rs`.
+  previous GA, also under a major), missing_summary; `compatibility` = the compatibility report
+  (san-1063). Code: `src/application/review_service.rs`.
 - Code: `src/presentation/mcp.rs`, `src/presentation/mcp/tools.rs`,
   `src/application/mcp_service.rs`. Source: `site/developer/mcp.html`.
 - In the UI (2.19.0): landing card while enabled (`templates/index.html`, san-1041); a new
@@ -369,7 +379,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   when a route is in neither (or the allowlist).
 - `CHANGELOG.md`: current version only, `## [X.Y.Z]` without date; older in `OLDER_CHANGES.md`.
 - `site/`: user docs per release; site tests in `tests/site/`; tables of config and permissions are
-  checked (`tests/site_config_table_test.rs`, `tests/site_permissions_table_test.rs`).
+  checked (`tests/site_config_table_test.rs`, `tests/site_permissions_table_test.rs`; break kinds of
+  `site/developer/compatibility.html` vs `BreakKind::ALL`: `tests/site_break_kinds_table_test.rs`).
 - Screenshots/walkthroughs: `just screenshots`, `just record-walkthroughs` (writes
   `site/evidence/`).
 
@@ -390,15 +401,17 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Tests: Rust in `tests/*.rs` (Postgres via testcontainers), UI Playwright in `tests/ui/` (import
   `test` from `tests/ui/fixtures.js`; CI runs the files listed in the `ui` job of `.github/workflows/ci.yml`),
   site in `tests/site/`. `scripts/itest.sh` against a running service.
-- CI: the workflows call the shared workflows of paxel/gates, pinned by commit; where the
-  service adds to that standard is in `docs/adr/0012-move-to-gates.md`. `ci.yml`: the
+- CI: the workflows call the shared workflows of paxel/gates, pinned by commit (v1.6.2); where the
+  service adds to that standard is in `docs/adr/0012-move-to-gates.md`. Every test and scan runs
+  on the pull request, nothing per commit (`ci.yml` once per merge to `summer`, for Sonar); a
+  release is tagged on a green pull request's head, then merged (san-1065). `ci.yml`: the
   OSV gate (accepted advisories and licence exceptions in `osv-scanner.toml` and
   `fuzz/osv-scanner.toml`, one beside each lockfile), the Rust gate (fmt, lint set, both clippy
   runs, tests and tarpaulin under `scripts/ci-test.sh`), the TypeScript gate for the JavaScript
   (prettier, eslint, tsc, site tests), SonarQube Cloud on pull requests and `summer`; the
   service's own jobs: `scripts/itest.sh` against a started service, the stylesheet drift check
   and the UI tests. Coverage floors in `coverage-floors.toml` (parts `rust`, `site`, `ui`).
-  `codeql.yml` (rust, javascript-typescript, actions; `.github/codeql.yml` keeps vendored bundles,
+  `codeql.yml` (pull requests, weekly; rust, javascript-typescript, actions; `.github/codeql.yml` keeps vendored bundles,
   built output, `tests` and `benches` out), `security.yml` (weekly: gates' release gate, strict,
   which fails on open alerts, SonarQube Cloud findings, secret alerts, advisories, unmaintained
   dependencies and licences; the service's own grype scan of the released image). Findings that
@@ -406,6 +419,6 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `pages.yml` (site), `release.yml` (tag against `Cargo.toml`, gates' release gate, the two musl
   binaries, gates' provenance, GitHub release, then the image around the attested binaries with
   its SBOM attestation and cosign signature), `scorecard.yml`
-  (OpenSSF Scorecard on `summer`, gates' template unchanged, publishes the README badge), `fuzz.yml` (weekly `cargo fuzz` of the
+  (OpenSSF Scorecard weekly, gates' template unchanged, publishes the README badge), `fuzz.yml` (weekly `cargo fuzz` of the
   five parsers; targets, seeds and saved crashes in `fuzz/`, see `fuzz/README.md`).
 - Branches: `summer` is main; release branches `release/X.Y`.

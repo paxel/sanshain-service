@@ -725,11 +725,11 @@ async fn provide_spec_inner(
         _ => {}
     }
 
-    // Semver honesty, enforced on GA only: breaking without a major bump is a
-    // lie that detonates when a Consumer "safely" repins within the major.
-    // Snapshots are declared work-in-progress and are never compat-checked.
-    if stability == Stability::Ga
-        && let Some(baseline) = ga_baseline(&line, version)
+    // Semver honesty: breaking without a major bump is a lie that detonates
+    // when a Consumer "safely" repins within the major. A snapshot is held to
+    // the same rule against the GA below it (san-1060), so the wrong number
+    // is found while it can still be changed for free, not at promotion.
+    if let Some(baseline) = ga_baseline(&line, version)
         && version.major <= baseline.version.major
         && let Some(baseline_content) = repo.get_spec_content(baseline.id).await?
         && let Err(reason) = check_compatibility(api_type, &baseline_content, content)

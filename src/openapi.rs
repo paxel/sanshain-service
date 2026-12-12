@@ -1,4 +1,4 @@
-use crate::domain::models::{ApiType, Impact};
+use crate::domain::models::{ApiType, BreakKind, BreakOperation, CompatBreak, Impact};
 use openapiv3::{Components, OpenAPI, PathItem, ReferenceOr, SchemaKind, Type as OaType};
 use serde::Serialize;
 use serde_json;
@@ -786,8 +786,45 @@ fn has_additions(old: &OpenAPI, new: &OpenAPI) -> bool {
     false
 }
 
-/// Check if a new OpenAPI spec is backward-compatible with an old one.
+/// Check if a new OpenAPI spec is backward-compatible with an old one: the
+/// first break of the walk, worded as the 409 carries it.
 pub fn check_openapi_compatible(old: &OpenAPI, new: &OpenAPI) -> Result<(), String> {
+    match openapi_breaks(old, new).into_iter().next() {
+        Some(first) => Err(first.message),
+        None => Ok(()),
+    }
+}
+
+/// Every breaking change between two documents (san-1061), in the order of
+/// the walk: the named component schemas first, then the paths.
+pub fn collect_backward_breaks(old_yaml: &str, new_yaml: &str) -> Result<Vec<CompatBreak>, String> {
+    let old: OpenAPI =
+        crate::yaml::from_str(old_yaml).map_err(|e| format!("Failed to parse old YAML: {}", e))?;
+    let new: OpenAPI =
+        crate::yaml::from_str(new_yaml).map_err(|e| format!("Failed to parse new YAML: {}", e))?;
+    Ok(openapi_breaks(&old, &new))
+}
+
+/// The breaks a walk has found, and where it is: the component or the
+/// operation every break pushed now is recorded under.
+#[derive(Default)]
+struct Breaks {
+    found: Vec<CompatBreak>,
+    operation: Option<BreakOperation>,
+    component: Option<String>,
+}
+
+impl Breaks {
+    fn push(&mut self, kind: BreakKind, location: impl Into<String>, message: String) {
+        let mut found = CompatBreak::new(kind, location, message);
+        found.operation = self.operation.clone();
+        found.component = self.component.clone();
+        self.found.push(found);
+    }
+}
+
+fn openapi_breaks(old: &OpenAPI, new: &OpenAPI) -> Vec<CompatBreak> {
+    let mut out = Breaks::default();
     let old_schemas = collect_schema_map(old);
     let new_schemas = collect_schema_map(new);
     let new_request_schemas = collect_request_schemas(new);
@@ -796,9 +833,18 @@ pub fn check_openapi_compatible(old: &OpenAPI, new: &OpenAPI) -> Result<(), Stri
     for (name, old_schema) in &old_schemas {
         if let Some(new_schema) = new_schemas.get(name) {
             let is_request = new_request_schemas.contains(name);
-            check_schema_compatible((old, new), name, old_schema, new_schema, is_request)?;
+            out.component = Some(name.clone());
+            check_schema_compatible(
+                &mut out,
+                (old, new),
+                name,
+                old_schema,
+                new_schema,
+                is_request,
+            );
         }
     }
+    out.component = None;
 
     // Check that no existing paths/methods or status codes were removed.
     // Removing a path is allowed when all of its operations were deprecated.
@@ -806,18 +852,22 @@ pub fn check_openapi_compatible(old: &OpenAPI, new: &OpenAPI) -> Result<(), Stri
         if let ReferenceOr::Item(old_pi) = old_item {
             match new.paths.paths.get(path) {
                 Some(ReferenceOr::Item(new_pi)) => {
-                    check_operations_compatible(path, old, old_pi, new, new_pi)?;
+                    check_operations_compatible(&mut out, path, old, old_pi, new, new_pi);
                 }
                 _ => {
                     if !get_methods(old_pi).iter().all(|(_, op)| op.deprecated) {
-                        return Err(format!("Path '{}' was removed", path));
+                        out.push(
+                            BreakKind::PathRemoved,
+                            path.as_str(),
+                            format!("Path '{}' was removed", path),
+                        );
                     }
                 }
             }
         }
     }
 
-    Ok(())
+    out.found
 }
 
 fn collect_request_schemas(spec: &OpenAPI) -> HashSet<String> {
@@ -888,27 +938,34 @@ fn collect_schema_map(spec: &OpenAPI) -> HashMap<String, &openapiv3::Schema> {
 /// from their position. Two `$ref`s are compared by name only: every named
 /// component is checked on its own, which also keeps a self-referencing schema
 /// from recursing forever. An inline schema swapped for a `$ref` (or back) is
-/// compared by shape, so extracting a component is not a change.
+/// compared by shape, so extracting a component is not a change. A changed
+/// type is one break: what lies below it is not compared.
 fn check_schema_compatible(
+    out: &mut Breaks,
     specs: Specs<'_>,
     name: &str,
     old: &openapiv3::Schema,
     new: &openapiv3::Schema,
     is_request: bool,
-) -> Result<(), String> {
+) {
     // Compositions (allOf/oneOf/anyOf) and untyped schemas describe as
     // "unknown" and are not compared.
     let old_type = describe_schema_type(&old.schema_kind);
     let new_type = describe_schema_type(&new.schema_kind);
     if old_type != new_type && old_type != "unknown" && new_type != "unknown" {
-        return Err(format!(
-            "Schema '{}' changed type from '{}' to '{}'",
-            name, old_type, new_type
-        ));
+        out.push(
+            BreakKind::SchemaTypeChanged,
+            name,
+            format!(
+                "Schema '{}' changed type from '{}' to '{}'",
+                name, old_type, new_type
+            ),
+        );
+        return;
     }
 
     if is_request {
-        check_enum_not_narrowed(name, old, new)?;
+        check_enum_not_narrowed(out, name, old, new);
     }
 
     let old_props = extract_object_properties(old);
@@ -921,20 +978,28 @@ fn check_schema_compatible(
         // Check no existing properties were removed (deprecated ones may go)
         for (prop_name, old_prop) in &old_props {
             if !new_props.contains_key(prop_name) && !old_prop.deprecated {
-                return Err(format!(
-                    "Property '{}' was removed from schema '{}'",
-                    prop_name, name
-                ));
+                out.push(
+                    BreakKind::PropertyRemoved,
+                    format!("{}.{}", name, prop_name),
+                    format!(
+                        "Property '{}' was removed from schema '{}'",
+                        prop_name, name
+                    ),
+                );
             }
         }
 
         // Check for new required fields in request schemas
         for req in &new_required {
             if is_request && !old_required.contains(req) {
-                return Err(format!(
-                    "New required field '{}' was added to request schema '{}'",
-                    req, name
-                ));
+                out.push(
+                    BreakKind::RequiredFieldAdded,
+                    format!("{}.{}", name, req),
+                    format!(
+                        "New required field '{}' was added to request schema '{}'",
+                        req, name
+                    ),
+                );
             }
         }
 
@@ -942,17 +1007,18 @@ fn check_schema_compatible(
         for (prop_name, old_prop) in &old_props {
             if let Some(new_prop) = new_props.get(prop_name) {
                 check_subschema_compatible(
+                    out,
                     specs,
                     &format!("{}.{}", name, prop_name),
                     (old_prop.schema, new_prop.schema),
                     is_request,
-                    |old_type, new_type| {
+                    (BreakKind::PropertyTypeChanged, |old_type, new_type| {
                         format!(
                             "Property '{}' in schema '{}' changed type from '{}' to '{}'",
                             prop_name, name, old_type, new_type
                         )
-                    },
-                )?;
+                    }),
+                );
             }
         }
     }
@@ -963,30 +1029,30 @@ fn check_schema_compatible(
     {
         let items_name = format!("{}[]", name);
         check_subschema_compatible(
+            out,
             specs,
             &items_name,
             (old_items, new_items),
             is_request,
-            |old_type, new_type| {
+            (BreakKind::SchemaTypeChanged, |old_type, new_type| {
                 format!(
                     "Schema '{}' changed type from '{}' to '{}'",
                     items_name, old_type, new_type
                 )
-            },
-        )?;
+            }),
+        );
     }
-
-    Ok(())
 }
 
 /// The old and the new document, for resolving `$ref`s on either side.
 type Specs<'a> = (&'a OpenAPI, &'a OpenAPI);
 
-/// Compare a property or array-item schema; `type_changed` words the error
-/// when its type differs. Two inline schemas recurse; two `$ref`s must name the
-/// same component; a mix resolves the `$ref` and recurses, which ends because
-/// the inline side gets smaller with every step.
+/// Compare a property or array-item schema; `type_changed` names the kind and
+/// words the break when its type differs. Two inline schemas recurse; two
+/// `$ref`s must name the same component; a mix resolves the `$ref` and
+/// recurses, which ends because the inline side gets smaller with every step.
 fn check_subschema_compatible(
+    out: &mut Breaks,
     specs: Specs<'_>,
     name: &str,
     (old, new): (
@@ -994,29 +1060,28 @@ fn check_subschema_compatible(
         &ReferenceOr<Box<openapiv3::Schema>>,
     ),
     is_request: bool,
-    type_changed: impl Fn(&str, &str) -> String,
-) -> Result<(), String> {
+    (kind, type_changed): (BreakKind, impl Fn(&str, &str) -> String),
+) {
     let (old_type, new_type) = (describe_boxed_ref(old), describe_boxed_ref(new));
     match (old, new) {
         (ReferenceOr::Item(old_schema), ReferenceOr::Item(new_schema)) => {
             // "unknown" is not compared, as at the top of `check_schema_compatible`
             if old_type != new_type && old_type != "unknown" && new_type != "unknown" {
-                return Err(type_changed(&old_type, &new_type));
+                out.push(kind, name, type_changed(&old_type, &new_type));
+                return;
             }
-            check_schema_compatible(specs, name, old_schema, new_schema, is_request)
+            check_schema_compatible(out, specs, name, old_schema, new_schema, is_request);
         }
         (ReferenceOr::Reference { .. }, ReferenceOr::Reference { .. }) => {
-            if old_type == new_type {
-                Ok(())
-            } else {
-                Err(type_changed(&old_type, &new_type))
+            if old_type != new_type {
+                out.push(kind, name, type_changed(&old_type, &new_type));
             }
         }
         _ => match (resolve_boxed(specs.0, old), resolve_boxed(specs.1, new)) {
             (Some(old_schema), Some(new_schema)) => {
-                check_schema_compatible(specs, name, old_schema, new_schema, is_request)
+                check_schema_compatible(out, specs, name, old_schema, new_schema, is_request);
             }
-            _ => Err(type_changed(&old_type, &new_type)),
+            _ => out.push(kind, name, type_changed(&old_type, &new_type)),
         },
     }
 }
@@ -1036,23 +1101,30 @@ fn resolve_boxed<'a>(
 /// Widening is fine. Only request schemas are checked — a new response enum
 /// value is deliberately not breaking.
 fn check_enum_not_narrowed(
+    out: &mut Breaks,
     name: &str,
     old: &openapiv3::Schema,
     new: &openapiv3::Schema,
-) -> Result<(), String> {
+) {
     match (enum_values(old), enum_values(new)) {
-        (None, Some(_)) => Err(format!(
-            "Request schema '{}' was restricted to an enum",
-            name
-        )),
-        (Some(old_values), Some(new_values)) => match old_values.difference(&new_values).next() {
-            Some(removed) => Err(format!(
-                "Enum value {} was removed from request schema '{}'",
-                removed, name
-            )),
-            None => Ok(()),
-        },
-        _ => Ok(()),
+        (None, Some(_)) => out.push(
+            BreakKind::EnumRestricted,
+            name,
+            format!("Request schema '{}' was restricted to an enum", name),
+        ),
+        (Some(old_values), Some(new_values)) => {
+            for removed in old_values.difference(&new_values) {
+                out.push(
+                    BreakKind::EnumValueRemoved,
+                    name,
+                    format!(
+                        "Enum value {} was removed from request schema '{}'",
+                        removed, name
+                    ),
+                );
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1139,56 +1211,71 @@ fn describe_boxed_ref(schema: &ReferenceOr<Box<openapiv3::Schema>>) -> String {
 
 /// Check that operations on a path haven't had breaking changes.
 fn check_operations_compatible(
+    out: &mut Breaks,
     path: &str,
     old_spec: &OpenAPI,
     old: &PathItem,
     new_spec: &OpenAPI,
     new: &PathItem,
-) -> Result<(), String> {
+) {
     let old_methods = get_methods(old);
     let new_methods = get_methods(new);
 
     for (method, old_op) in &old_methods {
-        let Some((_, new_op)) = new_methods.iter().find(|(m, _)| m == method) else {
-            if old_op.deprecated {
-                continue;
-            }
-            return Err(format!(
-                "Method '{}' was removed from path '{}'",
-                method.to_uppercase(),
-                path
-            ));
-        };
+        out.operation = Some(BreakOperation {
+            method: method.to_uppercase(),
+            path: path.to_string(),
+        });
         let operation = format!("{} {}", method.to_uppercase(), path);
+        let Some((_, new_op)) = new_methods.iter().find(|(m, _)| m == method) else {
+            if !old_op.deprecated {
+                out.push(
+                    BreakKind::MethodRemoved,
+                    operation.as_str(),
+                    format!(
+                        "Method '{}' was removed from path '{}'",
+                        method.to_uppercase(),
+                        path
+                    ),
+                );
+            }
+            continue;
+        };
 
         // Check response codes not removed
         for (status, _) in &old_op.responses.responses {
             if !new_op.responses.responses.contains_key(status) {
-                return Err(format!(
-                    "Response status '{}' was removed from {}",
-                    format_status(status),
-                    operation
-                ));
+                out.push(
+                    BreakKind::ResponseRemoved,
+                    format!("{} response {}", operation, format_status(status)),
+                    format!(
+                        "Response status '{}' was removed from {}",
+                        format_status(status),
+                        operation
+                    ),
+                );
             }
         }
 
         check_parameters_compatible(
+            out,
             &operation,
             &collect_parameters(old_spec, old, old_op),
             &collect_parameters(new_spec, new, new_op),
             old_spec,
             new_spec,
-        )?;
+        );
 
         if let (Some(ReferenceOr::Item(old_body)), Some(ReferenceOr::Item(new_body))) =
             (&old_op.request_body, &new_op.request_body)
         {
             check_content_compatible(
+                out,
                 &format!("{} request body", operation),
                 (old_spec, &old_body.content),
                 (new_spec, &new_body.content),
                 true,
-            )?;
+            );
         }
 
         for (status, old_response) in &old_op.responses.responses {
@@ -1196,16 +1283,16 @@ fn check_operations_compatible(
                 (old_response, new_op.responses.responses.get(status))
             {
                 check_content_compatible(
+                    out,
                     &format!("{} response {}", operation, format_status(status)),
                     (old_spec, &old_response.content),
                     (new_spec, &new_response.content),
                     false,
-                )?;
+                );
             }
         }
     }
-
-    Ok(())
+    out.operation = None;
 }
 
 /// Parameters by `(location, name)`. Header names are lowercased in the key,
@@ -1288,30 +1375,39 @@ fn parameter_location(param: &openapiv3::Parameter) -> &'static str {
 /// Declaring one that was left implicit, or adding the `required: true` the
 /// specification demands for it, changes nothing on the wire.
 fn check_parameters_compatible(
+    out: &mut Breaks,
     operation: &str,
     old: &ParameterMap<'_>,
     new: &ParameterMap<'_>,
     old_spec: &OpenAPI,
     new_spec: &OpenAPI,
-) -> Result<(), String> {
+) {
     for (key, old_param) in old {
         let (location, name) = (key.0, old_param.name.as_str());
+        let label = format!("{} {} parameter {}", operation, location, name);
         let Some(new_param) = new.get(key) else {
-            if old_param.deprecated.unwrap_or(false) || location == "path" {
-                continue;
+            if !old_param.deprecated.unwrap_or(false) && location != "path" {
+                out.push(
+                    BreakKind::ParameterRemoved,
+                    label,
+                    format!(
+                        "Parameter '{}' ({}) was removed from {}",
+                        name, location, operation
+                    ),
+                );
             }
-            return Err(format!(
-                "Parameter '{}' ({}) was removed from {}",
-                name, location, operation
-            ));
+            continue;
         };
         if new_param.required && !old_param.required && location != "path" {
-            return Err(format!(
-                "Parameter '{}' ({}) of {} became required",
-                name, location, operation
-            ));
+            out.push(
+                BreakKind::ParameterBecameRequired,
+                label.as_str(),
+                format!(
+                    "Parameter '{}' ({}) of {} became required",
+                    name, location, operation
+                ),
+            );
         }
-        let label = format!("{} {} parameter {}", operation, location, name);
         if let (
             openapiv3::ParameterSchemaOrContent::Schema(old_schema),
             openapiv3::ParameterSchemaOrContent::Schema(new_schema),
@@ -1321,50 +1417,481 @@ fn check_parameters_compatible(
                 resolve_schema(new_spec, new_schema),
             )
         {
-            check_schema_compatible((old_spec, new_spec), &label, old_schema, new_schema, true)?;
+            check_schema_compatible(
+                out,
+                (old_spec, new_spec),
+                &label,
+                old_schema,
+                new_schema,
+                true,
+            );
         }
     }
 
     for (key, new_param) in new {
         if new_param.required && key.0 != "path" && !old.contains_key(key) {
-            return Err(format!(
-                "Required parameter '{}' ({}) was added to {}",
-                new_param.name, key.0, operation
-            ));
+            out.push(
+                BreakKind::RequiredParameterAdded,
+                format!("{} {} parameter {}", operation, key.0, new_param.name),
+                format!(
+                    "Required parameter '{}' ({}) was added to {}",
+                    new_param.name, key.0, operation
+                ),
+            );
         }
     }
-
-    Ok(())
 }
 
 /// Compare the body schemas of each media type both versions offer. Schemas are
 /// resolved one level, so swapping an inline body for a `$ref` (or one `$ref`
-/// for another) is compared by shape, not by spelling.
+/// for another) is compared by shape, not by spelling. A body that `$ref`s the
+/// same component on both sides is not walked again: the component walk has
+/// checked it, at least as strictly, so one cause stays one break.
 fn check_content_compatible(
+    out: &mut Breaks,
     label: &str,
     old: (&OpenAPI, &openapiv3::Content),
     new: (&OpenAPI, &openapiv3::Content),
     is_request: bool,
-) -> Result<(), String> {
+) {
     let ((old_spec, old_content), (new_spec, new_content)) = (old, new);
     for (media_type, old_media) in old_content {
         if let Some(new_media) = new_content.get(media_type)
             && let (Some(old_schema), Some(new_schema)) = (&old_media.schema, &new_media.schema)
-            && let (Some(old_schema), Some(new_schema)) = (
+        {
+            if let (
+                ReferenceOr::Reference { reference: old_ref },
+                ReferenceOr::Reference { reference: new_ref },
+            ) = (old_schema, new_schema)
+                && old_ref == new_ref
+            {
+                continue;
+            }
+            if let (Some(old_schema), Some(new_schema)) = (
                 resolve_schema(old_spec, old_schema),
                 resolve_schema(new_spec, new_schema),
-            )
-        {
-            check_schema_compatible(
-                (old_spec, new_spec),
-                &format!("{} ({})", label, media_type),
-                old_schema,
-                new_schema,
-                is_request,
-            )?;
+            ) {
+                check_schema_compatible(
+                    out,
+                    (old_spec, new_spec),
+                    &format!("{} ({})", label, media_type),
+                    old_schema,
+                    new_schema,
+                    is_request,
+                );
+            }
         }
     }
-    Ok(())
+}
+
+/// A way to ship a broken OpenAPI operation without breaking its Consumers
+/// (san-1062): keep it as the GA has it, deprecated, and put the change on a
+/// new path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EndpointProposal {
+    /// The broken operation, as the GA spells it.
+    pub method: String,
+    pub path: String,
+    /// The path the changed operation moves to; `None` when the submitted
+    /// document dropped the operation, which then only stays, deprecated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_path: Option<String>,
+    pub text: String,
+    /// The `paths` to copy into the document: the kept operation and, when it
+    /// changed, the new path item.
+    pub yaml: String,
+}
+
+const HTTP_METHODS: [&str; 8] = [
+    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+];
+
+/// The proposals for every operation the breaks touch (san-1062): an
+/// operation named by a break, every operation of a removed path that was not
+/// deprecated, and every operation of `old` that reaches a component a break
+/// sits in. `old` is the GA, `new` the submitted document.
+pub fn endpoint_version_proposals(
+    old_yaml: &str,
+    new_yaml: &str,
+    breaks: &[CompatBreak],
+) -> Result<Vec<EndpointProposal>, String> {
+    let old: serde_json::Value =
+        crate::yaml::from_str(old_yaml).map_err(|e| format!("Failed to parse old YAML: {}", e))?;
+    let new: serde_json::Value =
+        crate::yaml::from_str(new_yaml).map_err(|e| format!("Failed to parse new YAML: {}", e))?;
+
+    let mut touched: BTreeSet<(String, String)> = BTreeSet::new();
+    // What every operation of the GA reaches, worked out once.
+    let reach = if breaks.iter().any(|b| b.component.is_some()) {
+        operation_reach(&old)
+    } else {
+        Vec::new()
+    };
+    for found in breaks {
+        if let Some(operation) = &found.operation {
+            touched.insert((operation.path.clone(), operation.method.to_lowercase()));
+        } else if let Some(component) = &found.component {
+            let target = format!("schemas/{component}");
+            touched.extend(
+                reach
+                    .iter()
+                    .filter(|(_, reached)| reached.contains(&target))
+                    .map(|(operation, _)| operation.clone()),
+            );
+        } else if found.kind == BreakKind::PathRemoved {
+            for (method, operation) in path_operations(&old, &found.location) {
+                if !is_deprecated(operation) {
+                    touched.insert((found.location.clone(), method.to_string()));
+                }
+            }
+        }
+    }
+
+    let broken: BTreeSet<String> = breaks.iter().filter_map(|b| b.component.clone()).collect();
+    let renamed = renamed_components(&old, &new, &broken);
+    let mut taken: HashSet<String> = document_paths(&old)
+        .chain(document_paths(&new))
+        .map(str::to_string)
+        .collect();
+    let mut moved: HashMap<String, String> = HashMap::new();
+    let mut proposals = Vec::new();
+    for (path, method) in touched {
+        let Some(old_operation) = operation_at(&old, &path, &method) else {
+            continue;
+        };
+        let upper = method.to_uppercase();
+        let mut kept = old_operation.clone();
+        let mut paths = serde_json::Map::new();
+        // The broken components the kept operation reaches come back as the
+        // GA has them, under their own names.
+        let mut schemas = serde_json::Map::new();
+        for name in broken_reached(&old, &path, old_operation, &broken) {
+            if let Some(schema) = component_value(&old, &name) {
+                schemas.insert(name, schema.clone());
+            }
+        }
+        let (new_path, text) = match operation_at(&new, &path, &method) {
+            Some(new_operation) => {
+                let new_path = match moved.get(&path) {
+                    Some(target) => target.clone(),
+                    None => {
+                        let target = next_version_path(&path, &taken);
+                        taken.insert(target.clone());
+                        moved.insert(path.clone(), target.clone());
+                        target
+                    }
+                };
+                if let Some(fields) = kept.as_object_mut() {
+                    fields.insert("deprecated".to_string(), serde_json::Value::Bool(true));
+                    fields.insert(
+                        REPLACED_BY_EXTENSION.to_string(),
+                        serde_json::json!({ "method": upper, "path": new_path }),
+                    );
+                }
+                paths.insert(path.clone(), kept_item(&old, &new, &path, &method, kept));
+                let mut item = serde_json::Map::new();
+                if let Some(parameters) = path_item_parameters(&new, &path) {
+                    item.insert("parameters".to_string(), parameters.clone());
+                }
+                item.insert(method.clone(), new_operation.clone());
+                // The changed components move to new names, and the new path
+                // points at them.
+                for name in broken_reached(&new, &path, new_operation, &broken) {
+                    if let (Some(schema), Some(target)) =
+                        (component_value(&new, &name), renamed.get(&name))
+                    {
+                        let mut schema = schema.clone();
+                        rename_schema_refs(&mut schema, &renamed);
+                        schemas.insert(target.clone(), schema);
+                    }
+                }
+                let mut item = serde_json::Value::Object(item);
+                rename_schema_refs(&mut item, &renamed);
+                paths.insert(new_path.clone(), item);
+                let text = format!(
+                    "Keep {upper} {path} as the GA has it, mark it deprecated with {REPLACED_BY_EXTENSION} pointing at {upper} {new_path}, and put the changed operation on {new_path}. Consumers of {path} keep working and are moved by their upgrade, and the change needs no new major."
+                );
+                (Some(new_path), text)
+            }
+            None => {
+                if let Some(fields) = kept.as_object_mut() {
+                    fields.insert("deprecated".to_string(), serde_json::Value::Bool(true));
+                }
+                paths.insert(path.clone(), kept_item(&old, &new, &path, &method, kept));
+                let text = format!(
+                    "Keep {upper} {path} as the GA has it, marked deprecated, instead of removing it. Once a GA carried the deprecation, a later version may remove it without a new major."
+                );
+                (None, text)
+            }
+        };
+        let mut snippet = serde_json::json!({ "paths": paths });
+        let text = if schemas.is_empty() {
+            text
+        } else {
+            let restored: Vec<&str> = schemas
+                .keys()
+                .map(String::as_str)
+                .filter(|name| broken.contains(*name))
+                .collect();
+            let moved_to: Vec<&str> = schemas
+                .keys()
+                .map(String::as_str)
+                .filter(|name| !broken.contains(*name))
+                .collect();
+            if let Some(fields) = snippet.as_object_mut() {
+                fields.insert(
+                    "components".to_string(),
+                    serde_json::json!({ "schemas": schemas }),
+                );
+            }
+            let mut text = text;
+            if !restored.is_empty() {
+                text.push_str(&format!(
+                    " Restore {} as the GA has {}.",
+                    restored.join(", "),
+                    if restored.len() == 1 { "it" } else { "them" }
+                ));
+            }
+            if !moved_to.is_empty() {
+                text.push_str(&format!(
+                    " The changed shape goes to {}, which the new path uses.",
+                    moved_to.join(", ")
+                ));
+            }
+            text
+        };
+        let yaml = crate::yaml::to_string(&snippet)?;
+        proposals.push(EndpointProposal {
+            method: upper,
+            path,
+            new_path,
+            text,
+            yaml,
+        });
+    }
+    Ok(proposals)
+}
+
+/// The path a changed operation moves to: the first `v<n>` segment raised by
+/// one (`/v1/orders` to `/v2/orders`), or `/v2` in front of a path without
+/// one; the next free number when the document already has that path.
+fn next_version_path(path: &str, taken: &HashSet<String>) -> String {
+    let segments: Vec<&str> = path.split('/').collect();
+    let version = |segment: &str| {
+        segment
+            .strip_prefix('v')
+            .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+            .and_then(|n| n.parse::<u64>().ok())
+    };
+    // Everything before and after the version segment; a path without one
+    // gets it in front.
+    let (before, after, start) = match segments.iter().position(|s| version(s).is_some()) {
+        Some(at) => (
+            segments.get(..at).unwrap_or_default().join("/"),
+            segments
+                .get(at.saturating_add(1)..)
+                .unwrap_or_default()
+                .join("/"),
+            segments
+                .get(at)
+                .and_then(|s| version(s))
+                .unwrap_or(1)
+                .saturating_add(1),
+        ),
+        None => (String::new(), path.trim_start_matches('/').to_string(), 2),
+    };
+    let mut n = start;
+    loop {
+        let candidate = if after.is_empty() {
+            format!("{before}/v{n}")
+        } else {
+            format!("{before}/v{n}/{after}")
+        };
+        if !taken.contains(&candidate) || n == u64::MAX {
+            return candidate;
+        }
+        n = n.saturating_add(1);
+    }
+}
+
+fn document_paths(root: &serde_json::Value) -> impl Iterator<Item = &str> {
+    root.get("paths")
+        .and_then(|p| p.as_object())
+        .into_iter()
+        .flat_map(|paths| paths.keys().map(String::as_str))
+}
+
+fn path_operations<'a>(
+    root: &'a serde_json::Value,
+    path: &str,
+) -> Vec<(&'static str, &'a serde_json::Value)> {
+    HTTP_METHODS
+        .iter()
+        .filter_map(|method| Some((*method, operation_at(root, path, method)?)))
+        .collect()
+}
+
+fn operation_at<'a>(
+    root: &'a serde_json::Value,
+    path: &str,
+    method: &str,
+) -> Option<&'a serde_json::Value> {
+    root.get("paths")?.get(path)?.get(method)
+}
+
+fn path_item_parameters<'a>(
+    root: &'a serde_json::Value,
+    path: &str,
+) -> Option<&'a serde_json::Value> {
+    root.get("paths")?.get(path)?.get("parameters")
+}
+
+fn is_deprecated(operation: &serde_json::Value) -> bool {
+    operation
+        .get("deprecated")
+        .and_then(|d| d.as_bool())
+        .unwrap_or(false)
+}
+
+/// The broken components an operation of `root` reaches, with its path
+/// item's parameters.
+fn broken_reached(
+    root: &serde_json::Value,
+    path: &str,
+    operation: &serde_json::Value,
+    broken: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut refs = BTreeSet::new();
+    collect_refs_recursive(operation, &mut refs);
+    if let Some(parameters) = path_item_parameters(root, path) {
+        collect_refs_recursive(parameters, &mut refs);
+    }
+    reachable_components(root, refs)
+        .iter()
+        .filter_map(|r| r.strip_prefix("schemas/"))
+        .filter(|name| broken.contains(*name))
+        .map(str::to_string)
+        .collect()
+}
+
+fn component_value<'a>(root: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    root.get("components")?.get("schemas")?.get(name)
+}
+
+/// The new name of every broken component: `User` becomes `UserV2`, or the
+/// next free number when either document has that name already.
+fn renamed_components(
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    broken: &BTreeSet<String>,
+) -> HashMap<String, String> {
+    let exists =
+        |name: &str| component_value(old, name).is_some() || component_value(new, name).is_some();
+    let mut renamed = HashMap::new();
+    for name in broken {
+        let mut n: u64 = 2;
+        let mut target = format!("{name}V{n}");
+        while exists(&target) && n < u64::MAX {
+            n = n.saturating_add(1);
+            target = format!("{name}V{n}");
+        }
+        renamed.insert(name.clone(), target);
+    }
+    renamed
+}
+
+/// Point every `$ref` to a renamed component at its new name.
+fn rename_schema_refs(value: &mut serde_json::Value, renamed: &HashMap<String, String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map.iter_mut() {
+                if key == "$ref"
+                    && let serde_json::Value::String(reference) = inner
+                    && let Some(name) = reference.strip_prefix("#/components/schemas/")
+                    && let Some(target) = renamed.get(name)
+                {
+                    *reference = format!("#/components/schemas/{target}");
+                } else {
+                    rename_schema_refs(inner, renamed);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for inner in items {
+                rename_schema_refs(inner, renamed);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every `(path, method)` of `root` with the components its operation, with
+/// its path item's parameters, reaches through any chain of `$ref`s.
+fn operation_reach(root: &serde_json::Value) -> Vec<((String, String), BTreeSet<String>)> {
+    let mut reach = Vec::new();
+    let Some(paths) = root.get("paths").and_then(|p| p.as_object()) else {
+        return reach;
+    };
+    for (path, item) in paths {
+        for (method, operation) in path_operations(root, path) {
+            let mut refs = BTreeSet::new();
+            collect_refs_recursive(operation, &mut refs);
+            if let Some(parameters) = item.get("parameters") {
+                collect_refs_recursive(parameters, &mut refs);
+            }
+            reach.push((
+                (path.clone(), method.to_string()),
+                reachable_components(root, refs),
+            ));
+        }
+    }
+    reach
+}
+
+/// The path item a proposal keeps: the GA's operation and, when the
+/// submitted document changed them, the GA's path-level parameters, which
+/// every operation of the path shares.
+fn kept_item(
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    path: &str,
+    method: &str,
+    kept: serde_json::Value,
+) -> serde_json::Value {
+    let mut item = serde_json::Map::new();
+    let old_parameters = path_item_parameters(old, path);
+    if old_parameters != path_item_parameters(new, path) {
+        item.insert(
+            "parameters".to_string(),
+            old_parameters
+                .cloned()
+                .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+        );
+    }
+    item.insert(method.to_string(), kept);
+    serde_json::Value::Object(item)
+}
+
+/// The components `start` names, and every one they reach in turn.
+fn reachable_components(root: &serde_json::Value, start: BTreeSet<String>) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut todo: Vec<String> = start.into_iter().collect();
+    while let Some(reference) = todo.pop() {
+        if !seen.insert(reference.clone()) {
+            continue;
+        }
+        if let Some((kind, name)) = reference.split_once('/')
+            && let Some(component) = root
+                .get("components")
+                .and_then(|c| c.get(kind))
+                .and_then(|k| k.get(name))
+        {
+            let mut refs = BTreeSet::new();
+            collect_refs_recursive(component, &mut refs);
+            todo.extend(refs.into_iter().filter(|r| !seen.contains(r)));
+        }
+    }
+    seen
 }
 
 fn format_status(status: &openapiv3::StatusCode) -> String {
@@ -3110,5 +3637,207 @@ components:
         let tags: Vec<_> = merged.tags.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(tags, vec!["pets", "stores"]);
         assert_eq!(merged.security.map(|s| s.len()), Some(2));
+    }
+}
+
+#[cfg(test)]
+mod proposal_tests {
+    use super::*;
+
+    const GA: &str = "openapi: 3.0.3
+info: { title: T, version: 1.0.0 }
+paths:
+  /v1/users:
+    get:
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+  /orders:
+    get:
+      responses:
+        '200': { description: OK }
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+";
+
+    /// A query parameter now required, `/orders` gone, `User.name` gone.
+    const BROKEN: &str = "openapi: 3.0.3
+info: { title: T, version: 1.1.0 }
+paths:
+  /v1/users:
+    get:
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string }
+";
+
+    /// Copy a proposal's `paths` and `components.schemas` into `doc`.
+    fn apply(doc: &mut serde_json::Value, proposal: &EndpointProposal) {
+        let snippet: serde_json::Value = crate::yaml::from_str(&proposal.yaml).unwrap();
+        for (section, inner) in [("paths", None), ("components", Some("schemas"))] {
+            let Some(source) = (match inner {
+                None => snippet.get(section),
+                Some(key) => snippet.get(section).and_then(|c| c.get(key)),
+            })
+            .and_then(|v| v.as_object()) else {
+                continue;
+            };
+            let target = match inner {
+                None => &mut doc[section],
+                Some(key) => &mut doc[section][key],
+            };
+            for (name, value) in source {
+                let slot = &mut target[name.as_str()];
+                match (slot.as_object_mut(), value.as_object()) {
+                    (Some(existing), Some(fields)) if section == "paths" => {
+                        for (k, v) in fields {
+                            existing.insert(k.clone(), v.clone());
+                        }
+                    }
+                    _ => *slot = value.clone(),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn applying_every_proposal_leaves_nothing_broken() {
+        let breaks = collect_backward_breaks(GA, BROKEN).unwrap();
+        assert_eq!(breaks.len(), 3, "{breaks:?}");
+        let proposals = endpoint_version_proposals(GA, BROKEN, &breaks).unwrap();
+        let moves: Vec<(&str, &str, Option<&str>)> = proposals
+            .iter()
+            .map(|p| (p.method.as_str(), p.path.as_str(), p.new_path.as_deref()))
+            .collect();
+        assert_eq!(
+            moves,
+            vec![
+                ("GET", "/orders", None),
+                ("GET", "/v1/users", Some("/v2/users"))
+            ]
+        );
+        let users = &proposals[1];
+        assert!(
+            users.text.contains("Restore User as the GA has it."),
+            "{}",
+            users.text
+        );
+        assert!(users.text.contains("UserV2"), "{}", users.text);
+
+        let mut doc: serde_json::Value = crate::yaml::from_str(BROKEN).unwrap();
+        for proposal in &proposals {
+            apply(&mut doc, proposal);
+        }
+        let fixed = crate::yaml::to_string(&doc).unwrap();
+        assert_eq!(check_backward_compatibility(GA, &fixed), Ok(()), "{fixed}");
+        // The new path carries the change.
+        let new_op = &doc["paths"]["/v2/users"]["get"];
+        assert_eq!(new_op["parameters"][0]["required"], true);
+        assert_eq!(
+            new_op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/UserV2"
+        );
+        assert_eq!(
+            doc["paths"]["/v1/users"]["get"]["x-sanshain-replaced-by"],
+            serde_json::json!({"method": "GET", "path": "/v2/users"})
+        );
+        assert_eq!(doc["paths"]["/orders"]["get"]["deprecated"], true);
+    }
+
+    #[test]
+    fn a_path_level_parameter_comes_back_as_the_ga_has_it() {
+        let ga = "openapi: 3.0.3
+info: { title: T, version: 1.0.0 }
+paths:
+  /orders:
+    parameters:
+      - { name: tenant, in: query, required: false, schema: { type: string } }
+    get:
+      responses:
+        '200': { description: OK }
+";
+        let broken = ga
+            .replace("required: false", "required: true")
+            .replace("version: 1.0.0", "version: 1.1.0");
+        let breaks = collect_backward_breaks(ga, &broken).unwrap();
+        assert_eq!(breaks.len(), 1, "{breaks:?}");
+        let proposals = endpoint_version_proposals(ga, &broken, &breaks).unwrap();
+        assert_eq!(proposals[0].new_path.as_deref(), Some("/v2/orders"));
+        let mut doc: serde_json::Value = crate::yaml::from_str(&broken).unwrap();
+        apply(&mut doc, &proposals[0]);
+        assert_eq!(doc["paths"]["/orders"]["parameters"][0]["required"], false);
+        assert_eq!(
+            doc["paths"]["/v2/orders"]["parameters"][0]["required"],
+            true
+        );
+        let fixed = crate::yaml::to_string(&doc).unwrap();
+        assert_eq!(check_backward_compatibility(ga, &fixed), Ok(()), "{fixed}");
+    }
+
+    #[test]
+    fn a_taken_name_moves_the_changed_schema_to_the_next_number() {
+        let broken: BTreeSet<String> = ["User".to_string()].into();
+        let old = serde_json::json!({"components": {"schemas": {"User": {}, "UserV2": {}}}});
+        let new = serde_json::json!({"components": {"schemas": {"User": {}, "UserV3": {}}}});
+        let renamed = renamed_components(&old, &new, &broken);
+        assert_eq!(renamed.get("User").map(String::as_str), Some("UserV4"));
+    }
+
+    #[test]
+    fn renaming_follows_refs_into_lists() {
+        let renamed: HashMap<String, String> = [("User".to_string(), "UserV2".to_string())].into();
+        let mut schema = serde_json::json!({
+            "oneOf": [
+                {"$ref": "#/components/schemas/User"},
+                {"$ref": "#/components/schemas/Other"},
+            ],
+        });
+        rename_schema_refs(&mut schema, &renamed);
+        assert_eq!(
+            schema,
+            serde_json::json!({
+                "oneOf": [
+                    {"$ref": "#/components/schemas/UserV2"},
+                    {"$ref": "#/components/schemas/Other"},
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn the_new_path_raises_the_version_segment_or_adds_one() {
+        let none = HashSet::new();
+        assert_eq!(next_version_path("/v1/orders", &none), "/v2/orders");
+        assert_eq!(
+            next_version_path("/api/v3/orders/{id}", &none),
+            "/api/v4/orders/{id}"
+        );
+        assert_eq!(next_version_path("/orders", &none), "/v2/orders");
+        assert_eq!(next_version_path("/v1", &none), "/v2");
+        assert_eq!(next_version_path("/vip/orders", &none), "/v2/vip/orders");
+        let taken: HashSet<String> = ["/v2/orders".to_string()].into();
+        assert_eq!(next_version_path("/v1/orders", &taken), "/v3/orders");
+        assert_eq!(next_version_path("/orders", &taken), "/v3/orders");
     }
 }
