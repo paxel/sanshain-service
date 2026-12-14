@@ -2763,3 +2763,96 @@ async fn graph_scope_lists_the_channels_of_the_version_each_view_shows() {
         json!([{ "channel": "user/signup", "method": "PUB" }])
     );
 }
+
+// ---------------------------------------------------------------------------
+// san-1077 — a feature-branch snapshot must not become a member of a cut
+// ---------------------------------------------------------------------------
+
+/// The branch memberships of one Producer, as the version rows read them.
+#[cfg(test)]
+async fn memberships_of(ctx: &TestContext, producer: &str) -> Vec<Value> {
+    let (status, _, body) = send(
+        ctx,
+        "GET",
+        &format!("/admin/producers/{producer}/branch-memberships"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    as_json(&body).as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn an_onboarding_snapshot_without_a_stream_is_no_member_of_a_cut() {
+    let ctx = setup().await;
+    // Trunk is busy with other systems; one Producer was deleted on the way.
+    provide_with(
+        &ctx,
+        "core",
+        "snapshot",
+        &spec("2.0.0"),
+        &[("trunk", json!(true))],
+    )
+    .await;
+    assert_eq!(
+        require_with(&ctx, "webapp", "core", "2.0.0", "/users", "GET", true).await,
+        StatusCode::OK
+    );
+    provide_with(&ctx, "gone", "snapshot", &spec("1.0.0"), &[]).await;
+    let (status, _, body) = send(&ctx, "DELETE", "/admin/producers/gone", None).await;
+    assert!(status.is_success(), "got: {status} {body}");
+
+    // The system onboards in a feature branch: snapshots without a stream,
+    // the same version again and a newer one, and it requires core itself.
+    let (status, _) = provide_with(&ctx, "newbie", "snapshot", &spec("0.1.0"), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    provide_with(&ctx, "newbie", "snapshot", &spec("0.1.0"), &[]).await;
+    provide_with(&ctx, "newbie", "snapshot", &spec("0.2.0"), &[]).await;
+    assert_eq!(
+        require_with(&ctx, "newbie", "core", "2.0.0", "/users", "GET", false).await,
+        StatusCode::OK
+    );
+
+    let (status, _, body) = send(&ctx, "POST", "/admin/branches", Some(json!({"name": "A"}))).await;
+    assert!(status.is_success(), "got: {status} {body}");
+
+    assert_eq!(memberships_of(&ctx, "newbie").await, Vec::<Value>::new());
+    // A feature build after the cut does not join it either.
+    provide_with(&ctx, "newbie", "snapshot", &spec("0.3.0"), &[]).await;
+    assert_eq!(memberships_of(&ctx, "newbie").await, Vec::<Value>::new());
+    // core is in A through webapp's trunk pin, as it should be.
+    let core = memberships_of(&ctx, "core").await;
+    assert_eq!(core.len(), 1, "got: {core:?}");
+    assert_eq!(core[0]["branch"], "A");
+    assert_eq!(core[0]["version"], "2.0.0");
+}
+
+#[tokio::test]
+async fn a_tag_sent_before_the_cut_joins_only_with_a_provide_after_it() {
+    let ctx = setup().await;
+    // A pipeline that already sends tag=A before A exists records dev only.
+    let (status, _) = provide_with(
+        &ctx,
+        "newbie",
+        "snapshot",
+        &spec("0.1.0"),
+        &[("tag", json!("A"))],
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    send(&ctx, "POST", "/admin/branches", Some(json!({"name": "A"}))).await;
+    assert_eq!(memberships_of(&ctx, "newbie").await, Vec::<Value>::new());
+    // The next run of that pipeline, even a no-op, makes the version a member:
+    // the chip appears with the first tagged provide after the cut.
+    provide_with(
+        &ctx,
+        "newbie",
+        "snapshot",
+        &spec("0.1.0"),
+        &[("tag", json!("A"))],
+    )
+    .await;
+    let rows = memberships_of(&ctx, "newbie").await;
+    assert_eq!(rows.len(), 1, "got: {rows:?}");
+    assert_eq!(rows[0]["branch"], "A");
+}

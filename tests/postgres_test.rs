@@ -1374,3 +1374,92 @@ async fn change_dates(repo: &PostgresSpecRepository, branch_id: Option<i64>) -> 
     at.dedup();
     at
 }
+
+#[tokio::test]
+async fn postgres_cut_takes_no_untagged_feature_snapshot_into_the_branch() {
+    use sanshain_service::domain::models::{ApiType, SemVer, Stability};
+    use sanshain_service::domain::ports::{
+        RecordTrunkPinParams, SpecRepository, UpsertSpecVersion,
+    };
+
+    let postgres_container = common::start_postgres().await;
+    let host = postgres_container.get_host().await.unwrap();
+    let port = postgres_container.get_host_port_ipv4(5432).await.unwrap();
+    let db_url = format!("postgres://postgres:postgres@{}:{}/postgres", host, port);
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db_url)
+        .await
+        .unwrap();
+    let repo = PostgresSpecRepository::new(pool.clone());
+    repo.run_migrations().await.unwrap();
+
+    let version = |service_id: i64, v: &str| UpsertSpecVersion {
+        outbox: Vec::new(),
+        service_id,
+        api_type: ApiType::OpenApi,
+        version: v.parse().unwrap(),
+        stability: Stability::Snapshot,
+        content: "content",
+        content_hash: "sha256:x",
+        provided_by: "ci",
+        expected_prior_hash: None,
+        now_iso: "2026-01-01T00:00:00Z",
+        endpoints: vec![],
+    };
+    // Trunk: webapp pins core 2.0.0.
+    let core = repo.ensure_service("core").await.unwrap();
+    let id = repo
+        .upsert_spec_version(version(core, "2.0.0"))
+        .await
+        .unwrap();
+    repo.touch_spec_version_trunk(id, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
+    let webapp = repo.ensure_client("webapp").await.unwrap();
+    repo.record_trunk_pins(vec![RecordTrunkPinParams {
+        client_id: webapp,
+        service_id: core,
+        api_type: ApiType::OpenApi,
+        version: SemVer::new(2, 0, 0),
+        path: "/users",
+        normalized_path: "/users",
+        method: "GET",
+        now_iso: "2026-01-01T00:00:00Z",
+    }])
+    .await
+    .unwrap();
+    // The onboarding system: a snapshot without any stream.
+    let newbie = repo.ensure_service("newbie").await.unwrap();
+    repo.upsert_spec_version(version(newbie, "0.1.0"))
+        .await
+        .unwrap();
+
+    let branch = repo
+        .insert_branch(
+            "A",
+            "2026-02-01T00:00:00Z",
+            "alice",
+            "main",
+            "2026-02-01T00:00:00Z",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    repo.copy_trunk_graph_to_branch(branch, "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z")
+        .await
+        .unwrap();
+
+    assert!(
+        repo.list_branch_memberships_for_service(newbie)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let core_rows = repo
+        .list_branch_memberships_for_service(core)
+        .await
+        .unwrap();
+    assert_eq!(core_rows.len(), 1);
+    assert_eq!(core_rows[0].branch, "A");
+}
