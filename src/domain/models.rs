@@ -1644,6 +1644,11 @@ pub struct DependencyReport {
     /// document cannot masquerade as the whole picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_label: Option<String>,
+    /// The retired systems (san-1075), by name: the graph leaves them out of
+    /// the dev and main views except as a Producer a live Consumer still
+    /// requires. Present-day like the context. Application-populated.
+    #[serde(default)]
+    pub retired: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]

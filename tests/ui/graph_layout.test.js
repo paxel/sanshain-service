@@ -838,3 +838,32 @@ test("Periphery is greyed out where the view has none and says why", async ({ pa
   await closeGraphPanel(page);
   await expect(node(page, `resource:default/${P}-trunk-db`)).toHaveCount(0);
 });
+
+test("a retired system leaves the dev graph unless a live Consumer requires it (san-1076)", async ({
+  page,
+}) => {
+  const retiredProducer = DOMAINS.alpha[0];
+  const retiredConsumer = CONSUMERS[1];
+  await page.route(
+    (url) => url.pathname === "/report",
+    async (route) => {
+      const response = await route.fetch();
+      const report = /** @type {Record<string, unknown>} */ (await json(response));
+      report.retired = [retiredProducer, retiredConsumer];
+      await route.fulfill({ response, json: report });
+    },
+  );
+  await openGraph(page);
+  // The retired Producer stays, with a skull, while c1 still requires it.
+  await expect(node(page, retiredProducer)).toHaveAttribute("data-retired", "1");
+  await expect(node(page, retiredProducer)).toContainText("☠");
+  await expect(
+    page.locator(
+      `#custom-graph path.graph-edge[data-from="${CONSUMERS[0]}"][data-to="${retiredProducer}"]`,
+    ),
+  ).toHaveAttribute("data-retired", "1");
+  // The retired Consumer is gone, with its edges.
+  await expect(node(page, retiredConsumer)).toHaveCount(0);
+  // A live system is drawn as before.
+  await expect(node(page, DOMAINS.beta[0])).not.toHaveAttribute("data-retired", "1");
+});

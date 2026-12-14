@@ -1954,6 +1954,9 @@ async function pasteSpecSubmit(dryRun) {
 // --- Services ---
 /** @type {ProducerSummary[]} */
 let adminServices = [];
+// san-1076: retired systems stay listed here, faded, so they can be deleted.
+/** @type {Set<string>} */
+let adminRetired = new Set();
 
 async function loadServices() {
   const list = /** @type {HTMLElement} */ (document.getElementById("services-list"));
@@ -1964,6 +1967,7 @@ async function loadServices() {
       return;
     }
     adminServices = /** @type {ProducerSummary[]} */ (await res.json());
+    adminRetired = await loadRetiredSystems();
     renderServices(adminServices);
   } catch {
     list.innerHTML = '<p class="text-sm text-red-500">Failed to load</p>';
@@ -1999,6 +2003,10 @@ function renderServices(services) {
     const svc = /** @type {string} */ (/** @type {unknown} */ (svcObj.name || svcObj));
     const div = document.createElement("div");
     div.className = "bg-slate-50 rounded-lg p-4 fade-in";
+    if (adminRetired.has(svc)) {
+      div.classList.add("opacity-50");
+      div.dataset.retired = "1";
+    }
     div.innerHTML = `
                     <div class="flex justify-between items-center">
                         <div class="flex items-center space-x-3">
@@ -2196,6 +2204,7 @@ async function loadClients() {
       return;
     }
     adminClients = /** @type {string[]} */ (await res.json());
+    adminRetired = await loadRetiredSystems();
     renderClients(adminClients);
   } catch {
     list.innerHTML = '<p class="text-sm text-red-500">Failed to load</p>';
@@ -2222,8 +2231,8 @@ function renderClients(clients) {
   list.innerHTML = clients
     .map(
       (c) => `
-                <div class="flex justify-between items-center bg-slate-50 px-4 py-2 rounded-lg fade-in">
-                    <span class="font-medium text-slate-800">${escapeHtml(c)}</span>
+                <div class="flex justify-between items-center bg-slate-50 px-4 py-2 rounded-lg fade-in${adminRetired.has(c) ? " opacity-50" : ""}"${adminRetired.has(c) ? ' data-retired="1"' : ""}>
+                    <span class="font-medium text-slate-800">${escapeHtml(c)}${adminRetired.has(c) ? ' <span class="text-[10px] text-amber-700 uppercase font-bold">retired</span>' : ""}</span>
                     <button data-click="confirmDeleteClient" data-needs="manage_consumers" data-click-args="${attrJson([c])}"
                         class="text-red-500 hover:text-red-700 text-sm">Delete</button>
                 </div>

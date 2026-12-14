@@ -25,6 +25,7 @@ fn empty_report(deps: Vec<DependencyInfo>) -> DependencyReport {
         system_annotations: Default::default(),
         trunk_stale_before: None,
         scope_label: None,
+        retired: Vec::new(),
         dependency_graph: deps,
         service_tags: Default::default(),
         missing_endpoints: vec![],

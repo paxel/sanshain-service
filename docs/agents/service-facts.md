@@ -69,7 +69,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `RETIRE_SYSTEM`/`UNRETIRE_SYSTEM`. Closes its own trunk pins + trunk marks. No-ops answered without
   writing, removals allowed, any change `409 rule system_retired` (`AppError::RuleConflict`, no
   `proposed_version`); catalog push `recorded: false` + warning; a live Consumer of it is served
-  with `Sanshain-Warning`. Forgotten when the name loses its last role, and on nuke.
+  with `Sanshain-Warning`. Forgotten when the name loses its last role, and on nuke. UI (san-1076):
+  report `retired`; dev/main graph drop it except as required Producer (☠, warning edge); lists hide
+  it unless `retired=1`; helpers `appendRetirementCard`/`loadRetiredSystems` in `common.js`.
 - Escape hatch: audited delete-version (`manage_producers`, Producer-scoped); frees the number.
 - Code: `src/application/provide_service.rs`, `version_rules.rs`; splitting `src/openapi.rs`,
   `src/asyncapi.rs`, `src/proto.rs`.

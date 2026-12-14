@@ -2068,6 +2068,7 @@ impl SpecRepository for PostgresSpecRepository {
             system_annotations: BTreeMap::new(),
             trunk_stale_before: None,
             scope_label: None,
+            retired: Vec::new(),
             unused_endpoints,
             missing_endpoints,
             dependency_graph,

@@ -83,6 +83,7 @@
   <p class="eyebrow">What changed in 2.24.0</p>
   <ul>
     <li>Lanes beside the version rows show which version each descends from; with patch lines on, patches fork off.</li>
+    <li>Retired Producers are hidden from the list until <strong>Show retired</strong>; the page retires and un-retires its system.</li>
   </ul>
 </div>
 <p>
@@ -258,6 +259,17 @@
   here, and Copy and Download still give the YAML. Proto lines have no structure view.
 </p>
 
+<h3 id="retired-systems">Retired systems</h3>
+<p>
+  A <a href="../start/glossary.html#retire-system">retired system</a> is out of daily sight. The
+  Producer and Consumer lists hide it until <strong>Show retired</strong> is ticked; then it is
+  shown faded with a <em>retired</em> chip, and the choice stays in the address
+  (<code>retired=1</code>). Pickers such as the graph's Focus and the admin page's lists show it
+  faded. Its own page says it is retired, and offers <strong>Retire system</strong> or
+  <strong>Un-retire</strong> to those who may (administrators, and maintainers of the Producer of
+  that name; see <a href="../operator/administration.html#retire-system">Retiring a system</a>).
+</p>
+
 <h2>Consumers</h2>
 <p>
   <code>/consumers.html</code> lists every <a href="../start/glossary.html#consumer">Consumer</a>
@@ -385,6 +397,7 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
     <li>The Timeline button is greyed out in the dev view, which has no timeline.</li>
     <li>A picker's list opened in a panel of the column is shown whole, no longer cut off.</li>
     <li>The domain view's arrows leave and enter the boxes on their facing sides, with the head on the target's border.</li>
+    <li>A retired system leaves the dev and main view; a retired Producer a live Consumer still requires stays, with a skull and its edges in a warning colour.</li>
   </ul>
 </div>
 <p>
@@ -497,6 +510,14 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   />
   <figcaption>The node panel with the catalog context.</figcaption>
 </figure>
+
+<p id="retired-in-the-graph">
+  The dev and main views leave a
+  <a href="../start/glossary.html#retire-system">retired system</a> out, with its edges. The one
+  exception is a retired Producer that a live Consumer still requires: it stays, with a ☠ on its
+  box, and the edges to it are drawn thick in a warning colour, because that Consumer has to move
+  off it. A sanshain-branch shows a retired system as it was recorded.
+</p>
 
 <h3>The main view</h3>
 <figure class="screenshot">

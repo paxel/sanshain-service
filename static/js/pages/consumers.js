@@ -34,6 +34,11 @@
 
 /** @type {string[]} */
 let allClients = [];
+/** @type {SanshainUser | null} */
+let consumersUser = null;
+// san-1076: retired Consumers are hidden unless "Show retired" is on.
+/** @type {Set<string>} */
+let consumerRetired = new Set();
 
 async function showClients() {
   showLoader();
@@ -54,14 +59,16 @@ async function showClients() {
 }
 
 function goBackToClients() {
-  history.pushState({}, "", window.location.pathname);
+  history.pushState({}, "", window.location.pathname + retiredListQuery());
   void showClients();
 }
 
 /** @param {string[] | null | undefined} clients */
 function renderClientList(clients) {
   const list = /** @type {HTMLElement} */ (document.getElementById("clients-list"));
-  if (!clients || clients.length === 0) {
+  const showRetired = showRetiredWanted();
+  clients = (clients ?? []).filter((name) => showRetired || !consumerRetired.has(name));
+  if (clients.length === 0) {
     list.innerHTML = `
           <div class="bg-white p-10 rounded-2xl border-2 border-dashed border-slate-200 text-center">
               <div class="text-slate-500 mb-4">
@@ -80,8 +87,13 @@ function renderClientList(clients) {
     const card = document.createElement("div");
     card.className =
       "bg-white p-5 rounded-xl border border-slate-200 shadow-xs endpoint-card cursor-pointer";
+    if (consumerRetired.has(name)) {
+      card.classList.add("opacity-50");
+      card.dataset.retired = "1";
+    }
     card.onclick = () => {
-      history.pushState({ name }, "", `?name=${encodeURIComponent(name)}`);
+      const keep = showRetiredWanted() ? "&retired=1" : "";
+      history.pushState({ name }, "", `?name=${encodeURIComponent(name)}${keep}`);
       void showClientDependencies(name);
     };
     // Consumer names are client-supplied and unvalidated: set as text,
@@ -154,6 +166,20 @@ async function showClientDependencies(clientName) {
     strip.dataset.versionStrip = "consumer";
     list.appendChild(strip);
     void renderConsumerStrip(clientName, strip);
+
+    // san-1076: retired or not, and the button for those who may change it.
+    appendRetirementCard(
+      list,
+      clientName,
+      consumerRetired.has(clientName),
+      gateAllows(consumersUser, "manage_producers", clientName),
+      () => {
+        void (async () => {
+          consumerRetired = await loadRetiredSystems();
+          await showClientDependencies(clientName);
+        })();
+      },
+    );
 
     // Owner, description, repository and links from the Consumer's
     // catalog-info (#48), under the title. Optional: the page reads without it.
@@ -463,8 +489,22 @@ async function handleDeepLink() {
   }
 }
 
+const consumerRetiredBox = /** @type {HTMLInputElement} */ (
+  document.getElementById("show-retired")
+);
+consumerRetiredBox.checked = showRetiredWanted();
+consumerRetiredBox.addEventListener("change", () => {
+  setShowRetired(consumerRetiredBox.checked);
+  const q = /** @type {HTMLInputElement} */ (
+    document.getElementById("client-search")
+  ).value.toLowerCase();
+  renderClientList(allClients.filter((name) => name.toLowerCase().includes(q)));
+});
+
 // Initial load
-void checkDiscoveryAuth(async () => {
+void checkDiscoveryAuth(async (user) => {
+  consumersUser = user;
+  consumerRetired = await loadRetiredSystems();
   await handleDeepLink();
 });
 

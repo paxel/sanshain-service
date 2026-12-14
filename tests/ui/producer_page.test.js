@@ -248,3 +248,51 @@ test("the diff picker starts on the newest version and its ancestor (san-1074)",
     timeout: 10000,
   });
 });
+
+/** Answers `GET /admin/systems/retired` with `names`. @param {import("@playwright/test").Page} page @param {string[]} names */
+const retiredAre = (page, names) =>
+  onPath(page, "/admin/systems/retired", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        retired: names.map((name) => ({
+          name,
+          retired_at: "2026-12-14T00:00:00Z",
+          retired_by: "root",
+        })),
+      }),
+    }),
+  );
+
+test("a retired producer is hidden until Show retired, then faded (san-1076)", async ({ page }) => {
+  await retiredAre(page, [SERVICE]);
+  await page.goto("/producers.html");
+  await page.locator("#service-search").fill(SERVICE);
+  await expect(page.getByText(SERVICE, { exact: true })).toHaveCount(0);
+  await page.locator("#show-retired").check();
+  await expect(page).toHaveURL(/retired=1/);
+  const card = page.locator('#services-list [data-retired="1"]');
+  await expect(card).toContainText(SERVICE);
+  await expect(card).toHaveClass(/opacity-50/);
+  // The choice is kept in the address.
+  await page.reload();
+  await expect(page.locator("#show-retired")).toBeChecked();
+});
+
+test("the producer page retires and un-retires its system (san-1076)", async ({ page }) => {
+  /** @type {string[]} */
+  const calls = [];
+  await onPath(page, `/admin/systems/${SERVICE}/retirement`, async (route) => {
+    calls.push(route.request().method());
+    await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  const live = page.locator('[data-retirement="live"] [data-retire-system="retire"]');
+  await expect(live).toBeVisible({ timeout: 10000 });
+  await retiredAre(page, [SERVICE]);
+  await live.click();
+  await expect(page.locator('[data-retirement="retired"]')).toContainText("is retired");
+  await page.locator('[data-retire-system="unretire"]').click();
+  await expect.poll(() => calls).toEqual(["POST", "DELETE"]);
+});

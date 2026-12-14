@@ -1072,7 +1072,11 @@ function initGraphFocusPicker() {
     multiple: true,
     options: () => {
       const extra = window.graphFocusTags.filter((t) => !graphFocusServices.includes(t));
-      return graphFocusServices.concat(extra).map((s) => ({ value: s, label: s }));
+      // san-1076: a retired system is faded.
+      const retired = new Set(lastGraphReport?.retired ?? []);
+      return graphFocusServices
+        .concat(extra)
+        .map((s) => ({ value: s, label: s, faded: retired.has(s) }));
     },
     isSelected: (value) => window.graphFocusTags.includes(value),
     onToggle: (value, checked) => {

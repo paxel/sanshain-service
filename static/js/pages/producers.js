@@ -76,7 +76,7 @@ async function loadServices() {
 }
 
 function goBackToServices() {
-  history.pushState({}, "", window.location.pathname);
+  history.pushState({}, "", window.location.pathname + retiredListQuery());
   void loadServices();
 }
 
@@ -97,7 +97,10 @@ function renderServiceList(allServicesIn) {
   // version lines must have at least one endpoint. A Producer whose only
   // versions are empty (e.g. an OpenAPI spec provided with no paths)
   // provides no benefit to list here.
-  const services = (allServicesIn ?? []).filter((svc) => producerHasAnyEndpoints(svc.name));
+  const showRetired = showRetiredWanted();
+  const services = (allServicesIn ?? []).filter(
+    (svc) => producerHasAnyEndpoints(svc.name) && (showRetired || !producerRetired.has(svc.name)),
+  );
 
   if (services.length === 0) {
     list.innerHTML = `
@@ -123,8 +126,13 @@ function renderServiceList(allServicesIn) {
     const card = document.createElement("div");
     card.className =
       "bg-white p-5 rounded-xl border border-slate-200 shadow-xs endpoint-card cursor-pointer";
+    if (producerRetired.has(name)) {
+      card.classList.add("opacity-50");
+      card.dataset.retired = "1";
+    }
     card.onclick = () => {
-      history.pushState({ service: name }, "", `?service=${encodeURIComponent(name)}`);
+      const keep = showRetiredWanted() ? "&retired=1" : "";
+      history.pushState({ service: name }, "", `?service=${encodeURIComponent(name)}${keep}`);
       void showProducerVersions(name);
     };
     card.innerHTML = `
@@ -145,6 +153,7 @@ function renderServiceList(allServicesIn) {
                                 <h3 class="font-bold text-lg text-slate-800">${escapeHtml(name)}</h3>
                                 ${domain ? `<span class="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full border border-blue-100 font-bold uppercase">${escapeHtml(domain)}</span>` : ""}
                                 ${externalTag(svc)}
+                                ${producerRetired.has(name) ? '<span class="text-[10px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full border border-amber-200 font-bold uppercase">retired</span>' : ""}
                                 <button type="button" data-toggle-favorite class="text-amber-400 hover:text-amber-500 p-1 focus:outline-hidden rounded-sm transition-colors" title="${isFav ? "Remove from favorites" : "Mark as favorite"}">
                                     ${
                                       isFav
@@ -191,6 +200,21 @@ function renderServiceList(allServicesIn) {
     renderServiceList(allServices.filter((svc) => svc.name.toLowerCase().includes(q)));
   },
 );
+
+// san-1076: retired Producers are hidden unless "Show retired" is on.
+/** @type {Set<string>} */
+let producerRetired = new Set();
+const producerRetiredBox = /** @type {HTMLInputElement} */ (
+  document.getElementById("show-retired")
+);
+producerRetiredBox.checked = showRetiredWanted();
+producerRetiredBox.addEventListener("change", () => {
+  setShowRetired(producerRetiredBox.checked);
+  const q = /** @type {HTMLInputElement} */ (
+    document.getElementById("service-search")
+  ).value.toLowerCase();
+  renderServiceList(allServices.filter((svc) => svc.name.toLowerCase().includes(q)));
+});
 
 const API_TYPE_ORDER = ["openapi", "asyncapi", "proto"];
 
@@ -262,6 +286,20 @@ async function showProducerVersions(serviceName, diffLink = null) {
   strip.dataset.versionStrip = "producer";
   list.appendChild(strip);
   void renderProducerStrip(serviceName, strip);
+
+  // san-1076: retired or not, and the button for those who may change it.
+  appendRetirementCard(
+    list,
+    serviceName,
+    producerRetired.has(serviceName),
+    gateAllows(currentUser, "manage_producers", serviceName),
+    () => {
+      void (async () => {
+        producerRetired = await loadRetiredSystems();
+        await showProducerVersions(serviceName);
+      })();
+    },
+  );
 
   // Owner, description, repository and links from the Producer's
   // catalog-info (#48), under the title. Optional: the page reads without it.
@@ -1100,6 +1138,7 @@ async function handleDeepLink() {
 // Initial load
 void checkDiscoveryAuth(async (user) => {
   currentUser = user;
+  producerRetired = await loadRetiredSystems();
   await loadAllProducers();
   await handleDeepLink();
 });

@@ -220,6 +220,8 @@ window.graphScopePeriphery = null;
 // subscriptions at the timeline position (GET /admin/graph/scope), fetched per
 // view and instant like the periphery.
 window.graphScopeData = null;
+// san-1076: the retired systems the current view marks with a skull.
+window.graphRetiredNodes = new Set();
 
 // A Peripheral Resource node (or a missing component, ADR-0010) is keyed by
 // its full Backstage ref; it is shown as `name`, or `namespace/name` outside
@@ -390,6 +392,7 @@ function graphEdgeFlags(report, latestGaMap, trunkVersionMap) {
         stale: false,
       });
     const f = /** @type {GraphEdgeFlags} */ (flags.get(key));
+    if (d.retired_target) f.retired = true;
     // Harvested subscriptions (#6) are version-less consumer edges: no version
     // to be outdated/behind, and no last_required_at to be stale. Skip the
     // version-based classification for them.
@@ -1054,9 +1057,28 @@ function getFilteredReport(report) {
     });
   });
 
+  // san-1076: dev and main leave a retired system out, except as a Producer
+  // a live Consumer still requires: that edge and node are drawn as a
+  // warning. A sanshain-branch shows it as recorded.
+  /** @type {Set<string>} */
+  const retired = window.graphStreamView === "branch" ? new Set() : new Set(report.retired ?? []);
+  window.graphRetiredNodes = new Set();
+  if (retired.size > 0) {
+    deps = deps
+      .filter((d) => !retired.has(d.client))
+      .map((d) => {
+        if (!retired.has(d.service)) return d;
+        window.graphRetiredNodes.add(d.service);
+        return { ...d, retired_target: true };
+      });
+    missing = (missing ?? []).filter((m) => !retired.has(m.client));
+  }
+
   // The "(unrequired)" box, decided on the scope's unfiltered edges; the
   // filters below then narrow its members on their own terms.
-  let unrequired = graphUnrequiredMembers(window.graphScopeData?.producers, deps);
+  let unrequired = graphUnrequiredMembers(window.graphScopeData?.producers, deps).filter(
+    (p) => !retired.has(p.name),
+  );
 
   // 1. Circular dependencies filter
   if (window.graphRedrawMode === "circular") {
@@ -3120,6 +3142,11 @@ function renderCustomGraph(report, svgElement, direction) {
       edgeWidth = "2";
       dashArray = "6 3";
       markerEnd = "url(#arrow-orange)";
+    } else if (hFlags?.retired) {
+      // san-1076: the Producer is retired; this Consumer must move off it.
+      edgeColor = "#b45309";
+      edgeWidth = "3";
+      markerEnd = "url(#arrow-orange)";
     } else if (hFlags?.dangling) {
       // The pinned version no longer exists (deleted); heals on re-provide.
       // Ranked above the messaging shapes below: those describe how an edge is
@@ -3172,6 +3199,7 @@ function renderCustomGraph(report, svgElement, direction) {
     path.dataset.conflict = hFlags?.conflict ? "1" : "0";
     path.dataset.stale = hFlags?.stale ? "1" : "0";
     path.dataset.dangling = hFlags?.dangling ? "1" : "0";
+    path.dataset.retired = hFlags?.retired ? "1" : "0";
     path.dataset.baseStroke = edgeColor;
     path.dataset.baseWidth = edgeWidth;
     if (dashArray) path.setAttribute("stroke-dasharray", dashArray);
@@ -3273,6 +3301,21 @@ function renderCustomGraph(report, svgElement, direction) {
       rect.setAttribute("stroke-dasharray", "6 3");
     else if (isPeripheralNode) rect.setAttribute("stroke-dasharray", "4 3");
     group.appendChild(rect);
+
+    // san-1076: a retired Producer a live Consumer still requires.
+    if (window.graphRetiredNodes.has(node)) {
+      group.dataset.retired = "1";
+      const skull = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      skull.setAttribute("x", String(cx + hw - 10));
+      skull.setAttribute("y", String(cy - hh + 14));
+      skull.setAttribute("font-size", "13");
+      skull.setAttribute("text-anchor", "middle");
+      skull.textContent = "☠";
+      const tip = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      tip.textContent = "Retired: its Consumers must move off it";
+      skull.appendChild(tip);
+      group.appendChild(skull);
+    }
 
     // Top-left "!" for a missing service.
     if (isMissingService) {

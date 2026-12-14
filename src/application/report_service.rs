@@ -423,6 +423,12 @@ pub async fn generate_report(repo: &impl SpecRepository) -> Result<DependencyRep
     // present-day fact, so every scope carries the same map.
     report.systems = repo.list_system_contexts().await?;
     report.system_annotations = repo.list_system_annotations().await?;
+    report.retired = repo
+        .list_retired_systems()
+        .await?
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
     // A pin on a deleted version must look broken in the main view too, not
     // only in branch view (ADR-0005: dangling, never silently healthy).
     super::branch_service::mark_dangling(repo, &mut report.trunk_graph).await?;
@@ -549,6 +555,7 @@ mod tests {
             system_annotations: Default::default(),
             trunk_stale_before: None,
             scope_label: None,
+            retired: Vec::new(),
         }
     }
 
