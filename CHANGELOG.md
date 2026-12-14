@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 - With `SANSHAIN_SECRET_KEY` (or `SANSHAIN_SECRET_KEY_FILE`) set, the LDAP bind password, the OIDC client secret and the webhook secrets are stored sealed with AES-256-GCM instead of in clear text; a missing or wrong key stops only directory and OIDC sign-in and webhook deliveries, and the admin page says why ([san-1078](https://github.com/paxel/sanshain-service/issues/211)).
+- The secret key is changed on the admin page with the old and the new key, without a restart ([san-1079](https://github.com/paxel/sanshain-service/issues/212)).
 
 ---
 

@@ -10,6 +10,7 @@
   <p class="eyebrow">What changed in 2.24.0</p>
   <ul>
     <li><code>SANSHAIN_SECRET_KEY</code> seals the stored LDAP, OIDC and webhook secrets (<a href="#secret-key">The secret key</a>).</li>
+    <li>The key is changed live on the admin page (<a href="#secret-key-rotation">Changing the key</a>).</li>
   </ul>
 </div>
 <p>
@@ -442,6 +443,17 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
   their log. The admin page shows a red banner naming the cause. Put the right key back and
   restart, or enter the LDAP and OIDC secrets again and rotate each webhook's secret: what is
   entered again is sealed with the key that is set now.
+</p>
+
+<h3 id="secret-key-rotation">Changing the key</h3>
+<p>
+  Put the new key into the secret first. Then an administrator with
+  <code>manage_auth_config</code> enters the old and the new key under
+  <strong>Admin → Sign-in → Secret Key</strong>. The old key is checked against the check value;
+  then every stored secret is sealed again with the new key while the service runs, so sign-in and
+  deliveries go on. The next restart reads the new key from the secret. The change is audited as
+  <code>ROTATE_SECRET_KEY</code>. If the key entered on the page is not the one in the secret, the
+  next restart shows the wrong-key banner.
 </p>
 
 <h2>Directory group caching</h2>

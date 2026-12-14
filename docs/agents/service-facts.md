@@ -301,7 +301,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Stored secrets (san-1078, `secret_service.rs`): LDAP bind password, OIDC client secret, webhook
   secrets sealed `enc:v1:` (AES-256-GCM, `infrastructure/secret_cipher.rs`) with
   `SANSHAIN_SECRET_KEY[_FILE]`, else clear; check value `secret_key_check`. Missing/wrong key:
-  service starts, those three stop, `/admin/secret-key` state + admin banner.
+  service starts, those three stop, `/admin/secret-key` state + admin banner. Rotation (san-1079):
+  `POST /admin/secret-key/rotation {old_key,new_key}` (`manage_auth_config`, audited), live reseal.
 - Every `/admin/*` route declares a `RouteGuard` (Authenticated, Global, Producer, Product; test
   in `src/lib.rs`).
 - Code: `src/domain/permissions.rs`, `src/application/authz.rs`, `auth_service.rs`,

@@ -984,6 +984,45 @@ pub async fn get_secret_key_state() -> impl IntoResponse {
     Json(json!({ "state": services::secret_key_state() }))
 }
 
+/// The old and the new secret key, as the operator wrote them (san-1079).
+/// No `Debug`: the keys must never reach a log.
+#[derive(Deserialize)]
+pub struct SecretKeyRotationPayload {
+    pub old_key: String,
+    pub new_key: String,
+}
+
+/// Re-seals the stored secrets from the old key to the new one, live.
+pub async fn rotate_secret_key(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Json(payload): Json<SecretKeyRotationPayload>,
+) -> Result<impl IntoResponse, AppError> {
+    use crate::infrastructure::secret_cipher::AesGcmCipher;
+    let parse = |which: &str, text: &str| {
+        AesGcmCipher::from_key_text(text)
+            .map(|c| {
+                std::sync::Arc::new(c) as std::sync::Arc<dyn crate::domain::ports::SecretCipher>
+            })
+            .map_err(|e| AppError::BadRequest(format!("{which} key: {e}")))
+    };
+    let old = parse("old", &payload.old_key)?;
+    let new = parse("new", &payload.new_key)?;
+    services::rotate_secret_key(&state.repo, old, new).await?;
+    record_audit_log(
+        &state.repo,
+        user,
+        NewAuditLog {
+            action: "ROTATE_SECRET_KEY",
+            details: "Stored secrets sealed with a new key",
+            action_type: Some("ADMIN"),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "state": services::secret_key_state() })))
+}
+
 /// Whether patch versions stay in their release branch (san-1072).
 pub async fn get_patch_lines(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let enabled = services::patch_lines_enabled(&state.repo).await?;

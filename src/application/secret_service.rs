@@ -204,6 +204,40 @@ pub async fn secret_entered(repo: &impl SpecRepository) -> Result<(), AppError> 
     Ok(())
 }
 
+/// Live rotation (san-1079): checks `old` against the check value, then seals
+/// every stored secret with `new` in the running service. While it runs, both
+/// keys open what is stored, so sign-in and deliveries go on. The operator has
+/// put `new` into the secret; a restart reads it from there.
+pub async fn rotate_secret_key(
+    repo: &impl SpecRepository,
+    old: Arc<dyn SecretCipher>,
+    new: Arc<dyn SecretCipher>,
+) -> Result<(), AppError> {
+    let Some(check) = repo
+        .get_setting(SECRET_KEY_CHECK_SETTING)
+        .await?
+        .filter(|c| !c.is_empty())
+    else {
+        return Err(AppError::Conflict(
+            "No secret is sealed yet: set SANSHAIN_SECRET_KEY and restart, the start seals them."
+                .to_string(),
+        ));
+    };
+    let old_ring = Keyring::new(Some(old.clone()), None, KeyState::Ok);
+    if old_ring.open(&check).as_deref() != Some(CHECK_TEXT) {
+        return Err(AppError::BadRequest(
+            "The old key is not the key the stored secrets are sealed with.".to_string(),
+        ));
+    }
+    let rotating = Keyring::new(Some(new.clone()), Some(old), KeyState::Ok);
+    install_keyring(rotating.clone());
+    reseal_all(repo, &rotating).await?;
+    repo.set_setting(SECRET_KEY_CHECK_SETTING, &rotating.seal(CHECK_TEXT)?)
+        .await?;
+    install_keyring(Keyring::new(Some(new), None, KeyState::Ok));
+    Ok(())
+}
+
 /// Seals every stored secret with `ring`'s current key, opening it with
 /// either of its keys first. A value neither opens is left as it is.
 pub(crate) async fn reseal_all(repo: &impl SpecRepository, ring: &Keyring) -> Result<(), AppError> {

@@ -7,7 +7,7 @@
 /* exported onSessionExpired, saveWebhookAllowedHosts, downloadDatabaseSnapshot, saveCacheConfig */
 /* exported clearCache, saveTrunkMaxAge, triggerTrunkCleanup, saveSnapshotMaxAge */
 /* exported saveTicketUrlTemplate, triggerSnapshotCleanup, saveDependencyMaxAge */
-/* exported saveBranchRules, testBranchRules, saveWeekStart, savePatchLines */
+/* exported saveBranchRules, testBranchRules, saveWeekStart, savePatchLines, rotateSecretKey */
 /* exported triggerDependencyCleanup, toggleRegistration, toggleAutoApproveUsers, toggleGravatar */
 /* exported toggleDetailedErrors, grantRole, revokeRole, createGroup, removeGroupMember */
 /* exported addGroupRole, toggleUserChip, renameServiceAccount, approveUser, pasteSpecSubmit */
@@ -656,6 +656,29 @@ async function loadSecretKeyState() {
     banner.classList.toggle("hidden", !problem);
   } catch {
     // No banner without an answer.
+  }
+}
+
+// san-1079: seal the stored secrets with a new key, live.
+async function rotateSecretKey() {
+  const oldInput = /** @type {HTMLInputElement} */ (document.getElementById("secret-key-old"));
+  const newInput = /** @type {HTMLInputElement} */ (document.getElementById("secret-key-new"));
+  const result = /** @type {HTMLElement} */ (document.getElementById("secret-key-result"));
+  try {
+    const res = await apiCall("/admin/secret-key/rotation", {
+      method: "POST",
+      body: { old_key: oldInput.value, new_key: newInput.value },
+    });
+    if (res.ok) {
+      oldInput.value = "";
+      newInput.value = "";
+      result.textContent = "✓ Sealed with the new key";
+      void loadSecretKeyState();
+    } else {
+      result.textContent = await errorMessage(res);
+    }
+  } catch {
+    result.textContent = "The key could not be changed.";
   }
 }
 

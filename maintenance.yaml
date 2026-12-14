@@ -156,6 +156,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+  /admin/secret-key/rotation:
+    post:
+      summary: "Rotate: secret-key"
+      x-permission: manage_auth_config
+      x-scope: global
+      description: |
+        Requires the `manage_auth_config` permission. Audited as `ROTATE_SECRET_KEY`.
+
+        Seals every stored secret with a new key, live. The operator puts the new key into
+        `SANSHAIN_SECRET_KEY` first; the admin sends the old and the new key. The old key is checked
+        against the check value. A restart reads the new key from the secret; a different key there
+        shows the wrong-key banner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [old_key, new_key]
+              properties:
+                old_key:
+                  type: string
+                  description: 32 bytes as 64 hex characters or in base64.
+                new_key:
+                  type: string
+                  description: 32 bytes as 64 hex characters or in base64.
+      responses:
+        "200":
+          description: "Re-sealed: `{\"state\": \"ok\"}`."
+        "400":
+          description: A key is malformed, or the old key is not the one the secrets are sealed with.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: Nothing is sealed yet; set the key and restart instead.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
   /admin/auth-config/detailed-errors:
     get:
       summary: "Read: auth-config/detailed-errors"
