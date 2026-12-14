@@ -481,6 +481,7 @@ pub async fn ldap_config_with_stored_password(
     repo: &impl SpecRepository,
     submitted: LdapConfig,
 ) -> Result<LdapConfig, AppError> {
+    super::secret_service::refuse_submitted_sealed(submitted.bind_password.as_deref())?;
     if submitted.bind_password.as_deref() != Some(LdapConfig::MASKED_PASSWORD) {
         return Ok(submitted);
     }

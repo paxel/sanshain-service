@@ -79,6 +79,20 @@ async fn secrets_are_sealed_with_the_key_and_wait_for_the_right_one() {
     );
     let read = services::get_ldap_config(&repo).await.unwrap().unwrap();
     assert_eq!(read.bind_password.as_deref(), Some("bind-pw"));
+    // A sealed value is never taken from a caller: copied from a backup and
+    // sent with another directory's address, it would be opened and handed to
+    // that directory at the next sign-in.
+    let stolen: serde_json::Value = serde_json::from_str(&raw_ldap().await).unwrap();
+    let stolen = stolen["bind_password"].as_str().unwrap().to_string();
+    let before_theft = raw_ldap().await;
+    let mut elsewhere = ldap(&stolen);
+    elsewhere.server_url = "ldap://attacker.example".to_string();
+    let refused = services::ldap_config_with_stored_password(&repo, elsewhere).await;
+    assert!(
+        matches!(&refused, Err(services::AppError::BadRequest(m)) if m.contains("enc:v1:")),
+        "{refused:?}"
+    );
+    assert_eq!(raw_ldap().await, before_theft);
     // A restart with the same key changes nothing.
     assert_eq!(
         services::init_secret_key(&repo, key("ab")).await.unwrap(),

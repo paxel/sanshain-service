@@ -306,6 +306,47 @@ async fn auth_config_get_put_and_password_masking() {
     let (_, body) = get_json(&app, "/admin/auth-config", &auth).await;
     assert_eq!(body["auth_mode"], "local");
 
+    // san-1078: a sealed-looking secret is never taken from a caller, so a
+    // ciphertext from a backup cannot be sent to another provider's address.
+    let (status, body) = send_json(
+        &app,
+        "PUT",
+        "/admin/auth-config",
+        &auth,
+        &json!({ "auth_mode": "local", "oidc_config": {
+            "issuer_url": "https://attacker.example",
+            "client_id": "sanshain",
+            "client_secret": "enc:v1:AAAAAAAAAAAAAAAA",
+            "redirect_url": "https://sanshain.example/auth/oidc/callback",
+        } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap_or("").contains("enc:v1:"),
+        "{body}"
+    );
+    let (_, body) = get_json(&app, "/admin/auth-config", &auth).await;
+    assert_eq!(body["oidc_config"], Value::Null);
+    let (status, body) = send_json(
+        &app,
+        "PUT",
+        "/admin/auth-config",
+        &auth,
+        &json!({ "auth_mode": "ldap", "ldap_config": {
+            "server_url": "ldap://attacker.example",
+            "bind_dn": "cn=admin,dc=example,dc=com",
+            "bind_password": "enc:v1:AAAAAAAAAAAAAAAA",
+            "base_dn": "dc=example,dc=com",
+        } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap_or("").contains("enc:v1:"),
+        "{body}"
+    );
+
     // Store an LDAP config with a real bind password.
     let ldap = json!({
         "server_url": "ldap://127.0.0.1:9",

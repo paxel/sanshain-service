@@ -137,6 +137,18 @@ pub fn is_sealed(value: &str) -> bool {
     value.starts_with(SEALED_PREFIX)
 }
 
+/// Refuses a secret a caller submitted that looks sealed. Only a value read
+/// from storage may pass through sealed: a ciphertext copied from a backup and
+/// sent with another server's address would be opened and handed to it.
+pub fn refuse_submitted_sealed(submitted: Option<&str>) -> Result<(), AppError> {
+    if submitted.is_some_and(is_sealed) {
+        return Err(AppError::BadRequest(format!(
+            "A secret may not start with '{SEALED_PREFIX}': enter it in clear text."
+        )));
+    }
+    Ok(())
+}
+
 /// A stored secret in clear text, by the keyring of the process; `None` when
 /// its key is missing or wrong.
 pub fn open_secret(stored: &str) -> Option<String> {
@@ -335,6 +347,14 @@ pub(crate) fn seal_oidc(config: &OidcConfig) -> Result<OidcConfig, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_submitted_sealed_secret_is_refused() {
+        assert!(refuse_submitted_sealed(None).is_ok());
+        assert!(refuse_submitted_sealed(Some("plain")).is_ok());
+        let err = refuse_submitted_sealed(Some("enc:v1:AAAA"));
+        assert!(matches!(err, Err(AppError::BadRequest(m)) if m.contains("enc:v1:")));
+    }
 
     /// A stand-in cipher: XOR with one byte, tagged with it, so another key
     /// cannot open it. Enough to test the keyring without infrastructure.

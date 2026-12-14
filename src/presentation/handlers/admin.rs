@@ -846,6 +846,7 @@ pub async fn set_auth_config(
     // as it was.
     if let Some(oidc) = &payload.oidc_config {
         oidc.validate().map_err(AppError::BadRequest)?;
+        services::refuse_submitted_sealed(oidc.client_secret.as_deref())?;
     }
     // A masked bind password keeps the stored one only for unchanged
     // settings; resolved before anything is stored, so a refusal changes nothing.
