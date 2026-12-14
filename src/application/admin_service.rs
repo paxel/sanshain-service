@@ -390,6 +390,7 @@ async fn producer_versions_map(
                 trunk_provided_at: meta.trunk_provided_at,
                 origin: origins.get(&meta.id).cloned().unwrap_or_default(),
                 annotations: annotations.get(&meta.id).cloned().unwrap_or_default(),
+                ancestor: None,
             });
     }
 
@@ -420,6 +421,27 @@ pub async fn list_producer_versions(
         .unwrap_or_default();
     if let Some(api_type) = api_type {
         versions.retain(|v| v.api_type == api_type);
+    }
+    Ok(versions)
+}
+
+/// The version list of the Producer page (san-1073): [`list_producer_versions`]
+/// with each version's ancestor in its line, by the patch lines setting, so
+/// the page draws the lanes and picks the diff without repeating the rule.
+pub async fn list_producer_version_lines(
+    repo: &impl SpecRepository,
+    producer: &str,
+    api_type: Option<ApiType>,
+) -> Result<Vec<ProducerVersionInfo>, AppError> {
+    let mut versions = list_producer_versions(repo, producer, api_type).await?;
+    let patch_lines = super::spec_service::patch_lines_enabled(repo).await?;
+    let lines: Vec<(ApiType, SemVer)> = versions.iter().map(|v| (v.api_type, v.version)).collect();
+    for v in &mut versions {
+        let line = lines
+            .iter()
+            .filter(|(api_type, _)| *api_type == v.api_type)
+            .map(|(_, version)| *version);
+        v.ancestor = super::version_rules::ancestor_version(line, v.version, patch_lines);
     }
     Ok(versions)
 }
@@ -733,6 +755,66 @@ pub async fn remove_user_favorite(
 mod tests {
     use super::*;
     use crate::application::mock_repo::MockRepo;
+
+    #[tokio::test]
+    async fn the_version_list_names_each_ancestor_by_the_patch_lines_setting() {
+        let repo = MockRepo::new();
+        let sid = repo.ensure_service("svc").await.unwrap();
+        for (version, api_type) in [
+            ("2.5.0", ApiType::OpenApi),
+            ("2.5.1", ApiType::OpenApi),
+            ("2.6.0", ApiType::OpenApi),
+            ("1.0.0", ApiType::Proto),
+        ] {
+            repo.upsert_spec_version(crate::domain::ports::UpsertSpecVersion {
+                outbox: Vec::new(),
+                service_id: sid,
+                api_type,
+                version: version.parse().unwrap(),
+                stability: Stability::Ga,
+                content: "x",
+                content_hash: "sha256:x",
+                provided_by: "ci",
+                expected_prior_hash: None,
+                now_iso: "2026-01-01T00:00:00Z",
+                endpoints: vec![],
+            })
+            .await
+            .unwrap();
+        }
+        let ancestors = |list: Vec<ProducerVersionInfo>| {
+            list.into_iter()
+                .map(|v| (v.version.to_string(), v.ancestor.map(|a| a.to_string())))
+                .collect::<Vec<_>>()
+        };
+        let straight = ancestors(
+            list_producer_version_lines(&repo, "svc", Some(ApiType::OpenApi))
+                .await
+                .unwrap(),
+        );
+        assert!(straight.contains(&("2.6.0".into(), Some("2.5.1".into()))));
+        super::super::spec_service::set_patch_lines(&repo, true)
+            .await
+            .unwrap();
+        let forked = ancestors(
+            list_producer_version_lines(&repo, "svc", None)
+                .await
+                .unwrap(),
+        );
+        assert!(forked.contains(&("2.6.0".into(), Some("2.5.0".into()))));
+        assert!(forked.contains(&("2.5.1".into(), Some("2.5.0".into()))));
+        assert!(forked.contains(&("2.5.0".into(), None)));
+        // Each API type is a line of its own.
+        assert!(forked.contains(&("1.0.0".into(), None)));
+        // The plain listing (public API, MCP) carries no ancestors.
+        assert!(
+            list_producer_versions(&repo, "svc", None)
+                .await
+                .unwrap()
+                .iter()
+                .all(|v| v.ancestor.is_none())
+        );
+    }
 
     #[tokio::test]
     async fn test_list_services() {

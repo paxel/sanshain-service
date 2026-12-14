@@ -132,7 +132,7 @@ pub async fn admin_list_producer_versions(
     Path(name): Path<String>,
     Query(query): Query<FullSpecQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let res = services::list_producer_versions(&state.repo, &name, query.api_type).await?;
+    let res = services::list_producer_version_lines(&state.repo, &name, query.api_type).await?;
     Ok(Json(res))
 }
 

@@ -162,3 +162,60 @@ test("what the builds said about a system can be cleared", async ({ page }) => {
   await clear.click();
   await expect(clear).toHaveCount(0);
 });
+
+/** @param {string} version @param {string} stability @param {string | null} ancestor */
+const entry = (version, stability, ancestor) => ({
+  api_type: "openapi",
+  version,
+  stability,
+  provided_by: "ci",
+  updated_at: "2026-12-01T00:00:00Z",
+  endpoint_count: 1,
+  ancestor,
+});
+
+test("patch lines fork like a git graph beside the versions (san-1073)", async ({ page }) => {
+  await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        entry("2.6.0", "snapshot", "2.5.0"),
+        entry("2.5.1", "ga", "2.5.0"),
+        entry("2.5.0", "ga", null),
+      ]),
+    }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  const lanes = page.locator("svg.version-lanes");
+  await expect(lanes.locator("circle")).toHaveCount(3, { timeout: 10000 });
+  const x = (/** @type {string} */ v) =>
+    lanes.locator(`circle[data-version="${v}"]`).getAttribute("cx");
+  // 2.6.0 and the patch 2.5.1 sit on lanes of their own and both lead to 2.5.0.
+  expect(await x("2.6.0")).toBe(await x("2.5.0"));
+  expect(await x("2.5.1")).not.toBe(await x("2.5.0"));
+  await expect(lanes.locator('path[data-from="2.6.0"][data-to="2.5.0"]')).toHaveCount(1);
+  await expect(lanes.locator('path[data-from="2.5.1"][data-to="2.5.0"]')).toHaveCount(1);
+});
+
+test("without patch lines the versions run on one lane (san-1073)", async ({ page }) => {
+  await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        entry("2.6.0", "snapshot", "2.5.1"),
+        entry("2.5.1", "ga", "2.5.0"),
+        entry("2.5.0", "ga", null),
+      ]),
+    }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  const lanes = page.locator("svg.version-lanes");
+  await expect(lanes.locator("circle")).toHaveCount(3, { timeout: 10000 });
+  const xs = await lanes
+    .locator("circle")
+    .evaluateAll((dots) => dots.map((d) => d.getAttribute("cx")));
+  expect(new Set(xs).size).toBe(1);
+  await expect(lanes.locator("path")).toHaveCount(2);
+});

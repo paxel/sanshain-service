@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - A setting for patch versions that stay in their release branch and are never merged back: with it on, a patch descends from the version below it in its minor and a `.0` from the `.0` below it, and a provide, the compatibility report and `review_spec` compare a version with its nearest GA ancestor, so trunk's next minor is no longer refused for missing what only a patch added ([san-1072](https://github.com/paxel/sanshain-service/issues/205)).
+- The Producer page draws lanes beside a version line, like a git graph: with patch lines on, a minor's patches fork off on a lane of their own and the next minor continues from the `.0` ([san-1073](https://github.com/paxel/sanshain-service/issues/206)).
 
 ### Fixed
 - The graph's Timeline button is greyed out in the dev view, which has no timeline, and says so instead of doing nothing ([san-1080](https://github.com/paxel/sanshain-service/issues/213)).

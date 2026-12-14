@@ -92,6 +92,8 @@ interface ProducerVersionInfo {
   annotations?: Annotation[] | null;
   expires_at?: string | null;
   trunk_provided_at?: string | null;
+  /** The version of the same line it descends from (san-1073); only the admin list has it. */
+  ancestor?: string | null;
 }
 
 /** `ProducerSummary` in `src/domain/models.rs`: a Producer as `GET /admin/producers` lists it. */

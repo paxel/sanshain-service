@@ -1879,6 +1879,10 @@ pub struct ProducerVersionInfo {
     pub expires_at: Option<String>,
     /// When trunk CI last provided this entry (ADR-0004); `None` = never.
     pub trunk_provided_at: Option<String>,
+    /// The version of the same line it descends from (san-1073), by the patch
+    /// lines setting; only the admin version list fills it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ancestor: Option<SemVer>,
 }
 
 #[derive(Serialize, Clone, Debug)]

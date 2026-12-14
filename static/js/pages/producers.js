@@ -485,13 +485,117 @@ function renderVersionLine(serviceName, apiType, line, diffLink = null) {
   }
 
   const entries = document.createElement("div");
-  entries.className = "space-y-2";
+  entries.className = "space-y-2 grow min-w-0";
   const latestGa = latestGaVersion(line);
   for (const v of line) {
-    entries.appendChild(renderVersionEntry(serviceName, apiType, v, latestGa));
+    const entry = renderVersionEntry(serviceName, apiType, v, latestGa);
+    entry.dataset.version = v.version;
+    entries.appendChild(entry);
   }
-  section.appendChild(entries);
+  // san-1073: the lanes, one column per line of descent, beside the entries.
+  const lanes = versionLanes(line);
+  const row = document.createElement("div");
+  row.className = "flex gap-2";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("version-lanes", "shrink-0");
+  svg.setAttribute("width", String(lanes.columns * LANE_STEP + LANE_STEP / 2));
+  svg.setAttribute("aria-hidden", "true");
+  row.appendChild(svg);
+  row.appendChild(entries);
+  section.appendChild(row);
+  const draw = () => {
+    drawVersionLanes(svg, entries, lanes);
+  };
+  requestAnimationFrame(draw);
+  new ResizeObserver(draw).observe(entries);
   return section;
+}
+
+/** Horizontal distance between two lanes, in pixels. */
+const LANE_STEP = 14;
+
+/**
+ * The lanes of a version line, newest first, like a git graph (san-1073): each
+ * version gets a column, and an edge runs to the version it descends from.
+ * A column waits for the ancestor of its last version; a version several
+ * columns wait for joins them in the leftmost, so lines fork downwards.
+ * @param {ProducerVersionInfo[]} line Newest first.
+ * @returns {{ column: Map<string, number>, columns: number, edges: [string, string][] }}
+ */
+function versionLanes(line) {
+  /** @type {(string | null)[]} */
+  const waiting = [];
+  /** @type {Map<string, number>} */
+  const column = new Map();
+  /** @type {[string, string][]} */
+  const edges = [];
+  const known = new Set(line.map((v) => v.version));
+  for (const v of line) {
+    const mine = waiting.flatMap((w, i) => (w === v.version ? [i] : []));
+    let col = mine[0];
+    if (col === undefined) {
+      const free = waiting.indexOf(null);
+      col = free === -1 ? waiting.length : free;
+    }
+    for (const other of mine.slice(1)) waiting[other] = null;
+    column.set(v.version, col);
+    const ancestor = v.ancestor ?? null;
+    waiting[col] = ancestor && known.has(ancestor) ? ancestor : null;
+    if (ancestor && known.has(ancestor)) edges.push([v.version, ancestor]);
+  }
+  return { column, columns: Math.max(1, ...[...column.values()].map((c) => c + 1)), edges };
+}
+
+/**
+ * Draws the lanes beside the entries: a dot level with each entry, a line to
+ * the entry it descends from.
+ * @param {SVGSVGElement} svg
+ * @param {HTMLElement} entries
+ * @param {{ column: Map<string, number>, edges: [string, string][] }} lanes
+ */
+function drawVersionLanes(svg, entries, lanes) {
+  const ns = "http://www.w3.org/2000/svg";
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  svg.setAttribute("height", String(entries.offsetHeight));
+  /** @type {Map<string, { x: number, y: number }>} */
+  const at = new Map();
+  for (const el of /** @type {HTMLElement[]} */ ([...entries.children])) {
+    const version = el.dataset.version ?? "";
+    const col = lanes.column.get(version) ?? 0;
+    at.set(version, {
+      x: LANE_STEP / 2 + col * LANE_STEP,
+      y: el.offsetTop - entries.offsetTop + el.offsetHeight / 2,
+    });
+  }
+  for (const [from, to] of lanes.edges) {
+    const a = at.get(from);
+    const b = at.get(to);
+    if (!a || !b) continue;
+    const path = document.createElementNS(ns, "path");
+    // Down the child's column, then over to the ancestor in a bend.
+    const bend = Math.min(LANE_STEP, (b.y - a.y) / 2);
+    path.setAttribute(
+      "d",
+      a.x === b.x
+        ? `M ${String(a.x)} ${String(a.y)} L ${String(b.x)} ${String(b.y)}`
+        : `M ${String(a.x)} ${String(a.y)} L ${String(a.x)} ${String(b.y - bend)} Q ${String(a.x)} ${String(b.y)} ${String(b.x)} ${String(b.y)}`,
+    );
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "#a5b4fc");
+    path.setAttribute("stroke-width", "2");
+    path.dataset.from = from;
+    path.dataset.to = to;
+    svg.appendChild(path);
+  }
+  for (const [version, p] of at) {
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", String(p.x));
+    dot.setAttribute("cy", String(p.y));
+    dot.setAttribute("r", "4");
+    dot.setAttribute("fill", "#6366f1");
+    dot.dataset.version = version;
+    svg.appendChild(dot);
+  }
 }
 
 // latestGa: the highest GA of the entry's line (or null). A snapshot below it

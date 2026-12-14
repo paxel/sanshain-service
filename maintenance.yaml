@@ -2471,7 +2471,9 @@ paths:
       description: |
         Any signed-in caller.
 
-        One Producer's version lines, optionally narrowed with an `api_type` query parameter.
+        One Producer's version lines, optionally narrowed with an `api_type` query parameter. Each
+        entry names the version of its line it descends from in `ancestor` (absent for the first),
+        by the patch lines setting (`/admin/settings/patch-lines`).
       parameters:
         - name: name
           in: path

@@ -79,12 +79,22 @@
 </figure>
 
 <h2>Producers</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>Lanes beside the version rows show which version each descends from; with patch lines on, patches fork off.</li>
+  </ul>
+</div>
 <p>
   <code>/producers.html</code> lists every
   <a href="../start/glossary.html#producer">Producer</a> with a search box. A Producer opens to its
   version lines, one card per API type, each version a row with its
   <a href="../start/glossary.html#stability">stability</a>, endpoint count, who provided it and
-  when. Badges on a row:
+  when. A column of lanes left of the rows shows which version each descends from, like a git
+  graph. One lane runs through every version, unless the admin switched on
+  <a href="../operator/administration.html#patch-lines">patch lines</a>: then a minor's patches
+  fork off on a lane of their own, and the next minor continues from the <code>.0</code>.
+  Badges on a row:
 </p>
 <ul>
   <li>
