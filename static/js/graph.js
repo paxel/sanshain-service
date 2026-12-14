@@ -1963,6 +1963,34 @@ function graphDetectCycles(adjMap) {
 
 // ── Islands and the "(unrequired)" box ──────────────────────────────
 
+// Where an edge meets its two nodes: on the side of each node that faces the
+// other along the rank axis (top/bottom for TB, left/right for LR), shifted
+// along the flow axis so the edges in and out of a node do not overlap
+// (66% of the side at the start, 33% at the end). The service view and the
+// domain view (san-1082) draw their edges from these points.
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} nv the edge's source node
+ * @param {{ x: number, y: number, width: number, height: number }} nw the edge's target node
+ * @param {boolean} isLR
+ * @returns {[dagre.Point, dagre.Point]}
+ */
+function graphAnchorEdgePoints(nv, nw, isLR) {
+  const F = isLR ? "y" : "x";
+  const R = isLR ? "x" : "y";
+  const vIsBefore = nv[R] <= nw[R];
+  const p0 = { x: nv.x, y: nv.y };
+  const p1 = { x: nw.x, y: nw.y };
+  const vRExtent = isLR ? nv.width : nv.height;
+  const wRExtent = isLR ? nw.width : nw.height;
+  const vFExtent = isLR ? nv.height : nv.width;
+  const wFExtent = isLR ? nw.height : nw.width;
+  p0[R] += vIsBefore ? vRExtent / 2 : -vRExtent / 2;
+  p1[R] += vIsBefore ? -wRExtent / 2 : wRExtent / 2;
+  p0[F] += (0.66 - 0.5) * vFExtent;
+  p1[F] += (0.33 - 0.5) * wFExtent;
+  return [p0, p1];
+}
+
 // Cubic Bezier control points of an edge from p0 to p1, rank-axis aware.
 //  - Normal cross-rank edges: control points pulled along the rank axis (Y in
 //    TB, X in LR) so curves leave/enter nodes perpendicular to their border —
@@ -2712,27 +2740,7 @@ function renderCustomGraph(report, svgElement, direction) {
   // rank-axis border of each node (top/bottom for TB, left/right for LR).
   /** @param {dagre.Edge} e */
   const anchorEdge = (e) => {
-    const edgeData = g.edge(e);
-    const nv = g.node(e.v);
-    const nw = g.node(e.w);
-    const vIsBefore = nv[R] <= nw[R];
-    const p0 = { x: nv.x, y: nv.y };
-    const p1 = { x: nw.x, y: nw.y };
-
-    const vRExtent = isLR ? nv.width : nv.height;
-    const wRExtent = isLR ? nw.width : nw.height;
-    const vFExtent = isLR ? nv.height : nv.width;
-    const wFExtent = isLR ? nw.height : nw.width;
-
-    // Anchor on the rank-axis border of each node
-    p0[R] += vIsBefore ? vRExtent / 2 : -vRExtent / 2;
-    p1[R] += vIsBefore ? -wRExtent / 2 : wRExtent / 2;
-
-    // Offset along flow axis (F) to reduce overlap (66% start -> 33% end)
-    p0[F] += (0.66 - 0.5) * vFExtent;
-    p1[F] += (0.33 - 0.5) * wFExtent;
-
-    edgeData.points = [p0, p1];
+    g.edge(e).points = graphAnchorEdgePoints(g.node(e.v), g.node(e.w), isLR);
   };
   g.edges().forEach(anchorEdge);
 

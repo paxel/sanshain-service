@@ -588,6 +588,60 @@ test("z collapses the graph onto domains, counting and colouring the pins", asyn
   await expect(node(page, DOMAINS.beta[0])).toHaveCount(0);
 });
 
+test("domain arrows run from facing side to facing side in both layouts (san-1082)", async ({
+  page,
+}) => {
+  await openGraph(page);
+  await expect(node(page, DOMAINS.beta[1])).toHaveCount(1, { timeout: 20000 });
+  for (const direction of ["TB", "LR"]) {
+    await page.goto(`/graph.html?level=domains&direction=${direction}`);
+    const svg = page.locator("#custom-graph");
+    await expect(svg).toHaveAttribute("data-level", "domains", { timeout: 20000 });
+    const edge = page.locator(
+      `#custom-graph path[data-from="${CONSUMERS[0]}"][data-to="domain:alpha"]`,
+    );
+    await expect(edge).toHaveCount(1);
+    const geometry = await edge.evaluate((path, lr) => {
+      const rectOf = (/** @type {string | undefined} */ unit) => {
+        const rect = /** @type {SVGRectElement} */ (
+          document.querySelector(`#custom-graph g[data-unit="${unit ?? ""}"] rect`)
+        );
+        const n = (/** @type {string} */ a) => Number(rect.getAttribute(a));
+        return { x0: n("x"), y0: n("y"), x1: n("x") + n("width"), y1: n("y") + n("height") };
+      };
+      const p = /** @type {SVGPathElement} */ (path);
+      const length = p.getTotalLength();
+      const start = p.getPointAtLength(0);
+      const end = p.getPointAtLength(length);
+      const near = p.getPointAtLength(length - 2);
+      const from = rectOf(p.dataset.from);
+      const to = rectOf(p.dataset.to);
+      const markerId = (p.getAttribute("marker-end") ?? "").replace(/^url\(#|\)$/g, "");
+      const marker = document.getElementById(markerId);
+      const sourceFirst = lr ? from.x1 <= to.x0 : from.y1 <= to.y0;
+      return {
+        start: lr
+          ? Math.abs(start.x - (sourceFirst ? from.x1 : from.x0))
+          : Math.abs(start.y - (sourceFirst ? from.y1 : from.y0)),
+        end: lr
+          ? Math.abs(end.x - (sourceFirst ? to.x0 : to.x1))
+          : Math.abs(end.y - (sourceFirst ? to.y0 : to.y1)),
+        // The last stretch heads into the target along the rank axis.
+        inward: lr
+          ? Math.sign(end.x - near.x) === (sourceFirst ? 1 : -1)
+          : Math.sign(end.y - near.y) === (sourceFirst ? 1 : -1),
+        units: marker?.getAttribute("markerUnits"),
+        refX: marker?.getAttribute("refX"),
+      };
+    }, direction === "LR");
+    expect(geometry.start).toBeLessThan(0.5);
+    expect(geometry.end).toBeLessThan(0.5);
+    expect(geometry.inward).toBe(true);
+    expect(geometry.units).toBe("userSpaceOnUse");
+    expect(geometry.refX).toBe("10");
+  }
+});
+
 test("redrawing the graph does not pile up window listeners", async ({ page }) => {
   await openGraph(page);
   await expect(node(page, DOMAINS.beta[1])).toHaveCount(1, { timeout: 20000 });
