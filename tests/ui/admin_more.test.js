@@ -289,3 +289,22 @@ test("a service account the server refuses is not created", async ({ page }) => 
     .toBe(true);
   await expect(page.locator("#service-account-name")).toHaveValue("ui-refused-account");
 });
+
+test("a red banner says when the stored secrets cannot be read (san-1078)", async ({ page }) => {
+  await openAdmin(page);
+  await expect(page.locator("#secret-key-banner")).toBeHidden();
+  await onPaths(
+    page,
+    (p) => p === "/admin/secret-key",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ state: "wrong" }),
+      }),
+  );
+  await openAdmin(page);
+  const banner = page.locator("#secret-key-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("is not the key the stored secrets are sealed with");
+});

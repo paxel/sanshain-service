@@ -227,6 +227,7 @@ async function loadAll() {
   void loadServices();
   void loadClients();
   void loadAutoApproveUsers();
+  if (can("manage_auth_config")) void loadSecretKeyState();
   if (can("manage_auth_config")) {
     void loadAuthConfig();
     void loadDetailedErrors();
@@ -632,6 +633,29 @@ async function saveWeekStart() {
     }, 3000);
   } catch {
     // Nothing was saved, and the result line stays empty.
+  }
+}
+
+// san-1078: a red banner while the stored secrets cannot be read.
+/** @type {Record<string, string>} */
+const SECRET_KEY_PROBLEMS = {
+  missing:
+    "The stored secrets are sealed, but SANSHAIN_SECRET_KEY is not set. Directory and OIDC sign-in and webhook deliveries are stopped: set the key again and restart, or enter the LDAP and OIDC secrets again and rotate the webhook secrets.",
+  wrong:
+    "SANSHAIN_SECRET_KEY is not the key the stored secrets are sealed with. Directory and OIDC sign-in and webhook deliveries are stopped: put the right key back and restart, or enter the LDAP and OIDC secrets again and rotate the webhook secrets.",
+};
+
+async function loadSecretKeyState() {
+  const banner = /** @type {HTMLElement} */ (document.getElementById("secret-key-banner"));
+  try {
+    const res = await apiCall("/admin/secret-key");
+    if (!res.ok) return;
+    const { state } = /** @type {{ state: string }} */ (await res.json());
+    const problem = SECRET_KEY_PROBLEMS[state];
+    banner.textContent = problem ?? "";
+    banner.classList.toggle("hidden", !problem);
+  } catch {
+    // No banner without an answer.
   }
 }
 

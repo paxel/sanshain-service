@@ -30,4 +30,10 @@
 </ul>
 
 <h2>Security</h2>
-<p>No security changes in 2.24.0.</p>
+<ul>
+  <li>
+    Set <code>SANSHAIN_SECRET_KEY</code> and the LDAP bind password, the OIDC client secret and
+    the webhook secrets are no longer stored in clear text
+    (<a href="../operator/configuration.html#secret-key">The secret key</a>).
+  </li>
+</ul>

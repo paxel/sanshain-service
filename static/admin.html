@@ -46,6 +46,12 @@
       <script src="/js/site-chrome.js"></script>
 
       <main class="container mx-auto p-6 space-y-8">
+        <!-- san-1078: the stored secrets cannot be read with the configured key. -->
+        <div
+          id="secret-key-banner"
+          role="alert"
+          class="hidden rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
+        ></div>
         <!-- Tabs: General, Sign-in, Users. The open tab is in the address
              (#users) and remembered per browser. -->
         <nav id="admin-tabs" class="flex gap-1 border-b border-slate-200" role="tablist">

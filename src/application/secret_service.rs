@@ -1,0 +1,379 @@
+//! The secrets Sanshain stores but has to send on (san-1078): the LDAP bind
+//! password, the OIDC client secret and the webhook secrets.
+//!
+//! Without `SANSHAIN_SECRET_KEY` they are stored in clear text, as before. With
+//! a key they are sealed (`enc:v1:<base64>`), and a check value sealed with the
+//! same key tells at start whether the key is the one they were sealed with.
+//! A missing or wrong key does not stop the service: what needs a secret stops
+//! (directory and OIDC sign-in, webhook deliveries) and the admin page says why.
+//!
+//! The keyring is process-wide: the start installs it once, and the auth and
+//! webhook code read and write through [`seal_secret`] and [`open_secret`]
+//! instead of carrying a key through every call.
+
+use crate::domain::models::{AppError, LdapConfig, OidcConfig};
+use crate::domain::ports::{SecretCipher, SpecRepository};
+use base64::Engine;
+use serde::Serialize;
+use std::sync::{Arc, RwLock};
+
+/// The prefix of a sealed value; anything else is clear text.
+pub const SEALED_PREFIX: &str = "enc:v1:";
+/// The setting holding the check value; empty or absent while nothing is sealed.
+pub const SECRET_KEY_CHECK_SETTING: &str = "secret_key_check";
+const CHECK_TEXT: &str = "sanshain-secret-key-check";
+
+/// Where the stored secrets stand with the configured key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyState {
+    /// No key, nothing sealed: clear text, as before 2.24.0.
+    Off,
+    /// The key is the one the secrets are sealed with.
+    Ok,
+    /// Secrets are sealed, but no key is configured.
+    Missing,
+    /// A key is configured, but not the one the secrets are sealed with.
+    Wrong,
+}
+
+/// The key the secrets are sealed with now, the one they may still be sealed
+/// with during a rotation, and how the stored secrets stand.
+#[derive(Clone)]
+pub struct Keyring {
+    current: Option<Arc<dyn SecretCipher>>,
+    previous: Option<Arc<dyn SecretCipher>>,
+    state: KeyState,
+}
+
+impl Keyring {
+    pub const fn off() -> Self {
+        Self {
+            current: None,
+            previous: None,
+            state: KeyState::Off,
+        }
+    }
+
+    pub fn new(
+        current: Option<Arc<dyn SecretCipher>>,
+        previous: Option<Arc<dyn SecretCipher>>,
+        state: KeyState,
+    ) -> Self {
+        Self {
+            current,
+            previous,
+            state,
+        }
+    }
+
+    /// `plain` as it is stored: sealed with the current key, or clear text
+    /// without one.
+    pub fn seal(&self, plain: &str) -> Result<String, AppError> {
+        match &self.current {
+            Some(cipher) => {
+                let sealed = cipher
+                    .seal(plain.as_bytes())
+                    .map_err(|e| AppError::Internal(format!("sealing a secret failed: {e}")))?;
+                Ok(format!(
+                    "{SEALED_PREFIX}{}",
+                    base64::engine::general_purpose::STANDARD.encode(sealed)
+                ))
+            }
+            None => Ok(plain.to_string()),
+        }
+    }
+
+    /// The plain text of a stored secret; `None` when it is sealed and no
+    /// configured key opens it.
+    pub fn open(&self, stored: &str) -> Option<String> {
+        let Some(body) = stored.strip_prefix(SEALED_PREFIX) else {
+            return Some(stored.to_string());
+        };
+        let sealed = base64::engine::general_purpose::STANDARD
+            .decode(body)
+            .ok()?;
+        [&self.current, &self.previous]
+            .into_iter()
+            .flatten()
+            .find_map(|cipher| cipher.open(&sealed).ok())
+            .and_then(|plain| String::from_utf8(plain).ok())
+    }
+
+    pub fn state(&self) -> KeyState {
+        self.state
+    }
+}
+
+static KEYRING: RwLock<Keyring> = RwLock::new(Keyring::off());
+
+fn keyring() -> Keyring {
+    KEYRING
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Makes `ring` the keyring of the process.
+pub fn install_keyring(ring: Keyring) {
+    *KEYRING
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = ring;
+}
+
+/// `plain` as it is stored, by the keyring of the process.
+pub fn seal_secret(plain: &str) -> Result<String, AppError> {
+    keyring().seal(plain)
+}
+
+/// A stored secret in clear text, by the keyring of the process; `None` when
+/// its key is missing or wrong.
+pub fn open_secret(stored: &str) -> Option<String> {
+    keyring().open(stored)
+}
+
+/// Where the stored secrets stand, for the admin page's banner.
+pub fn secret_key_state() -> KeyState {
+    keyring().state()
+}
+
+/// Reads the check value and installs the keyring for `cipher` (the key of
+/// `SANSHAIN_SECRET_KEY`, or none). A key seen for the first time seals every
+/// stored secret; a known key seals what was stored in clear text meanwhile.
+pub async fn init_secret_key(
+    repo: &impl SpecRepository,
+    cipher: Option<Arc<dyn SecretCipher>>,
+) -> Result<KeyState, AppError> {
+    let check = repo
+        .get_setting(SECRET_KEY_CHECK_SETTING)
+        .await?
+        .filter(|c| !c.is_empty());
+    let state = match (&cipher, &check) {
+        (None, None) => KeyState::Off,
+        (None, Some(_)) => KeyState::Missing,
+        (Some(_), None) => KeyState::Ok,
+        (Some(c), Some(check)) => {
+            let ring = Keyring::new(Some(c.clone()), None, KeyState::Ok);
+            if ring.open(check).as_deref() == Some(CHECK_TEXT) {
+                KeyState::Ok
+            } else {
+                KeyState::Wrong
+            }
+        }
+    };
+    let ring = Keyring::new(cipher, None, state);
+    install_keyring(ring.clone());
+    if state == KeyState::Ok {
+        reseal_all(repo, &ring).await?;
+        repo.set_setting(SECRET_KEY_CHECK_SETTING, &ring.seal(CHECK_TEXT)?)
+            .await?;
+    }
+    match state {
+        KeyState::Missing => tracing::warn!(
+            "Stored secrets are sealed, but SANSHAIN_SECRET_KEY is not set: directory and OIDC sign-in and webhook deliveries stop until it is"
+        ),
+        KeyState::Wrong => tracing::warn!(
+            "SANSHAIN_SECRET_KEY is not the key the stored secrets are sealed with: directory and OIDC sign-in and webhook deliveries stop until it is, or the secrets are entered again"
+        ),
+        KeyState::Off | KeyState::Ok => {}
+    }
+    Ok(state)
+}
+
+/// After an admin entered a secret again: with a key it is sealed with that
+/// key, which becomes the one the check value names; without a key it was
+/// stored in clear text, and the instance is back to clear text. Values still
+/// sealed with another key stay unreadable one by one.
+pub async fn secret_entered(repo: &impl SpecRepository) -> Result<(), AppError> {
+    let ring = keyring();
+    let state = match ring.state() {
+        KeyState::Wrong => {
+            repo.set_setting(SECRET_KEY_CHECK_SETTING, &ring.seal(CHECK_TEXT)?)
+                .await?;
+            KeyState::Ok
+        }
+        KeyState::Missing => {
+            repo.set_setting(SECRET_KEY_CHECK_SETTING, "").await?;
+            KeyState::Off
+        }
+        same @ (KeyState::Off | KeyState::Ok) => same,
+    };
+    if state != ring.state() {
+        install_keyring(Keyring::new(ring.current, ring.previous, state));
+    }
+    Ok(())
+}
+
+/// Seals every stored secret with `ring`'s current key, opening it with
+/// either of its keys first. A value neither opens is left as it is.
+pub(crate) async fn reseal_all(repo: &impl SpecRepository, ring: &Keyring) -> Result<(), AppError> {
+    let reseal = |stored: &str| -> Result<Option<String>, AppError> {
+        match ring.open(stored) {
+            Some(plain) => Ok(Some(ring.seal(&plain)?)),
+            None => Ok(None),
+        }
+    };
+    for (setting, field) in [
+        ("ldap_config", "bind_password"),
+        ("oidc_config", "client_secret"),
+    ] {
+        let Some(json) = repo.get_setting(setting).await? else {
+            continue;
+        };
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&json) else {
+            continue;
+        };
+        let Some(stored) = value
+            .get(field)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        if let Some(sealed) = reseal(&stored)?
+            && let Some(slot) = value.get_mut(field)
+        {
+            *slot = serde_json::Value::String(sealed);
+            repo.set_setting(setting, &value.to_string()).await?;
+        }
+    }
+    for hook in repo.list_webhooks(None).await? {
+        if let Some(sealed) = reseal(&hook.secret)? {
+            repo.rotate_webhook_secret(hook.id, &sealed, &hook.secret_hint)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// The LDAP configuration with its bind password opened (`None` when its key
+/// is missing or wrong).
+pub(crate) fn open_ldap(mut config: LdapConfig) -> LdapConfig {
+    config.bind_password = config.bind_password.as_deref().and_then(open_secret);
+    config
+}
+
+/// The LDAP configuration as it is stored, its bind password sealed.
+pub(crate) fn seal_ldap(config: &LdapConfig) -> Result<LdapConfig, AppError> {
+    let mut sealed = config.clone();
+    sealed.bind_password = config
+        .bind_password
+        .as_deref()
+        .map(seal_secret)
+        .transpose()?;
+    Ok(sealed)
+}
+
+/// The OIDC configuration with its client secret opened.
+pub(crate) fn open_oidc(mut config: OidcConfig) -> OidcConfig {
+    config.client_secret = config.client_secret.as_deref().and_then(open_secret);
+    config
+}
+
+/// The OIDC configuration as it is stored, its client secret sealed.
+pub(crate) fn seal_oidc(config: &OidcConfig) -> Result<OidcConfig, AppError> {
+    let mut sealed = config.clone();
+    sealed.client_secret = config
+        .client_secret
+        .as_deref()
+        .map(seal_secret)
+        .transpose()?;
+    Ok(sealed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stand-in cipher: XOR with one byte, tagged with it, so another key
+    /// cannot open it. Enough to test the keyring without infrastructure.
+    struct Xor(u8);
+    impl SecretCipher for Xor {
+        fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+            let mut out = vec![self.0];
+            out.extend(plain.iter().map(|b| b ^ self.0));
+            Ok(out)
+        }
+        fn open(&self, sealed: &[u8]) -> Result<Vec<u8>, String> {
+            match sealed.split_first() {
+                Some((tag, body)) if *tag == self.0 => {
+                    Ok(body.iter().map(|b| b ^ self.0).collect())
+                }
+                _ => Err("other key".into()),
+            }
+        }
+    }
+
+    fn key(k: u8) -> Option<Arc<dyn SecretCipher>> {
+        Some(Arc::new(Xor(k)))
+    }
+
+    #[test]
+    fn without_a_key_secrets_stay_clear_text() {
+        let ring = Keyring::off();
+        assert_eq!(ring.seal("pw").unwrap(), "pw");
+        assert_eq!(ring.open("pw").as_deref(), Some("pw"));
+        assert_eq!(ring.state(), KeyState::Off);
+    }
+
+    #[test]
+    fn a_sealed_secret_opens_with_its_key_or_the_previous_one() {
+        let ring = Keyring::new(key(7), None, KeyState::Ok);
+        let sealed = ring.seal("pw").unwrap();
+        assert!(sealed.starts_with(SEALED_PREFIX) && !sealed.contains("pw"));
+        assert_eq!(ring.open(&sealed).as_deref(), Some("pw"));
+        // Clear text written before the key still reads.
+        assert_eq!(ring.open("old").as_deref(), Some("old"));
+        assert_eq!(Keyring::new(key(9), None, KeyState::Ok).open(&sealed), None);
+        assert_eq!(Keyring::off().open(&sealed), None);
+        let rotating = Keyring::new(key(9), key(7), KeyState::Ok);
+        assert_eq!(rotating.open(&sealed).as_deref(), Some("pw"));
+        assert_eq!(rotating.open("enc:v1:not base64!"), None);
+    }
+
+    #[test]
+    fn ldap_and_oidc_secrets_are_sealed_and_opened_in_place() {
+        let config: LdapConfig = serde_json::from_value(serde_json::json!({
+            "server_url": "ldap://x", "bind_dn": "cn=x", "bind_password": "pw", "base_dn": "dc=x"
+        }))
+        .unwrap();
+        let sealed = seal_ldap(&config).unwrap();
+        // The process keyring is off in unit tests: clear text both ways.
+        assert_eq!(sealed.bind_password.as_deref(), Some("pw"));
+        assert_eq!(open_ldap(sealed).bind_password.as_deref(), Some("pw"));
+        let oidc: OidcConfig = serde_json::from_value(serde_json::json!({
+            "issuer_url": "https://idp", "client_id": "c", "client_secret": "cs",
+            "redirect_url": "https://x/auth/oidc/callback"
+        }))
+        .unwrap();
+        assert_eq!(
+            open_oidc(seal_oidc(&oidc).unwrap())
+                .client_secret
+                .as_deref(),
+            Some("cs")
+        );
+    }
+
+    #[tokio::test]
+    async fn reseal_seals_clear_secrets_and_leaves_unreadable_ones() {
+        let repo = crate::application::mock_repo::MockRepo::new();
+        repo.set_setting("ldap_config", r#"{"bind_password":"pw","url":"ldap://x"}"#)
+            .await
+            .unwrap();
+        repo.set_setting("oidc_config", r#"{"client_secret":"enc:v1:AAAA"}"#)
+            .await
+            .unwrap();
+        let ring = Keyring::new(key(7), None, KeyState::Ok);
+        reseal_all(&repo, &ring).await.unwrap();
+        let ldap: serde_json::Value =
+            serde_json::from_str(&repo.get_setting("ldap_config").await.unwrap().unwrap()).unwrap();
+        let stored = ldap["bind_password"].as_str().unwrap();
+        assert!(stored.starts_with(SEALED_PREFIX));
+        assert_eq!(ring.open(stored).as_deref(), Some("pw"));
+        assert_eq!(ldap["url"], "ldap://x");
+        assert_eq!(
+            repo.get_setting("oidc_config").await.unwrap().as_deref(),
+            Some(r#"{"client_secret":"enc:v1:AAAA"}"#)
+        );
+    }
+}

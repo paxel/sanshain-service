@@ -1606,3 +1606,14 @@ pub trait SpecRepository: Send + Sync {
         cutoff_iso: &str,
     ) -> impl Future<Output = Result<u64, RepositoryError>> + Send;
 }
+
+/// Seals and opens the secrets Sanshain stores but has to send on (san-1078):
+/// the LDAP bind password, the OIDC client secret and the webhook secrets.
+/// Implemented in infrastructure with the key from `SANSHAIN_SECRET_KEY`.
+pub trait SecretCipher: Send + Sync {
+    /// The sealed form of `plain`, a fresh nonce each time.
+    fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
+    /// The plain text of what [`SecretCipher::seal`] gave, or an error when
+    /// it was sealed with another key or is damaged.
+    fn open(&self, sealed: &[u8]) -> Result<Vec<u8>, String>;
+}

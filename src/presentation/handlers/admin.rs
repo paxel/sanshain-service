@@ -978,6 +978,12 @@ pub async fn set_snapshot_max_age(
     Ok(StatusCode::OK)
 }
 
+/// Where the stored secrets stand with the configured key (san-1078):
+/// `off`, `ok`, `missing` or `wrong`.
+pub async fn get_secret_key_state() -> impl IntoResponse {
+    Json(json!({ "state": services::secret_key_state() }))
+}
+
 /// Whether patch versions stay in their release branch (san-1072).
 pub async fn get_patch_lines(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let enabled = services::patch_lines_enabled(&state.repo).await?;

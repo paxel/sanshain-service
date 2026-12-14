@@ -129,6 +129,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+  /admin/secret-key:
+    get:
+      summary: "Read: secret-key"
+      x-permission: manage_auth_config
+      x-scope: global
+      description: |
+        Requires the `manage_auth_config` permission.
+
+        Where the stored secrets (LDAP bind password, OIDC client secret, webhook secrets) stand with
+        `SANSHAIN_SECRET_KEY`: `off` (no key, clear text), `ok`, `missing` (sealed, no key set) or
+        `wrong` (sealed with another key). With `missing` or `wrong`, directory and OIDC sign-in and
+        webhook deliveries stop until the right key is back or the secrets are entered again.
+      responses:
+        "200":
+          description: "`{\"state\": \"ok\"}`."
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
   /admin/auth-config/detailed-errors:
     get:
       summary: "Read: auth-config/detailed-errors"

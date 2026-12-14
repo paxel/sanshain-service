@@ -12,6 +12,7 @@ pub use super::product_snapshot_service::*;
 pub use super::provide_service::*;
 pub use super::report_service::*;
 pub use super::require_service::*;
+pub use super::secret_service::*;
 pub use super::service_account_service::*;
 pub use super::sign_in_service::*;
 pub use super::spec_service::*;

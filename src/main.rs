@@ -62,6 +62,30 @@ fn database_url(configured: Option<String>) -> String {
 
 /// Same contract for a setting with a fixed vocabulary: an unrecognised value
 /// is refused rather than quietly treated as "not the special one".
+/// The cipher of `SANSHAIN_SECRET_KEY`, or of the file `SANSHAIN_SECRET_KEY_FILE`
+/// names (san-1078); `None` when neither is set. Messages never repeat the key.
+fn read_secret_key()
+-> Result<Option<std::sync::Arc<dyn sanshain_service::domain::ports::SecretCipher>>, String> {
+    let text = match (
+        std::env::var("SANSHAIN_SECRET_KEY").ok(),
+        std::env::var("SANSHAIN_SECRET_KEY_FILE").ok(),
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(
+                "Set SANSHAIN_SECRET_KEY or SANSHAIN_SECRET_KEY_FILE, not both".to_string(),
+            );
+        }
+        (Some(key), None) => key,
+        (None, Some(path)) => std::fs::read_to_string(&path)
+            .map_err(|e| format!("SANSHAIN_SECRET_KEY_FILE '{path}' cannot be read: {e}"))?,
+        (None, None) => return Ok(None),
+    };
+    let cipher =
+        sanshain_service::infrastructure::secret_cipher::AesGcmCipher::from_key_text(&text)
+            .map_err(|e| format!("SANSHAIN_SECRET_KEY: {e}"))?;
+    Ok(Some(std::sync::Arc::new(cipher)))
+}
+
 fn env_choice(name: &str, allowed: &[&str], default: &str) -> String {
     match std::env::var(name) {
         Err(_) => default.to_string(),
@@ -313,6 +337,21 @@ pub async fn main() {
         ),
         Ok(false) => {}
         Err(e) => tracing::error!("Could not lock the password of dev_user: {}", e),
+    }
+
+    // san-1078: the key the stored secrets are sealed with. An unusable key
+    // stops the start like every invalid value; a missing or wrong one does
+    // not (directory and OIDC sign-in and webhooks wait, the admin page says why).
+    let secret_cipher = match read_secret_key() {
+        Ok(cipher) => cipher,
+        Err(e) => {
+            tracing::error!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    match services::init_secret_key(&repo, secret_cipher).await {
+        Ok(state) => tracing::info!("Stored secrets: {:?}", state),
+        Err(e) => tracing::error!("Could not check the stored secrets against the key: {}", e),
     }
 
     // Carry a previously configured directory admin group into the group

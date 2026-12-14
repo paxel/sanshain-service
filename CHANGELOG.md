@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A list that opens inside a panel of the graph's side column, such as the Focus picker, is shown whole instead of being cut off by the panel ([san-1081](https://github.com/paxel/sanshain-service/issues/214)).
 - The domain view's arrows run from the side of a box that faces the target to the facing side of the target, in both directions of the layout, and their heads sit on the target's border at one size ([san-1082](https://github.com/paxel/sanshain-service/issues/215)).
 
+### Security
+- With `SANSHAIN_SECRET_KEY` (or `SANSHAIN_SECRET_KEY_FILE`) set, the LDAP bind password, the OIDC client secret and the webhook secrets are stored sealed with AES-256-GCM instead of in clear text; a missing or wrong key stops only directory and OIDC sign-in and webhook deliveries, and the admin page says why ([san-1078](https://github.com/paxel/sanshain-service/issues/211)).
+
 ---
 
 Historical changes have been moved to [OLDER_CHANGES.md](OLDER_CHANGES.md).

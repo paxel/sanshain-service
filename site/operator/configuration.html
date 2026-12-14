@@ -6,6 +6,12 @@
 </p>
 
 <h2>Environment variables</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li><code>SANSHAIN_SECRET_KEY</code> seals the stored LDAP, OIDC and webhook secrets (<a href="#secret-key">The secret key</a>).</li>
+  </ul>
+</div>
 <p>
   A variable that is unset takes its default. A variable set to something the service cannot use
   stops the start (<a href="#invalid-values">below</a>); the service never falls back silently.
@@ -246,6 +252,22 @@
       </td>
     </tr>
     <tr>
+      <td><code>SANSHAIN_SECRET_KEY</code></td>
+      <td>unset</td>
+      <td>
+        The key the stored secrets are sealed with (LDAP bind password, OIDC client secret,
+        webhook secrets): 32 bytes as 64 hex characters or in base64. Unset, they are stored in
+        clear text. See <a href="#secret-key">The secret key</a>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>SANSHAIN_SECRET_KEY_FILE</code></td>
+      <td>unset</td>
+      <td>
+        A file holding <code>SANSHAIN_SECRET_KEY</code>, for a mounted secret; not both.
+      </td>
+    </tr>
+    <tr>
       <td><code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code></td>
       <td><code>300</code></td>
       <td>
@@ -399,6 +421,28 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
   <code>Claimed root username 'breakglass' with a placeholder account: …</code>.
 </p>
 <pre><code>SANSHAIN_ROOT_USERS=root,breakglass</code></pre>
+
+<h2 id="secret-key">The secret key</h2>
+<p>
+  The service has to send three secrets on, so it cannot hash them like passwords and tokens: the
+  LDAP bind password, the OIDC client secret and each webhook's signing secret. Without
+  <code>SANSHAIN_SECRET_KEY</code> they are stored in clear text, as before 2.24.0, and a database
+  dump or the SQLite backup contains them.
+</p>
+<p>
+  Set the key (from a Kubernetes secret, <code>SANSHAIN_SECRET_KEY_FILE</code> for a mounted one)
+  and restart: the start seals every stored secret with AES-256-GCM and stores a check value
+  sealed with the same key. From then on the key is required. Generate one with
+  <code>openssl rand -hex 32</code>, and keep it apart from the database volume.
+</p>
+<p>
+  When the key is missing or is not the one the secrets were sealed with, the service still
+  starts and serves Producers and Consumers. What needs a secret stops: directory and OIDC
+  sign-in (local accounts still sign in), and webhook deliveries, which fail with the reason in
+  their log. The admin page shows a red banner naming the cause. Put the right key back and
+  restart, or enter the LDAP and OIDC secrets again and rotate each webhook's secret: what is
+  entered again is sealed with the key that is set now.
+</p>
 
 <h2>Directory group caching</h2>
 <p>
