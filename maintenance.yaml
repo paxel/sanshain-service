@@ -3734,6 +3734,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+  /admin/settings/patch-lines:
+    get:
+      summary: "Read: settings/patch-lines"
+      x-permission: manage_settings
+      x-scope: global
+      description: |
+        Requires the `manage_settings` permission.
+
+        Whether patch versions stay in their release branch and are never merged back (off until set).
+        With it on, a patch `X.Y.Z` descends from the highest `X.Y.z` below it and a `.0` from the
+        highest `.0` below it; the provide check, the compatibility report and `review_spec` compare a
+        version with its nearest GA ancestor instead of the highest GA below it.
+      responses:
+        "200":
+          description: "`{\"enabled\": false}`."
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+    post:
+      summary: "Create or run: settings/patch-lines"
+      x-permission: manage_settings
+      x-scope: global
+      description: |
+        Requires the `manage_settings` permission.
+
+        Body `{"enabled": true}` switches patch lines on, `false` off. Audited as `SET_PATCH_LINES`.
+      responses:
+        "200":
+          description: "The stored value, `{\"enabled\": true}`."
+        "400":
+          description: Not a boolean.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
   /admin/settings/week-start:
     get:
       summary: "Read: settings/week-start"

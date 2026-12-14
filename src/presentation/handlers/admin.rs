@@ -978,6 +978,41 @@ pub async fn set_snapshot_max_age(
     Ok(StatusCode::OK)
 }
 
+/// Whether patch versions stay in their release branch (san-1072).
+pub async fn get_patch_lines(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
+    let enabled = services::patch_lines_enabled(&state.repo).await?;
+    Ok(Json(json!({ "enabled": enabled })))
+}
+
+#[derive(Deserialize)]
+pub struct PatchLinesPayload {
+    pub enabled: bool,
+}
+
+pub async fn set_patch_lines(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Json(payload): Json<PatchLinesPayload>,
+) -> Result<impl IntoResponse, AppError> {
+    services::set_patch_lines(&state.repo, payload.enabled).await?;
+    record_audit_log(
+        &state.repo,
+        user,
+        NewAuditLog {
+            action: "SET_PATCH_LINES",
+            details: if payload.enabled {
+                "Patch versions stay in their release branch"
+            } else {
+                "Patch versions are merged back"
+            },
+            action_type: Some("ADMIN"),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "enabled": payload.enabled })))
+}
+
 /// The first day of the week of the statistics (san-1035).
 pub async fn get_week_start(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let day = statistics_service::get_week_start(&state.repo).await?;

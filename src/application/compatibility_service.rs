@@ -6,7 +6,7 @@
 use super::provide_service::{ProvideVerdict, review_provide};
 use super::spec_service::{extract_spec_version, normalize_spec_text, parse_spec_endpoints};
 use super::version_rules::{
-    classify_change, compatibility_breaks, diff_endpoints, ga_baseline, highest_ga_in_major,
+    classify_change, compatibility_breaks, diff_endpoints, ga_baseline_for, highest_ga_in_major,
 };
 use crate::domain::models::{
     ApiType, AppError, CompatBreak, Impact, SemVer, SpecVersionMeta, Stability,
@@ -69,16 +69,18 @@ pub struct CompatibilityReport {
 
 /// The GA a report compares against: after `immutable_ga` and
 /// `snapshot_on_ga` the one the provide reads the level against (the highest
-/// GA of the major), otherwise the highest GA below the version, the one the
-/// mislabel check compares with.
+/// GA of the major), otherwise the GA the mislabel check compares with: the
+/// highest GA below the version, or with patch lines its nearest GA ancestor
+/// (san-1072).
 fn report_baseline(
     line: &[SpecVersionMeta],
     version: SemVer,
     rule: Option<&str>,
+    patch_lines: bool,
 ) -> Option<SpecVersionMeta> {
     match rule {
         Some("immutable_ga" | "snapshot_on_ga") => highest_ga_in_major(line, version),
-        _ => ga_baseline(line, version),
+        _ => ga_baseline_for(line, version, patch_lines),
     }
 }
 
@@ -200,7 +202,8 @@ pub async fn compatibility_report(
 
     let refused = rule.is_some();
     // A GA without stored content is not compared, as on a provide.
-    let mut baseline = report_baseline(&line, version, rule);
+    let patch_lines = super::spec_service::patch_lines_enabled(repo).await?;
+    let mut baseline = report_baseline(&line, version, rule, patch_lines);
     let ga_content = match &baseline {
         Some(ga) => repo.get_spec_content(ga.id).await?,
         None => None,
@@ -454,13 +457,13 @@ mod tests {
             meta(3, "1.3.0", Stability::Snapshot),
         ];
         // The level of a refused GA is read against the newest GA of the major.
-        let level = report_baseline(&line, v("1.0.0"), Some("immutable_ga"));
+        let level = report_baseline(&line, v("1.0.0"), Some("immutable_ga"), false);
         assert_eq!(level.map(|b| b.id), Some(2));
         // Otherwise against the GA below.
-        let below = report_baseline(&line, v("1.3.0"), Some("breaking_without_major"));
+        let below = report_baseline(&line, v("1.3.0"), Some("breaking_without_major"), false);
         assert_eq!(below.map(|b| b.id), Some(2));
-        let below = report_baseline(&line, v("1.1.0"), None);
+        let below = report_baseline(&line, v("1.1.0"), None, false);
         assert_eq!(below.map(|b| b.id), Some(1));
-        assert!(report_baseline(&line, v("1.0.0"), None).is_none());
+        assert!(report_baseline(&line, v("1.0.0"), None, false).is_none());
     }
 }

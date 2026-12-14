@@ -269,7 +269,24 @@
 </figure>
 
 <h2>Settings</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>The <a href="#patch-lines">Patch Versions</a> setting, for patches that stay in their release branch.</li>
+  </ul>
+</div>
 <ul>
+  <li id="patch-lines">
+    <strong>Patch Versions</strong> (2.24.0): tick "Patches stay in their release branch" where a
+    patch is released from a release branch and never merged back. A patch then descends from the
+    version below it in its minor and a <code>.0</code> from the <code>.0</code> below it; the
+    provide check, the compatibility report and <code>review_spec</code> compare a version with
+    its nearest GA ancestor, and the version list draws the lines
+    (<a href="../developer/compatibility.html#when">When it runs</a>). Off by default
+    (<code>GET</code>/<code>POST /admin/settings/patch-lines</code> with
+    <code>{"enabled": true}</code>, <code>manage_settings</code>, audited as
+    <code>SET_PATCH_LINES</code>).
+  </li>
   <li id="week-start">
     <strong>First Day of the Week</strong> (2.18.0): the day the weeks of the
     <a href="../developer/web-ui.html#reports">statistics</a> start on, Monday until set. Weekends

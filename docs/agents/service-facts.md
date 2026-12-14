@@ -44,7 +44,10 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation (san-1054): target in
   the same version, else 400; review finding `replacement_not_deprecated`.
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
-  `409 breaking_without_major`. Removing an element deprecated in the previous GA is not breaking;
+  `409 breaking_without_major`. Patch lines (san-1072, setting `patch_lines`,
+  `/admin/settings/patch-lines`, off): patch `X.Y.Z` descends from highest `X.Y.z` below, `.0` from
+  highest `.0` below (`ancestor_version`); check, report, `review_spec` and the webhook
+  classification use the nearest GA ancestor (`ga_baseline_for`). Removing an element deprecated in the previous GA is not breaking;
   the marker must sit on the removed element (no whole-spec switch).
 - 409 body `{error, proposed_version, rule}` (`rule` 2.22.0). `POST /compatibility-report` (san-1061,
   `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break

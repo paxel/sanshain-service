@@ -365,6 +365,41 @@
           </div>
         </section>
 
+        <!-- Patch lines (san-1072) -->
+        <section
+          data-admin-tab="general"
+          class="bg-white rounded-xl border border-slate-200 shadow-xs p-6"
+        >
+          <div class="mb-4">
+            <h2 class="text-lg font-semibold text-slate-800">Patch Versions</h2>
+            <p class="text-sm text-slate-500 mt-1">
+              Where a patch is released from a release branch and never merged back, the next minor
+              on trunk does not have what the patch added. Switched on, a patch descends from the
+              version below it in its minor, a <code>.0</code> from the <code>.0</code> below it, and
+              a version is checked against its nearest GA ancestor instead of the highest GA below.
+            </p>
+          </div>
+          <div class="flex items-center space-x-3">
+            <label class="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                id="patch-lines"
+                type="checkbox"
+                data-needs="manage_settings"
+                class="rounded-sm border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              Patches stay in their release branch
+            </label>
+            <button
+              data-click="savePatchLines"
+              data-needs="manage_settings"
+              class="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 transition-colors"
+            >
+              Save
+            </button>
+            <span id="patch-lines-result" class="text-sm text-slate-500"></span>
+          </div>
+        </section>
+
         <!-- Week start (san-1035) -->
         <section
           data-admin-tab="general"

@@ -7,7 +7,7 @@
 /* exported onSessionExpired, saveWebhookAllowedHosts, downloadDatabaseSnapshot, saveCacheConfig */
 /* exported clearCache, saveTrunkMaxAge, triggerTrunkCleanup, saveSnapshotMaxAge */
 /* exported saveTicketUrlTemplate, triggerSnapshotCleanup, saveDependencyMaxAge */
-/* exported saveBranchRules, testBranchRules, saveWeekStart */
+/* exported saveBranchRules, testBranchRules, saveWeekStart, savePatchLines */
 /* exported triggerDependencyCleanup, toggleRegistration, toggleAutoApproveUsers, toggleGravatar */
 /* exported toggleDetailedErrors, grantRole, revokeRole, createGroup, removeGroupMember */
 /* exported addGroupRole, toggleUserChip, renameServiceAccount, approveUser, pasteSpecSubmit */
@@ -220,6 +220,7 @@ async function loadAll() {
   void loadTrunkMaxAge();
   void loadSnapshotMaxAge();
   if (can("manage_settings")) void loadWeekStart();
+  if (can("manage_settings")) void loadPatchLines();
   void loadTicketUrlTemplateSetting();
   void loadBranchRules();
   void loadDependencyMaxAge();
@@ -624,6 +625,37 @@ async function saveWeekStart() {
     const res = await apiCall("/admin/settings/week-start", {
       method: "POST",
       body: { week_start: select.value },
+    });
+    result.textContent = res.ok ? "✓ Saved" : await errorMessage(res);
+    setTimeout(() => {
+      result.textContent = "";
+    }, 3000);
+  } catch {
+    // Nothing was saved, and the result line stays empty.
+  }
+}
+
+// san-1072: patch versions that stay in their release branch.
+async function loadPatchLines() {
+  try {
+    const res = await apiCall("/admin/settings/patch-lines");
+    if (res.ok) {
+      const data = /** @type {{ enabled: boolean }} */ (await res.json());
+      /** @type {HTMLInputElement} */ (document.getElementById("patch-lines")).checked =
+        data.enabled;
+    }
+  } catch {
+    // The box stays unticked.
+  }
+}
+
+async function savePatchLines() {
+  const box = /** @type {HTMLInputElement} */ (document.getElementById("patch-lines"));
+  const result = /** @type {HTMLElement} */ (document.getElementById("patch-lines-result"));
+  try {
+    const res = await apiCall("/admin/settings/patch-lines", {
+      method: "POST",
+      body: { enabled: box.checked },
     });
     result.textContent = res.ok ? "✓ Saved" : await errorMessage(res);
     setTimeout(() => {

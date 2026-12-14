@@ -161,3 +161,53 @@ pub(crate) fn ga_baseline(line: &[SpecVersionMeta], below: SemVer) -> Option<Spe
         .max_by_key(|v| v.version)
         .cloned()
 }
+
+/// The version `version` descends from among `versions` (san-1072).
+///
+/// Without patch lines the line is one straight history: the highest version
+/// below. With patch lines a patch stays in its release branch and is never
+/// merged back: a patch `X.Y.Z` (Z > 0) descends from the highest `X.Y.z`
+/// below it, a `.0` from the highest `.0` below it (2.6.0 ← 2.5.0, 3.0.0 ←
+/// 2.6.0). A patch whose minor has nothing below it descends from the
+/// highest `.0` below, like a `.0`.
+pub fn ancestor_version(
+    versions: impl IntoIterator<Item = SemVer>,
+    version: SemVer,
+    patch_lines: bool,
+) -> Option<SemVer> {
+    let below: Vec<SemVer> = versions.into_iter().filter(|v| *v < version).collect();
+    if !patch_lines {
+        return below.into_iter().max();
+    }
+    let same_minor = below
+        .iter()
+        .copied()
+        .filter(|v| version.patch > 0 && v.major == version.major && v.minor == version.minor)
+        .max();
+    same_minor.or_else(|| below.into_iter().filter(|v| v.patch == 0).max())
+}
+
+/// The GA a version is checked against (san-1072): without patch lines the
+/// highest GA below ([`ga_baseline`]); with patch lines the nearest GA among
+/// its ancestors, so a patch that never reached trunk is not counted against
+/// trunk's next version.
+pub(crate) fn ga_baseline_for(
+    line: &[SpecVersionMeta],
+    version: SemVer,
+    patch_lines: bool,
+) -> Option<SpecVersionMeta> {
+    if !patch_lines {
+        return ga_baseline(line, version);
+    }
+    let mut current = version;
+    while let Some(ancestor) = ancestor_version(line.iter().map(|v| v.version), current, true) {
+        if let Some(ga) = line
+            .iter()
+            .find(|v| v.version == ancestor && v.stability == Stability::Ga)
+        {
+            return Some(ga.clone());
+        }
+        current = ancestor;
+    }
+    None
+}

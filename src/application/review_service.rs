@@ -11,7 +11,7 @@ use super::provide_service::{ProvideVerdict, review_provide};
 use super::spec_service::{
     content_hash, extract_spec_version, normalize_spec_text, parse_spec_endpoints,
 };
-use super::version_rules::ga_baseline;
+use super::version_rules::ga_baseline_for;
 use crate::domain::models::{
     ApiType, AppError, EndpointRecord, HarvestedSubscriptionResult, ProvideChanges, SemVer,
     SpecVersionMeta, Stability,
@@ -326,7 +326,8 @@ pub async fn review_spec(
         None => Vec::new(),
     };
     let existing = line.iter().find(|v| v.version == version);
-    let baseline = ga_baseline(&line, version);
+    let patch_lines = super::spec_service::patch_lines_enabled(repo).await?;
+    let baseline = ga_baseline_for(&line, version, patch_lines);
     if let Some(ga) = &baseline {
         let previous = repo.get_endpoints_for_version(ga.id).await?;
         findings.extend(removals(&previous, &endpoints, ga.version));
