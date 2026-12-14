@@ -122,8 +122,19 @@ pub fn install_keyring(ring: Keyring) {
 }
 
 /// `plain` as it is stored, by the keyring of the process.
+///
+/// A value that is still sealed (kept because no key opened it) is stored as
+/// it is, so a save during a key outage never destroys it.
 pub fn seal_secret(plain: &str) -> Result<String, AppError> {
+    if is_sealed(plain) {
+        return Ok(plain.to_string());
+    }
     keyring().seal(plain)
+}
+
+/// Whether `value` is a sealed secret no configured key opened.
+pub fn is_sealed(value: &str) -> bool {
+    value.starts_with(SEALED_PREFIX)
 }
 
 /// A stored secret in clear text, by the keyring of the process; `None` when
@@ -280,10 +291,15 @@ pub(crate) async fn reseal_all(repo: &impl SpecRepository, ring: &Keyring) -> Re
     Ok(())
 }
 
-/// The LDAP configuration with its bind password opened (`None` when its key
-/// is missing or wrong).
+/// A stored secret opened, or kept sealed when no configured key opens it.
+fn open_or_keep(stored: &str) -> String {
+    open_secret(stored).unwrap_or_else(|| stored.to_string())
+}
+
+/// The LDAP configuration with its bind password opened; one no key opens
+/// stays sealed (see [`is_sealed`]).
 pub(crate) fn open_ldap(mut config: LdapConfig) -> LdapConfig {
-    config.bind_password = config.bind_password.as_deref().and_then(open_secret);
+    config.bind_password = config.bind_password.as_deref().map(open_or_keep);
     config
 }
 
@@ -298,9 +314,10 @@ pub(crate) fn seal_ldap(config: &LdapConfig) -> Result<LdapConfig, AppError> {
     Ok(sealed)
 }
 
-/// The OIDC configuration with its client secret opened.
+/// The OIDC configuration with its client secret opened; one no key opens
+/// stays sealed.
 pub(crate) fn open_oidc(mut config: OidcConfig) -> OidcConfig {
-    config.client_secret = config.client_secret.as_deref().and_then(open_secret);
+    config.client_secret = config.client_secret.as_deref().map(open_or_keep);
     config
 }
 

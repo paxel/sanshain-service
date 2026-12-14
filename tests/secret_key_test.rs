@@ -2,7 +2,7 @@
 //! process keyring. A file of its own, because the keyring is process-wide.
 
 use sanshain_service::application::services::{self, KeyState};
-use sanshain_service::domain::models::{LdapConfig, WebhookFormat, WebhookScope};
+use sanshain_service::domain::models::{LdapConfig, OidcConfig, WebhookFormat, WebhookScope};
 use sanshain_service::domain::ports::{NewWebhook, SecretCipher, SpecRepository};
 use sanshain_service::infrastructure::secret_cipher::AesGcmCipher;
 use sanshain_service::infrastructure::sqlite_repository::SqliteSpecRepository;
@@ -39,6 +39,12 @@ async fn secrets_are_sealed_with_the_key_and_wait_for_the_right_one() {
     services::set_ldap_config(&repo, &ldap("bind-pw"))
         .await
         .unwrap();
+    let oidc: OidcConfig = serde_json::from_value(serde_json::json!({
+        "issuer_url": "https://idp.example", "client_id": "sanshain", "client_secret": "oidc-cs",
+        "redirect_url": "https://sanshain.example/auth/oidc/callback"
+    }))
+    .unwrap();
+    services::set_oidc_config(&repo, &oidc).await.unwrap();
     let hook = repo
         .create_webhook(NewWebhook {
             scope: &WebhookScope::Global,
@@ -85,23 +91,63 @@ async fn secrets_are_sealed_with_the_key_and_wait_for_the_right_one() {
         KeyState::Missing
     );
     assert_eq!(services::secret_key_state(), KeyState::Missing);
-    let read = services::get_ldap_config(&repo).await.unwrap().unwrap();
-    assert_eq!(read.bind_password, None);
-    assert_eq!(read.server_url, "ldap://dir");
+    // Directory sign-in stops: no configuration to bind with.
+    assert!(services::get_ldap_config(&repo).await.unwrap().is_none());
 
-    // Another key: wrong, until a secret is entered again under it.
+    // A save that keeps the stored password (masked, unchanged) during the
+    // outage keeps the sealed value: putting the key back still recovers it.
+    let sealed_before = raw_ldap().await;
+    let kept = services::ldap_config_with_stored_password(&repo, ldap("****"))
+        .await
+        .unwrap();
+    services::set_ldap_config(&repo, &kept).await.unwrap();
+    let after: serde_json::Value = serde_json::from_str(&raw_ldap().await).unwrap();
+    let before: serde_json::Value = serde_json::from_str(&sealed_before).unwrap();
+    assert_eq!(after["bind_password"], before["bind_password"]);
+    assert_eq!(services::secret_key_state(), KeyState::Missing);
+    // The same for the OIDC client secret kept by a save without a new one.
+    let raw_oidc = repo.get_setting("oidc_config").await.unwrap().unwrap();
+    assert!(services::get_oidc_config(&repo).await.unwrap().is_none());
+    let kept = services::get_oidc_config_as_stored(&repo)
+        .await
+        .unwrap()
+        .unwrap();
+    services::set_oidc_config(&repo, &kept).await.unwrap();
     assert_eq!(
-        services::init_secret_key(&repo, key("cd")).await.unwrap(),
-        KeyState::Wrong
+        repo.get_setting("oidc_config").await.unwrap().unwrap(),
+        raw_oidc
+    );
+    assert_eq!(services::secret_key_state(), KeyState::Missing);
+    // The admin page still sees that a password is stored.
+    assert!(
+        services::get_ldap_config_as_stored(&repo)
+            .await
+            .unwrap()
+            .unwrap()
+            .bind_password
+            .is_some()
+    );
+    // Back with the right key, it opens again.
+    assert_eq!(
+        services::init_secret_key(&repo, key("ab")).await.unwrap(),
+        KeyState::Ok
     );
     assert_eq!(
         services::get_ldap_config(&repo)
             .await
             .unwrap()
             .unwrap()
-            .bind_password,
-        None
+            .bind_password
+            .as_deref(),
+        Some("bind-pw")
     );
+
+    // Another key: wrong, until a secret is entered again under it.
+    assert_eq!(
+        services::init_secret_key(&repo, key("cd")).await.unwrap(),
+        KeyState::Wrong
+    );
+    assert!(services::get_ldap_config(&repo).await.unwrap().is_none());
     services::set_ldap_config(&repo, &ldap("new-pw"))
         .await
         .unwrap();

@@ -124,7 +124,7 @@ pub async fn resolve_base_url(
     if let Some(url) = configured {
         return Ok(Some(url.trim_end_matches('/').to_string()));
     }
-    Ok(super::auth_service::get_oidc_config(repo)
+    Ok(super::auth_service::get_oidc_config_as_stored(repo)
         .await?
         .and_then(|c| origin_of(&c.redirect_url)))
 }

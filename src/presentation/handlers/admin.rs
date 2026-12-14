@@ -716,7 +716,7 @@ pub async fn set_detailed_sign_in_errors(
 
 pub async fn get_auth_config(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let mode = services::get_auth_mode(&state.repo).await?;
-    let ldap = services::get_ldap_config(&state.repo).await?;
+    let ldap = services::get_ldap_config_as_stored(&state.repo).await?;
 
     let ldap_val = ldap.map(|mut l| {
         if l.bind_password.is_some() {
@@ -725,7 +725,7 @@ pub async fn get_auth_config(State(state): State<AppState>) -> Result<impl IntoR
         l
     });
 
-    let oidc = services::get_oidc_config(&state.repo).await?;
+    let oidc = services::get_oidc_config_as_stored(&state.repo).await?;
     let oidc_val = oidc.map(|mut o| {
         if o.client_secret.is_some() {
             o.client_secret = Some("****".to_string());
@@ -770,7 +770,9 @@ pub async fn set_auth_config(
     }
     if mode == AuthMode::Oidc
         && payload.oidc_config.is_none()
-        && services::get_oidc_config(&state.repo).await?.is_none()
+        && services::get_oidc_config_as_stored(&state.repo)
+            .await?
+            .is_none()
     {
         return Err(AppError::BadRequest(
             "OIDC config required for oidc mode".to_string(),
@@ -797,7 +799,7 @@ pub async fn set_auth_config(
         // the placeholder the read endpoint returns. Propagate a read failure
         // rather than storing the literal "****" as the secret.
         if oidc.client_secret.as_deref() == Some("****")
-            && let Some(old) = services::get_oidc_config(&state.repo).await?
+            && let Some(old) = services::get_oidc_config_as_stored(&state.repo).await?
         {
             oidc.client_secret = old.client_secret;
         }
@@ -838,6 +840,15 @@ pub async fn test_auth_config(
 
     config.validate_server_url().map_err(AppError::BadRequest)?;
     let config = services::ldap_config_with_stored_password(&state.repo, config).await?;
+    if config
+        .bind_password
+        .as_deref()
+        .is_some_and(services::is_sealed)
+    {
+        return Err(AppError::BadRequest(
+            "The stored bind password cannot be read: SANSHAIN_SECRET_KEY is missing or wrong. Enter the password again.".to_string(),
+        ));
+    }
     let server_url = config.server_url.clone();
     let provider = LdapAuthProvider::new(config);
     match provider.test_connection().await {

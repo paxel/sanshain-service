@@ -441,7 +441,23 @@ pub async fn set_auth_mode(repo: &impl SpecRepository, mode: &AuthMode) -> Resul
     Ok(())
 }
 
+/// The LDAP configuration to sign in with. `None` while its bind password is
+/// sealed with a key that is missing or wrong (san-1078): directory sign-in
+/// stops instead of binding without the password.
 pub async fn get_ldap_config(repo: &impl SpecRepository) -> Result<Option<LdapConfig>, AppError> {
+    Ok(get_ldap_config_as_stored(repo).await?.filter(|c| {
+        !c.bind_password
+            .as_deref()
+            .is_some_and(super::secret_service::is_sealed)
+    }))
+}
+
+/// The LDAP configuration as it is stored, its bind password opened when a
+/// key opens it and kept sealed otherwise: for the admin page, and for a save
+/// that keeps the stored password.
+pub async fn get_ldap_config_as_stored(
+    repo: &impl SpecRepository,
+) -> Result<Option<LdapConfig>, AppError> {
     let json = repo.get_setting("ldap_config").await?;
     if let Some(s) = json {
         let config: Option<LdapConfig> = serde_json::from_str(&s)
@@ -468,7 +484,7 @@ pub async fn ldap_config_with_stored_password(
     if submitted.bind_password.as_deref() != Some(LdapConfig::MASKED_PASSWORD) {
         return Ok(submitted);
     }
-    match get_ldap_config(repo).await? {
+    match get_ldap_config_as_stored(repo).await? {
         Some(stored) if submitted.same_except_bind_password(&stored) => Ok(stored),
         Some(_) => Err(AppError::BadRequest(
             "The settings differ from the saved ones: enter the bind password again.".to_string(),
@@ -479,7 +495,21 @@ pub async fn ldap_config_with_stored_password(
     }
 }
 
+/// The OIDC configuration to sign in with; `None` while its client secret is
+/// sealed with a key that is missing or wrong (san-1078).
 pub async fn get_oidc_config(repo: &impl SpecRepository) -> Result<Option<OidcConfig>, AppError> {
+    Ok(get_oidc_config_as_stored(repo).await?.filter(|c| {
+        !c.client_secret
+            .as_deref()
+            .is_some_and(super::secret_service::is_sealed)
+    }))
+}
+
+/// The OIDC configuration as it is stored, its client secret kept sealed when
+/// no key opens it.
+pub async fn get_oidc_config_as_stored(
+    repo: &impl SpecRepository,
+) -> Result<Option<OidcConfig>, AppError> {
     let json = repo.get_setting("oidc_config").await?;
     if let Some(s) = json {
         let config: Option<OidcConfig> = serde_json::from_str(&s)
@@ -498,7 +528,11 @@ pub async fn set_oidc_config(
     let json = serde_json::to_string(&super::secret_service::seal_oidc(config)?)
         .map_err(|e| AppError::Internal(format!("OIDC config serialize error: {}", e)))?;
     repo.set_setting("oidc_config", &json).await?;
-    if config.client_secret.is_some() {
+    if config
+        .client_secret
+        .as_deref()
+        .is_some_and(|v| !v.is_empty() && !super::secret_service::is_sealed(v))
+    {
         super::secret_service::secret_entered(repo).await?;
     }
     Ok(())
@@ -511,7 +545,11 @@ pub async fn set_ldap_config(
     let json = serde_json::to_string(&super::secret_service::seal_ldap(config)?)
         .map_err(|e| AppError::Internal(format!("LDAP config serialize error: {}", e)))?;
     repo.set_setting("ldap_config", &json).await?;
-    if config.bind_password.is_some() {
+    if config
+        .bind_password
+        .as_deref()
+        .is_some_and(|v| !v.is_empty() && !super::secret_service::is_sealed(v))
+    {
         super::secret_service::secret_entered(repo).await?;
     }
     // The admin-group setting is no longer consulted directly — a directory
@@ -528,7 +566,7 @@ pub async fn set_ldap_config(
 /// was consulted directly keeps its directory-backed administrators, without
 /// anyone having to re-save the configuration first.
 pub async fn migrate_stored_admin_group(repo: &impl SpecRepository) -> Result<(), AppError> {
-    if let Some(config) = get_ldap_config(repo).await? {
+    if let Some(config) = get_ldap_config_as_stored(repo).await? {
         crate::application::directory_roles::migrate_admin_group(repo, &config.admin_group).await?;
     }
     Ok(())
