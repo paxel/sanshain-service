@@ -467,6 +467,30 @@ test("outside fullscreen the rail opens each panel beside itself, labelled", asy
   await expect(panel).toBeHidden();
 });
 
+test("a picker's list opened in a rail panel is shown whole, not clipped (san-1081)", async ({
+  page,
+}) => {
+  await openGraph(page);
+  await page.click("[data-fs-icon='focus']");
+  const panel = page.locator("[data-fs-panel='focus']");
+  await expect(panel).toBeVisible();
+  const input = panel.locator("input[role='combobox']");
+  await input.click();
+  const list = panel.locator("[role='listbox']");
+  await expect(list).toBeVisible();
+  expect(await panel.evaluate((el) => getComputedStyle(el).overflow)).toBe("visible");
+  // The list reaches below the panel, and what is drawn there is the list.
+  const hit = await list.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const panelBox = /** @type {Element} */ (el.closest("[data-fs-panel]")).getBoundingClientRect();
+    const y = Math.min(box.bottom - 4, window.innerHeight - 4);
+    const target = document.elementFromPoint(box.left + 8, y);
+    return { below: box.bottom > panelBox.bottom, inside: !!target && el.contains(target) };
+  });
+  expect(hit).toEqual({ below: true, inside: true });
+  await page.locator("body").press("Escape");
+});
+
 test("the Domains button switches the domain view and shows it is on", async ({ page }) => {
   await openGraph(page);
   const button = page.locator("[data-graph-level]");
