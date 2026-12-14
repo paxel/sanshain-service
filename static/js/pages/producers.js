@@ -416,8 +416,8 @@ function renderVersionLine(serviceName, apiType, line, diffLink = null) {
                 <span class="text-sm text-slate-500">${String(line.length)} version${line.length !== 1 ? "s" : ""}</span>
             </div>`;
 
-  // Diff control: any two versions of the line, defaulting to the two
-  // newest (adjacent) entries.
+  // Diff control: any two versions of the line, defaulting to the newest and
+  // its ancestor.
   /** @type {{ fromSel: HTMLSelectElement, toSel: HTMLSelectElement } | null} */
   let pickers = null;
   if (line.length >= 2) {
@@ -436,8 +436,17 @@ function renderVersionLine(serviceName, apiType, line, diffLink = null) {
     };
     const fromSel = mkSelect();
     const toSel = mkSelect();
-    fromSel.value = /** @type {ProducerVersionInfo} */ (line[1]).version; // second-newest
-    toSel.value = /** @type {ProducerVersionInfo} */ (line[0]).version; // newest
+    // san-1074: the newest against the version it descends from; without an
+    // ancestor in the line, against the second-newest.
+    const newest = /** @type {ProducerVersionInfo} */ (line[0]);
+    const ancestor = newest.ancestor ?? null;
+    fromSel.value =
+      ancestor && line.some((v) => v.version === ancestor)
+        ? ancestor
+        : /** @type {ProducerVersionInfo} */ (line[1]).version;
+    toSel.value = newest.version;
+    fromSel.dataset.diffSide = "from";
+    toSel.dataset.diffSide = "to";
     const arrow = document.createElement("span");
     arrow.className = "text-slate-500";
     arrow.textContent = "→";

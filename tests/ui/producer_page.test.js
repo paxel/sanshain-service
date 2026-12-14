@@ -219,3 +219,32 @@ test("without patch lines the versions run on one lane (san-1073)", async ({ pag
   expect(new Set(xs).size).toBe(1);
   await expect(lanes.locator("path")).toHaveCount(2);
 });
+
+test("the diff picker starts on the newest version and its ancestor (san-1074)", async ({
+  page,
+}) => {
+  const versions = [
+    entry("2.6.0", "snapshot", "2.5.0"),
+    entry("2.5.1", "ga", "2.5.0"),
+    entry("2.5.0", "ga", null),
+  ];
+  const restore = await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(versions) }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  await expect(page.locator('select[data-diff-side="to"]')).toHaveValue("2.6.0", {
+    timeout: 10000,
+  });
+  await expect(page.locator('select[data-diff-side="from"]')).toHaveValue("2.5.0");
+  await restore();
+
+  // Without an ancestor the second-newest is the start, as before.
+  versions[0] = entry("2.6.0", "snapshot", null);
+  await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(versions) }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  await expect(page.locator('select[data-diff-side="from"]')).toHaveValue("2.5.1", {
+    timeout: 10000,
+  });
+});

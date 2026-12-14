@@ -191,6 +191,12 @@
 </p>
 
 <h2>The spec viewer: history, diff and blame</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>The Producer page's diff starts on the newest version and the version it descends from.</li>
+  </ul>
+</div>
 <p>
   The viewer shows one document, or one endpoint of it, with its <strong>Version History</strong>
   down the side: every version of the line, its stability and provider, marked
@@ -208,8 +214,11 @@
   <strong>Unified</strong> / <strong>Side by side</strong>: side by side is the default on wide
   screens, the choice is remembered per browser, and screens narrower than 768 px always show
   unified. The same diff appears on the Producers page and in the admin dashboard. On the
-  Producers page the address bar names the diff once it is shown, so the link opens it again; a
-  link to a version that no longer exists says so and leaves the picker on the two newest.
+  Producers page the picker starts on the newest version and the version it descends from (with
+  <a href="../operator/administration.html#patch-lines">patch lines</a> on, the <code>.0</code>
+  a minor continues from, not the patch above it). The address bar names the diff once it is
+  shown, so the link opens it again; a link to a version that no longer exists says so and leaves
+  the picker on its start.
 </p>
 <figure class="screenshot">
   <img
