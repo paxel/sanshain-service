@@ -1459,6 +1459,22 @@ function syncTimelineControls() {
   }
 }
 
+// The rail's Timeline button (san-1080): dev has no timeline, so there the
+// button is disabled and says why instead of toggling a bar that stays hidden.
+/** @param {boolean} enabled */
+function setGraphTimelineButton(enabled) {
+  const button = /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("graph-timeline-button")
+  );
+  if (!button) return;
+  const label = enabled
+    ? "Timeline bar shown or hidden (b)"
+    : "dev has no timeline: switch to main or a branch";
+  button.disabled = !enabled;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
 // Fetch the change dates of the view within the range and redraw the
 // controls. A newer view switch, range change or position (a newer token)
 // wins over this one.
@@ -1466,6 +1482,7 @@ async function refreshTimeline(token = window._graphTimelineToken) {
   const row = document.getElementById("graph-timeline-row");
   if (!row) return;
   const view = window.graphStreamView;
+  setGraphTimelineButton(view !== "dev");
   if (view === "dev") {
     row.classList.add("hidden");
     window.graphTimelineAt = null;

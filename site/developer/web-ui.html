@@ -360,6 +360,12 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 </p>
 
 <h2>The dependency graph</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>The Timeline button is greyed out in the dev view, which has no timeline.</li>
+  </ul>
+</div>
 <p>
   <code>/graph.html</code> renders the graph as an interactive SVG. Its controls sit in a column of
   labelled buttons beside the graph: Focus, View, Filter, Highlight, Layout, Picture, Export,
@@ -434,7 +440,8 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   fills the browser window, a second <kbd>f</kbd> the whole screen, and <kbd>Esc</kbd> steps back.
   The page around the graph goes; the column of controls moves to the window's left edge, the
   timeline is a thin bar at the bottom and the legend a panel on the right. <kbd>c</kbd>, <kbd>b</kbd> and <kbd>l</kbd> hide the
-  column, the timeline bar and the legend to give their space to the graph.
+  column, the timeline bar and the legend to give their space to the graph. The dev view has no
+  timeline, so there the Timeline button is greyed out and <kbd>b</kbd> does nothing.
 </p>
 <p>
   <strong>Domains</strong> (<kbd>z</kbd>) collapses the graph onto its domains, an arc42 level-0

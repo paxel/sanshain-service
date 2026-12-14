@@ -159,6 +159,25 @@ test.describe("Graph timeline and links", () => {
     await expect.poll(() => param(page, "mode")).toBe("custom");
   });
 
+  test("the Timeline button is disabled in dev and says why (san-1080)", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/graph.html");
+    const button = page.locator("#graph-timeline-button");
+    await expect(button).toBeDisabled({ timeout: 10000 });
+    await expect(button).toHaveAttribute(
+      "title",
+      "dev has no timeline: switch to main or a branch",
+    );
+    // The key does nothing in dev either.
+    await page.evaluate(() => {
+      window.toggleGraphTimelineBar();
+    });
+    expect(await page.evaluate(() => document.body.dataset.graphTimelineHidden)).toBeUndefined();
+    await page.goto("/graph.html?view=main");
+    await expect(button).toBeEnabled({ timeout: 10000 });
+    await expect(button).toHaveAttribute("title", "Timeline bar shown or hidden (b)");
+  });
+
   test("a range ending in the past opens at the end of its last day", async ({ page }) => {
     await signIn(page);
     await page.goto("/graph.html?view=main&from=2026-01-01&to=2026-01-31");

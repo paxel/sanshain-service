@@ -1204,6 +1204,8 @@ function toggleGraphFsRail() {
 
 // b: the timeline bar shown or hidden, in and out of fullscreen.
 function toggleGraphTimelineBar() {
+  // Dev has no timeline (san-1080); the button says so and the key does nothing.
+  if (window.graphStreamView === "dev") return;
   const body = graphFsBody();
   if (body.dataset.graphTimelineHidden !== undefined) delete body.dataset.graphTimelineHidden;
   else body.dataset.graphTimelineHidden = "1";
