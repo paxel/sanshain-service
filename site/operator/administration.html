@@ -162,8 +162,8 @@
   <li>
     Calls that change nothing answer as before: an identical re-provide, a require of endpoints it
     already holds at that version, in the dev graph or in the sanshain-branch the build declares
-    (an old release's build). They record nothing new and reopen no trunk pin, but count as use, so
-    the retention pass keeps what they rely on.
+    (an old release's build), a catalog push that says what is stored. They record nothing new and
+    reopen no trunk pin, but count as use, so the retention pass keeps what they rely on.
   </li>
   <li>
     Removals stay allowed: <a href="../start/glossary.html#retire">Retire API type</a>
@@ -171,8 +171,8 @@
   </li>
   <li>
     Every other change is refused with <code>409</code> and <code>rule: system_retired</code>. Its
-    catalog push records nothing and answers <code>recorded: false</code> with the reason, because
-    a catalog push never fails a build.
+    catalog push with anything new records nothing and answers <code>recorded: false</code> with
+    the reason as a <code>Sanshain-Warning</code>, because a catalog push never fails a build.
   </li>
   <li>
     A live Consumer that still requires it is served and recorded, with a

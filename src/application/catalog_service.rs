@@ -54,17 +54,37 @@ pub async fn push_catalog_on_stream(
             "a catalog push needs a non-empty system name".to_string(),
         ));
     }
-    // san-1075: a retired system's catalog records nothing. The catalog is
-    // informational and never fails a build (ADR-0007), so the answer is
-    // `recorded: false` with the reason, not a refusal.
+    let yaml = catalog_info_yaml.to_string();
+    let parse_for = system.clone();
+    let parsed =
+        run_cpu_bound(move || Ok(crate::backstage::read_component(&yaml, &parse_for))).await?;
+    // san-1075: a retired system's catalog records nothing. A push that says
+    // what is already stored answers as always, writing nothing; any other is
+    // answered `recorded: false` with the reason, not refused: the catalog is
+    // informational and never fails a build (ADR-0007).
     if super::system_retirement_service::is_system_retired(repo, &system).await? {
+        let tag = branch.as_ref().map(|b| b.name.clone());
+        if let Ok(component) = &parsed
+            && catalog_unchanged(repo, &system, trunk, branch.as_ref(), component).await?
+        {
+            return Ok(CatalogPushResult {
+                system,
+                trunk,
+                tag,
+                resources: component.resources.clone(),
+                components: component.components.clone(),
+                recorded: true,
+                warnings: stream_warnings,
+                changed: false,
+            });
+        }
         stream_warnings.push(format!(
             "'{system}' is retired: its catalog is not recorded"
         ));
         return Ok(CatalogPushResult {
             system,
             trunk,
-            tag: branch.map(|b| b.name),
+            tag,
             resources: Vec::new(),
             components: Vec::new(),
             recorded: false,
@@ -72,10 +92,6 @@ pub async fn push_catalog_on_stream(
             changed: false,
         });
     }
-    let yaml = catalog_info_yaml.to_string();
-    let parse_for = system.clone();
-    let parsed =
-        run_cpu_bound(move || Ok(crate::backstage::read_component(&yaml, &parse_for))).await?;
     let component = match parsed {
         Ok(component) => component,
         Err(e) => {
@@ -149,6 +165,80 @@ pub async fn push_catalog_on_stream(
         warnings: stream_warnings,
         changed: periphery_changed || context_changed || domain_changed,
     })
+}
+
+/// Whether a push would change nothing on its stream (san-1075): the same
+/// periphery in dev and in the stream's set, the same context where the
+/// stream keeps one, and no empty domain to fill.
+async fn catalog_unchanged(
+    repo: &impl SpecRepository,
+    system: &str,
+    trunk: bool,
+    branch: Option<&BranchInfo>,
+    component: &crate::backstage::CatalogComponent,
+) -> Result<bool, AppError> {
+    let mut wanted: Vec<String> = component
+        .resources
+        .iter()
+        .chain(component.components.iter())
+        .cloned()
+        .collect();
+    wanted.sort();
+    wanted.dedup();
+    let mut tracks = vec![PeripheryTrack::Dev];
+    match branch {
+        Some(branch) => tracks.push(PeripheryTrack::Branch(branch.id)),
+        None if trunk => tracks.push(PeripheryTrack::Trunk),
+        None => {}
+    }
+    for track in tracks {
+        let mut held: Vec<String> = repo
+            .list_periphery(track, None)
+            .await?
+            .into_iter()
+            .filter(|edge| edge.system == system)
+            .map(|edge| edge.resource)
+            .collect();
+        held.sort();
+        held.dedup();
+        if held != wanted {
+            return Ok(false);
+        }
+    }
+    let same_context = |stored: Option<&SystemContext>| match stored {
+        Some(stored) => *stored == component.context,
+        None => component.context == SystemContext::default(),
+    };
+    match branch {
+        Some(branch) => {
+            let contexts = repo.list_branch_system_contexts(branch.id).await?;
+            Ok(same_context(contexts.get(system)))
+        }
+        None if trunk => {
+            let stored = repo.get_system_context(system).await?;
+            Ok(same_context(stored.as_ref())
+                && !would_fill_domain(repo, system, component.system.as_deref()).await?)
+        }
+        None => Ok(true),
+    }
+}
+
+/// Whether [`fill_domain_from_system`] would write: a Producer of that name
+/// with no domain, and a Backstage system to fill it with.
+async fn would_fill_domain(
+    repo: &impl SpecRepository,
+    system: &str,
+    backstage_system: Option<&str>,
+) -> Result<bool, AppError> {
+    if backstage_system.is_none() {
+        return Ok(false);
+    }
+    Ok(repo
+        .list_producers_detailed()
+        .await?
+        .into_iter()
+        .find(|p| p.name == system)
+        .is_some_and(|p| p.domain.as_deref().is_none_or(|d| d.trim().is_empty())))
 }
 
 /// `spec.system` names the Backstage system the Component belongs to — the
@@ -314,6 +404,68 @@ mod tests {
         format!(
             "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: {name}\nspec:\n  dependsOn:\n{refs}"
         )
+    }
+
+    /// san-1075: a retired system's push that says what is stored is answered
+    /// as always, writing nothing; any other records nothing and says why.
+    #[tokio::test]
+    async fn a_retired_systems_push_answers_as_usual_only_when_nothing_changes() {
+        let repo = MockRepo::new();
+        let yaml = format!(
+            "{}metadata:\n  name: orders\n  description: Takes orders.\n",
+            catalog("orders", &["orders-db"]).replace("metadata:\n  name: orders\n", "")
+        );
+        assert!(
+            push_catalog(&repo, "orders", &yaml, true)
+                .await
+                .unwrap()
+                .recorded
+        );
+        repo.retire_system("orders", "root", "2026-12-14T00:00:00Z")
+            .await
+            .unwrap();
+
+        for trunk in [true, false] {
+            let same = push_catalog(&repo, "orders", &yaml, trunk).await.unwrap();
+            assert!(same.recorded, "trunk={trunk}");
+            assert!(same.warnings.is_empty(), "{:?}", same.warnings);
+            assert!(!same.changed);
+            assert_eq!(
+                same.resources,
+                vec!["resource:default/orders-db".to_string()]
+            );
+        }
+
+        let other = push_catalog(&repo, "orders", &catalog("orders", &["other-db"]), true)
+            .await
+            .unwrap();
+        assert!(!other.recorded);
+        assert_eq!(
+            other.warnings,
+            vec!["'orders' is retired: its catalog is not recorded".to_string()]
+        );
+        // Nothing of it was written.
+        let trunk = repo
+            .list_periphery(PeripheryTrack::Trunk, None)
+            .await
+            .unwrap();
+        assert_eq!(trunk.len(), 1);
+        assert_eq!(trunk[0].resource, "resource:default/orders-db");
+        // The same context with another description is a change too.
+        let described = yaml.replace("Takes orders.", "Takes returns.");
+        assert!(
+            !push_catalog(&repo, "orders", &described, true)
+                .await
+                .unwrap()
+                .recorded
+        );
+        // A plain push carries no context: only the periphery counts.
+        assert!(
+            push_catalog(&repo, "orders", &described, false)
+                .await
+                .unwrap()
+                .recorded
+        );
     }
 
     #[tokio::test]

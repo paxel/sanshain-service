@@ -68,7 +68,7 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   roles, `POST`/`DELETE /admin/systems/{name}/retirement` (as Clear system information), audited
   `RETIRE_SYSTEM`/`UNRETIRE_SYSTEM`. Closes its own trunk pins + trunk marks. No-ops answered, writing
   only use stamps (held = dev graph or the declared tag's pins), removals allowed, any change `409 rule system_retired` (`AppError::RuleConflict`, no
-  `proposed_version`); catalog push `recorded: false` + warning; a live Consumer of it is served
+  `proposed_version`); catalog push answered as usual when identical (`catalog_unchanged`), else `recorded: false` + warning; a live Consumer of it is served
   with `Sanshain-Warning`. Forgotten when the name loses its last role, and on nuke. UI (san-1076):
   report `retired`; dev/main graph drop it except as required Producer (☠, warning edge); lists hide
   it unless `retired=1`; helpers `appendRetirementCard`/`loadRetiredSystems` in `common.js`.
