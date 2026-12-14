@@ -271,8 +271,11 @@ async fn require_endpoint_inner(
         &mut stream,
     )
     .await?;
+    if !dry_run && let RetiredRecord::Refresh(held) = &record {
+        refresh_retired_holdings(repo, consumername, producername, &entry, held).await?;
+    }
 
-    if !dry_run && record {
+    if !dry_run && record == RetiredRecord::Full {
         record_pins(
             repo,
             consumername,
@@ -417,8 +420,11 @@ async fn require_bundle_inner(
         &mut stream,
     )
     .await?;
+    if !dry_run && let RetiredRecord::Refresh(held) = &record {
+        refresh_retired_holdings(repo, consumername, producername, &entry, held).await?;
+    }
 
-    if !dry_run && record {
+    if !dry_run && record == RetiredRecord::Full {
         record_pins(
             repo,
             consumername,
@@ -465,11 +471,22 @@ async fn require_bundle_inner(
     })
 }
 
-/// The retirement rules of a served require (san-1075). A retired Consumer
-/// gets what it already holds in the dev graph at this version, served and
-/// recorded nowhere (no trunk pin reopens); anything new is refused. A live
-/// Consumer of a retired Producer is served and recorded, with a warning.
-/// Answers whether the require may be recorded.
+/// What a require may record, by the retirement of the two systems (san-1075).
+#[derive(Debug, PartialEq)]
+enum RetiredRecord {
+    /// Recorded as always.
+    Full,
+    /// A retired Consumer asked for what it already holds: nothing new is
+    /// recorded and no trunk pin reopens, but its use is counted, so the
+    /// retention pass does not age out what it holds. Carries the endpoints it
+    /// holds in the dev graph, which are refreshed there.
+    Refresh(Vec<(String, String)>),
+}
+
+/// A retired Consumer is served only what it already holds at that version:
+/// in the dev graph, or in the open pins of the sanshain-branch its call
+/// declares (an old release's build). Anything new is refused. A live Consumer
+/// of a retired Producer is served and recorded, with a warning.
 async fn retirement_allows_record(
     repo: &impl SpecRepository,
     consumername: &str,
@@ -477,10 +494,16 @@ async fn retirement_allows_record(
     entry: &SpecVersionMeta,
     endpoints: &[(String, String)],
     stream: &mut ResolvedStream,
-) -> Result<bool, AppError> {
+) -> Result<RetiredRecord, AppError> {
     let retired = repo.list_retired_systems().await?;
     if retired.iter().any(|r| r.name == consumername) {
-        let held: HashSet<(String, String)> = repo
+        let key = |path: &str, method: &str| {
+            (
+                openapi::lookup_path(entry.api_type, path),
+                method.to_string(),
+            )
+        };
+        let in_dev: HashSet<(String, String)> = repo
             .list_consumer_endpoints(consumername)
             .await?
             .into_iter()
@@ -489,18 +512,38 @@ async fn retirement_allows_record(
                     && e.api_type == entry.api_type
                     && e.version == entry.version
             })
-            .map(|e| (openapi::lookup_path(entry.api_type, &e.path), e.method))
+            .map(|e| key(&e.path, &e.method))
             .collect();
-        let all_held = endpoints.iter().all(|(path, method)| {
-            held.contains(&(openapi::lookup_path(entry.api_type, path), method.clone()))
-        });
-        return if all_held {
-            Ok(false)
-        } else {
-            Err(super::system_retirement_service::system_retired_error(
-                consumername,
-            ))
+        let in_branch: HashSet<(String, String)> = match &stream.branch {
+            Some(branch) => repo
+                .list_branch_pins(branch.id, None)
+                .await?
+                .into_iter()
+                .filter(|p| {
+                    p.client == consumername
+                        && p.service == producername
+                        && p.api_type == entry.api_type
+                        && p.version == entry.version
+                })
+                .map(|p| key(&p.path, &p.method))
+                .collect(),
+            None => HashSet::new(),
         };
+        let all_held = endpoints.iter().all(|(path, method)| {
+            let k = key(path, method);
+            in_dev.contains(&k) || in_branch.contains(&k)
+        });
+        if !all_held {
+            return Err(super::system_retirement_service::system_retired_error(
+                consumername,
+            ));
+        }
+        let held_in_dev = endpoints
+            .iter()
+            .filter(|(path, method)| in_dev.contains(&key(path, method)))
+            .cloned()
+            .collect();
+        return Ok(RetiredRecord::Refresh(held_in_dev));
     }
     if retired.iter().any(|r| r.name == producername) {
         stream
@@ -509,7 +552,34 @@ async fn retirement_allows_record(
                 producername,
             ));
     }
-    Ok(true)
+    Ok(RetiredRecord::Full)
+}
+
+/// Counts a retired Consumer's require of what it holds as use: its dev edges
+/// and the version's last-required time move, nothing else is written.
+async fn refresh_retired_holdings(
+    repo: &impl SpecRepository,
+    consumername: &str,
+    producername: &str,
+    entry: &SpecVersionMeta,
+    held_in_dev: &[(String, String)],
+) -> Result<(), AppError> {
+    if held_in_dev.is_empty() {
+        repo.touch_spec_version_required(entry.id, &now_iso())
+            .await?;
+        return Ok(());
+    }
+    // A plain stream: no trunk pin, no branch pin, no san-1018 replacement.
+    // The edges exist, so re-recording them is no `dependency.recorded` event.
+    record_pins(
+        repo,
+        consumername,
+        producername,
+        entry,
+        held_in_dev,
+        &ResolvedStream::default(),
+    )
+    .await
 }
 
 /// Record the Consumer's Pins — only ever after a successful resolution

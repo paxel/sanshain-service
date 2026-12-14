@@ -2990,3 +2990,83 @@ async fn retire_and_unretire_are_audited() {
     .unwrap();
     assert_eq!(actions, vec!["RETIRE_SYSTEM", "UNRETIRE_SYSTEM"]);
 }
+
+/// san-1075: a retired system's calls that change nothing keep counting as
+/// use, so the retention pass does not age out what they rely on and turn the
+/// same build into a refused change a month later.
+#[tokio::test]
+async fn a_retired_systems_unchanged_calls_survive_the_retention_pass() {
+    let ctx = setup().await;
+    provide_with(&ctx, "legacy", "snapshot", &spec("1.0.0"), &[]).await;
+    provide_with(&ctx, "users", "snapshot", &spec("1.0.0"), &[]).await;
+    assert_eq!(
+        require_with(&ctx, "legacy", "users", "1.0.0", "/users", "GET", false).await,
+        StatusCode::OK
+    );
+    send(&ctx, "POST", "/admin/systems/legacy/retirement", None).await;
+
+    // Every stamp the retention pass reads lies far in the past.
+    let old = "2000-01-01T00:00:00+00:00";
+    sqlx::query("UPDATE spec_versions SET updated_at = ?, last_required_at = NULL")
+        .bind(old)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE dependencies SET last_seen_at = ?")
+        .bind(old)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+
+    // The same build again: answered, and counted as use.
+    let (status, _) = provide_with(&ctx, "legacy", "snapshot", &spec("1.0.0"), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        require_with(&ctx, "legacy", "users", "1.0.0", "/users", "GET", false).await,
+        StatusCode::OK
+    );
+
+    // The retention pass, with a cutoff between the old stamps and now.
+    let repo = SqliteSpecRepository::new(ctx.pool.clone());
+    let cutoff = "2020-01-01T00:00:00+00:00";
+    repo.delete_expired_snapshots(cutoff).await.unwrap();
+    repo.delete_stale_dependencies(cutoff).await.unwrap();
+    let versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM spec_versions")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(versions, 2, "legacy's and users' snapshots both stay");
+    let edges: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dependencies")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(edges, 1, "legacy's edge to users stays");
+}
+
+/// san-1075: a retired Consumer's build of an old release declares its
+/// sanshain-branch; what that branch holds is served, even when the dev graph
+/// lost the edge long ago.
+#[tokio::test]
+async fn a_retired_consumer_is_served_what_its_release_branch_holds() {
+    let ctx = setup().await;
+    provide_with(&ctx, "users", "snapshot", &spec("1.0.0"), &[]).await;
+    send(&ctx, "POST", "/admin/branches", Some(json!({"name": "R"}))).await;
+    let tagged = "/require?consumername=legacy&producername=users&version=1.0.0&path=/users&method=GET&tag=R";
+    let (status, _, body) = send(&ctx, "GET", tagged, None).await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    let (status, _, body) = send(&ctx, "POST", "/admin/systems/legacy/retirement", None).await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    // The dev edge is gone (a later trunk require replaced it, san-1018).
+    sqlx::query("DELETE FROM dependencies")
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+
+    let (status, _, body) = send(&ctx, "GET", tagged, None).await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    // Without the branch, nothing holds it: refused.
+    assert_eq!(
+        require_with(&ctx, "legacy", "users", "1.0.0", "/users", "GET", false).await,
+        StatusCode::CONFLICT
+    );
+}

@@ -161,7 +161,9 @@
 <ul>
   <li>
     Calls that change nothing answer as before: an identical re-provide, a require of endpoints it
-    already holds at that version. They record nothing.
+    already holds at that version, in the dev graph or in the sanshain-branch the build declares
+    (an old release's build). They record nothing new and reopen no trunk pin, but count as use, so
+    the retention pass keeps what they rely on.
   </li>
   <li>
     Removals stay allowed: <a href="../start/glossary.html#retire">Retire API type</a>

@@ -546,8 +546,10 @@ async fn provide_spec_inner(
     {
         // The no-op still counts as "provided": a snapshot a CI re-provides
         // every night is in active use and must not age out of the use-based
-        // expiry just because its content never changed.
-        if entry.stability == Stability::Snapshot && !dry_run {
+        // expiry just because its content never changed. A retired system's
+        // no-op counts too (san-1075): otherwise its snapshot ages out and the
+        // same build is refused as a change a month later.
+        if entry.stability == Stability::Snapshot && !requested_dry_run {
             repo.touch_spec_version_provided(entry.id, &now_iso())
                 .await?;
         }
