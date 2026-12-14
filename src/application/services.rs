@@ -17,6 +17,7 @@ pub use super::service_account_service::*;
 pub use super::sign_in_service::*;
 pub use super::spec_service::*;
 pub use super::structure_service::*;
+pub use super::system_retirement_service::*;
 pub use super::text_diff::*;
 pub use super::version_rules::*;
 pub use super::version_strip_service::*;

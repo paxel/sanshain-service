@@ -359,6 +359,11 @@ pub async fn review_provide(
                 proposed: None,
             })
         }
+        Err(AppError::RuleConflict { message, rule }) => Ok(ProvideVerdict::Rejected {
+            rule,
+            message,
+            proposed: None,
+        }),
         Err(e) => Err(e),
     }
 }
@@ -458,6 +463,13 @@ async fn provide_spec_inner(
         .await;
         return Err(AppError::ForbiddenWithReason(message));
     }
+
+    // san-1075: a retired system's identical re-provide answers as before
+    // but writes nothing (it would re-mark trunk), and anything else is
+    // refused below, after the no-op path.
+    let requested_dry_run = dry_run;
+    let retired = super::system_retirement_service::is_system_retired(repo, producername).await?;
+    let dry_run = dry_run || retired;
 
     tracing::debug!(
         "Providing {:?} {} for service '{}' as {} (dry_run: {})",
@@ -585,6 +597,27 @@ async fn provide_spec_inner(
             harvested_subscriptions: harvest_results,
             stream,
         });
+    }
+
+    if retired {
+        let message = super::system_retirement_service::system_retired_message(producername);
+        record_version_rejection(
+            repo,
+            requested_dry_run,
+            VersionRejection {
+                username,
+                producername,
+                api_type,
+                version,
+                reason: super::system_retirement_service::SYSTEM_RETIRED,
+                message: &message,
+                proposed: None,
+            },
+        )
+        .await;
+        return Err(super::system_retirement_service::system_retired_error(
+            producername,
+        ));
     }
 
     match (&existing, stability) {

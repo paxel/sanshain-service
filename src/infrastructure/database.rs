@@ -220,6 +220,23 @@ impl SpecRepository for DatabaseRepo {
         delegate!(self, delete_system_annotations(system))
     }
 
+    async fn retire_system(
+        &self,
+        name: &str,
+        retired_by: &str,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        delegate!(self, retire_system(name, retired_by, now_iso))
+    }
+
+    async fn unretire_system(&self, name: &str) -> Result<bool, RepositoryError> {
+        delegate!(self, unretire_system(name))
+    }
+
+    async fn list_retired_systems(&self) -> Result<Vec<RetiredSystem>, RepositoryError> {
+        delegate!(self, list_retired_systems())
+    }
+
     async fn list_trunk_pins_at(&self, at: &str) -> Result<Vec<TrunkPinInfo>, RepositoryError> {
         delegate!(self, list_trunk_pins_at(at))
     }

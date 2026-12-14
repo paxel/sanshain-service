@@ -45,6 +45,10 @@ pub enum AppError {
         proposed: SemVer,
         rule: &'static str,
     },
+    /// A refusal under a rule that proposes no version (san-1075:
+    /// `system_retired`): `409` with `rule` and no `proposed_version`.
+    #[error("Conflict: {message}")]
+    RuleConflict { message: String, rule: &'static str },
 }
 
 impl From<crate::domain::ports::RepositoryError> for AppError {
@@ -1703,6 +1707,14 @@ impl ResolvedStream {
             self.branch.as_ref().map(|b| b.name.as_str())
         }
     }
+}
+
+/// A system an administrator retired (san-1075), by name: both its roles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetiredSystem {
+    pub name: String,
+    pub retired_at: String,
+    pub retired_by: String,
 }
 
 /// One reverse-lookup row (ADR-0005): a version of a producer that a

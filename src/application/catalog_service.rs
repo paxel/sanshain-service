@@ -54,6 +54,24 @@ pub async fn push_catalog_on_stream(
             "a catalog push needs a non-empty system name".to_string(),
         ));
     }
+    // san-1075: a retired system's catalog records nothing. The catalog is
+    // informational and never fails a build (ADR-0007), so the answer is
+    // `recorded: false` with the reason, not a refusal.
+    if super::system_retirement_service::is_system_retired(repo, &system).await? {
+        stream_warnings.push(format!(
+            "'{system}' is retired: its catalog is not recorded"
+        ));
+        return Ok(CatalogPushResult {
+            system,
+            trunk,
+            tag: branch.map(|b| b.name),
+            resources: Vec::new(),
+            components: Vec::new(),
+            recorded: false,
+            warnings: stream_warnings,
+            changed: false,
+        });
+    }
     let yaml = catalog_info_yaml.to_string();
     let parse_for = system.clone();
     let parsed =
@@ -278,6 +296,9 @@ pub(crate) async fn close_catalog_of_departed(
                 .await?;
             repo.delete_system_context(system).await?;
             repo.delete_system_annotations(system).await?;
+            // san-1075: a deleted name is no longer retired; a new system of
+            // that name starts live.
+            repo.unretire_system(system).await?;
         }
     }
     Ok(())

@@ -548,6 +548,69 @@ pub async fn admin_clear_system_information(
     Ok(Json(json!({ "cleared": name })))
 }
 
+/// `GET /admin/systems/retired` (san-1075): every retired system.
+pub async fn admin_list_retired_systems(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(json!({
+        "retired": services::list_retired_systems(&state.repo).await?
+    })))
+}
+
+/// `POST /admin/systems/{name}/retirement` (san-1075): retire a system, both
+/// roles. Audited.
+pub async fn admin_retire_system(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Path(name): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    let by = user
+        .as_ref()
+        .map_or_else(String::new, |u| u.username.clone());
+    let changed = services::retire_system(&state.repo, &name, &by).await?;
+    if changed {
+        let _ = state.spec_updated_tx.send(());
+        record_audit_log(
+            &state.repo,
+            user,
+            NewAuditLog {
+                action: "RETIRE_SYSTEM",
+                details: &format!(
+                    "Retired '{name}': its own trunk pins and trunk marks closed, every change refused"
+                ),
+                service: Some(&name),
+                action_type: Some("WRITE"),
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
+    Ok(Json(json!({ "retired": name, "changed": changed })))
+}
+
+/// `DELETE /admin/systems/{name}/retirement` (san-1075): un-retire. Audited.
+pub async fn admin_unretire_system(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Path(name): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    services::unretire_system(&state.repo, &name).await?;
+    let _ = state.spec_updated_tx.send(());
+    record_audit_log(
+        &state.repo,
+        user,
+        NewAuditLog {
+            action: "UNRETIRE_SYSTEM",
+            details: &format!("Un-retired '{name}'"),
+            service: Some(&name),
+            action_type: Some("WRITE"),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "unretired": name })))
+}
+
 pub async fn admin_delete_consumer(
     State(state): State<AppState>,
     user: Option<axum::Extension<crate::domain::models::User>>,

@@ -1639,6 +1639,104 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+  /admin/systems/retired:
+    get:
+      summary: "Read: systems/retired"
+      x-permission: any-signed-in
+      x-scope: global
+      description: |
+        Any signed-in caller.
+
+        Every retired system (san-1075), sorted by name:
+        `{"retired": [{"name", "retired_at", "retired_by"}]}`.
+      responses:
+        "200":
+          description: The retired systems.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /admin/systems/{name}/retirement:
+    post:
+      summary: "Create: systems/name/retirement"
+      x-permission: manage_producers
+      x-scope: producer
+      description: |
+        Requires the `manage_producers` permission, **or** maintainership of the Producer named in the path.
+
+        Retire system (san-1075): retires the system by name, both its roles. Its own open trunk
+        pins and its trunk member versions close (history stays); sanshain-branches keep it as
+        recorded. From then on its calls that change nothing are answered as before, removals
+        (retiring an API type, dropping a dependency) stay allowed, and every other change is
+        refused with `409` and rule `system_retired`. A live Consumer that requires it is served
+        with a `Sanshain-Warning`. Audited as `RETIRE_SYSTEM`. Answers
+        `{"retired": name, "changed": bool}`; a second retire changes nothing. A name that is only
+        a Consumer has no maintainer, so only the global permission retires it.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Retired.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: Neither a Producer nor a Consumer of that name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+    delete:
+      summary: "Delete: systems/name/retirement"
+      x-permission: manage_producers
+      x-scope: producer
+      description: |
+        Requires the `manage_producers` permission, **or** maintainership of the Producer named in the path.
+
+        Un-retire a system (san-1075). Its trunk pins and marks come back with its next trunk
+        build. Audited as `UNRETIRE_SYSTEM`. Answers `{"unretired": name}`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Un-retired.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: The system is not retired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
   /admin/systems/{name}/information:
     delete:
       summary: "Delete: systems/name/information"

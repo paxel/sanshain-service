@@ -662,6 +662,31 @@ impl SpecRepository for CachedSpecRepository {
         self.inner.list_system_annotations().await
     }
 
+    async fn retire_system(
+        &self,
+        name: &str,
+        retired_by: &str,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        let changed = self.inner.retire_system(name, retired_by, now_iso).await?;
+        if !self.is_disabled() {
+            self.invalidate_all_caches();
+        }
+        Ok(changed)
+    }
+
+    async fn unretire_system(&self, name: &str) -> Result<bool, RepositoryError> {
+        let changed = self.inner.unretire_system(name).await?;
+        if !self.is_disabled() {
+            self.invalidate_all_caches();
+        }
+        Ok(changed)
+    }
+
+    async fn list_retired_systems(&self) -> Result<Vec<RetiredSystem>, RepositoryError> {
+        self.inner.list_retired_systems().await
+    }
+
     async fn delete_system_annotations(&self, system: &str) -> Result<(), RepositoryError> {
         self.inner.delete_system_annotations(system).await?;
         if !self.is_disabled() {

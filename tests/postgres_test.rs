@@ -1463,3 +1463,101 @@ async fn postgres_cut_takes_no_untagged_feature_snapshot_into_the_branch() {
     assert_eq!(core_rows.len(), 1);
     assert_eq!(core_rows[0].branch, "A");
 }
+
+/// san-1075: retiring closes the system's own trunk pins and trunk marks,
+/// keeps the pins of others on it, and goes on a nuke.
+#[tokio::test]
+async fn postgres_retire_system_closes_its_own_trunk_data_only() {
+    use sanshain_service::domain::models::{ApiType, SemVer, Stability};
+    use sanshain_service::domain::ports::{
+        RecordTrunkPinParams, SpecRepository, UpsertSpecVersion,
+    };
+
+    let postgres_container = common::start_postgres().await;
+    let host = postgres_container.get_host().await.unwrap();
+    let port = postgres_container.get_host_port_ipv4(5432).await.unwrap();
+    let db_url = format!("postgres://postgres:postgres@{}:{}/postgres", host, port);
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db_url)
+        .await
+        .unwrap();
+    let repo = PostgresSpecRepository::new(pool.clone());
+    repo.run_migrations().await.unwrap();
+
+    let now = "2026-01-01T00:00:00Z";
+    let pin = |client_id: i64, service_id: i64| RecordTrunkPinParams {
+        client_id,
+        service_id,
+        api_type: ApiType::OpenApi,
+        version: SemVer::new(1, 0, 0),
+        path: "/users",
+        normalized_path: "/users",
+        method: "GET",
+        now_iso: now,
+    };
+    // legacy provides (on trunk) and requires users; orders requires legacy.
+    let legacy = repo.ensure_service("legacy").await.unwrap();
+    let users = repo.ensure_service("users").await.unwrap();
+    for sid in [legacy, users] {
+        let id = repo
+            .upsert_spec_version(UpsertSpecVersion {
+                outbox: Vec::new(),
+                service_id: sid,
+                api_type: ApiType::OpenApi,
+                version: SemVer::new(1, 0, 0),
+                stability: Stability::Snapshot,
+                content: "content",
+                content_hash: "sha256:x",
+                provided_by: "ci",
+                expected_prior_hash: None,
+                now_iso: now,
+                endpoints: vec![],
+            })
+            .await
+            .unwrap();
+        repo.touch_spec_version_trunk(id, now).await.unwrap();
+    }
+    let legacy_client = repo.ensure_client("legacy").await.unwrap();
+    let orders = repo.ensure_client("orders").await.unwrap();
+    repo.record_trunk_pins(vec![pin(legacy_client, users), pin(orders, legacy)])
+        .await
+        .unwrap();
+
+    assert!(
+        repo.retire_system("legacy", "root", "2026-02-01T00:00:00Z")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repo
+            .retire_system("legacy", "root", "2026-02-02T00:00:00Z")
+            .await
+            .unwrap()
+    );
+    let open: Vec<(String, String)> = repo
+        .list_current_trunk_pins()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.client, p.service))
+        .collect();
+    assert_eq!(open, vec![("orders".to_string(), "legacy".to_string())]);
+    let open_members: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM trunk_member_versions WHERE service_id = $1 AND valid_to IS NULL",
+    )
+    .bind(legacy)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(open_members, 0);
+    let retired = repo.list_retired_systems().await.unwrap();
+    assert_eq!(retired.len(), 1);
+    assert_eq!(retired[0].retired_at, "2026-02-01T00:00:00Z");
+
+    assert!(repo.unretire_system("legacy").await.unwrap());
+    assert!(!repo.unretire_system("legacy").await.unwrap());
+    repo.retire_system("legacy", "root", now).await.unwrap();
+    repo.nuke_database(None).await.unwrap();
+    assert!(repo.list_retired_systems().await.unwrap().is_empty());
+}

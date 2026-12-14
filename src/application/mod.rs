@@ -24,6 +24,7 @@ pub mod sign_in_service;
 pub mod spec_service;
 pub mod statistics_service;
 pub mod structure_service;
+pub mod system_retirement_service;
 pub mod text_diff;
 pub mod version_rules;
 pub mod version_strip_service;

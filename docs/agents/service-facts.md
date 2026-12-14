@@ -61,9 +61,15 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Answer `202 {version, stability, content_hash, changes{inserts,updates,deletes}, promoted}`
   (+ `harvested_subscriptions` for AsyncAPI). `dry_run`: full checks, persists nothing, no
   webhooks; ga dry run still needs releaser.
-- Retire: provide with `retired: true` and nothing else (body/stability/trunk/tag = 400); clears
-  the family's capability tag, closes its trunk pins, releases AsyncAPI contracts; history stays.
-  Needs releaser or a maintainer grant.
+- Retire API type: provide with `retired: true` and nothing else (body/stability/trunk/tag = 400);
+  clears the type's capability tag, closes its trunk pins, releases AsyncAPI contracts; history
+  stays. Needs releaser or a maintainer grant.
+- Retire system (san-1075, `system_retirement_service.rs`, table `retired_systems`): by name, both
+  roles, `POST`/`DELETE /admin/systems/{name}/retirement` (as Clear system information), audited
+  `RETIRE_SYSTEM`/`UNRETIRE_SYSTEM`. Closes its own trunk pins + trunk marks. No-ops answered without
+  writing, removals allowed, any change `409 rule system_retired` (`AppError::RuleConflict`, no
+  `proposed_version`); catalog push `recorded: false` + warning; a live Consumer of it is served
+  with `Sanshain-Warning`. Forgotten when the name loses its last role, and on nuke.
 - Escape hatch: audited delete-version (`manage_producers`, Producer-scoped); frees the number.
 - Code: `src/application/provide_service.rs`, `version_rules.rs`; splitting `src/openapi.rs`,
   `src/asyncapi.rs`, `src/proto.rs`.

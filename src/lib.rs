@@ -177,6 +177,8 @@ pub fn create_app(state: AppState) -> Router {
         .route("/admin/producers/{name}", delete(admin::admin_delete_producer).layer(require(state.clone(), RouteGuard::Producer(Permission::ManageProducers))))
         // #92: a maintainer may clear their own system; for a name that is only
         // a Consumer there is no maintainer, so it takes the global permission.
+        .route("/admin/systems/retired", get(admin::admin_list_retired_systems).layer(require(state.clone(), RouteGuard::Authenticated)))
+        .route("/admin/systems/{name}/retirement", post(admin::admin_retire_system).delete(admin::admin_unretire_system).layer(require(state.clone(), RouteGuard::Producer(Permission::ManageProducers))))
         .route("/admin/systems/{name}/information", delete(admin::admin_clear_system_information).layer(require(state.clone(), RouteGuard::Producer(Permission::ManageProducers))))
         .route("/admin/producers/metadata", post(admin::admin_update_producer_metadata).layer(require(state.clone(), RouteGuard::Global(Permission::ManageProducers))))
         .route("/admin/producers/{name}/versions", get(admin::admin_list_producer_versions).layer(require(state.clone(), RouteGuard::Authenticated)))

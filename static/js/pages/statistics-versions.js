@@ -114,7 +114,7 @@ STATISTICS_RENDERERS.set("versions", (/** @type {StatisticsVersions} */ data) =>
     },
     {
       id: "versions-retired",
-      title: "Retired API families",
+      title: "Retired API types",
       audience: "architects",
       note: "in the range",
       table: {

@@ -173,12 +173,20 @@
     that was deprecated in the previous GA is not breaking.
   </dd>
 
-  <dt id="retire">Retire</dt>
+  <dt id="retire">Retire API type</dt>
   <dd>
     A provide call with <code>retired: true</code> and no body: the Producer no longer provides that
-    API family. It clears the family's capability tag, closes its trunk pins and releases its
-    message contracts; versions and existing pins stay. Needs the releaser role or a maintainer
-    grant.
+    API type. It clears the type's capability tag, closes its trunk pins and releases its message
+    contracts; versions and existing pins stay. Needs the releaser role or a maintainer grant. Not
+    to be confused with <a href="#retire-system">Retire system</a>.
+  </dd>
+
+  <dt id="retire-system">Retire system</dt>
+  <dd>
+    An administrator's act on a whole system, both roles: it answers calls that change nothing,
+    refuses every change with <code>409 system_retired</code>, and leaves the dev and main graph.
+    For a dead system a sanshain-branch still names, so it cannot be deleted
+    (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
   </dd>
 
   <dt id="snapshot-expiry">Snapshot expiry</dt>

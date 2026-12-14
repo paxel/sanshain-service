@@ -16,10 +16,20 @@
     <code>.0</code> it descends from instead of the patch
     (<a href="../operator/administration.html#patch-lines">Settings</a>).
   </li>
+  <li>
+    Retire system: a dead system that a sanshain-branch still names, so it cannot be deleted, is
+    retired instead. It answers calls that change nothing and refuses every change
+    (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
+  </li>
 </ul>
 
 <h2>For Producers and Consumers</h2>
 <ul>
+  <li>
+    A build of a retired system gets <code>409</code> with <code>rule: system_retired</code> for
+    every change; a Consumer of a retired Producer is still served, with a
+    <code>Sanshain-Warning</code>. The old <code>retired: true</code> is now called Retire API type.
+  </li>
   <li>
     The graph's Timeline button is greyed out in the dev view, which has no timeline
     (<a href="../developer/web-ui.html#the-dependency-graph">The dependency graph</a>).

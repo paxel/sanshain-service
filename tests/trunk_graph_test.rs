@@ -2856,3 +2856,137 @@ async fn a_tag_sent_before_the_cut_joins_only_with_a_provide_after_it() {
     assert_eq!(rows.len(), 1, "got: {rows:?}");
     assert_eq!(rows[0]["branch"], "A");
 }
+
+// ---------------------------------------------------------------------------
+// san-1075 — retire system
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+async fn open_trunk_pins_of(ctx: &TestContext, consumer: &str) -> i64 {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM trunk_dependencies t JOIN clients c ON c.id = t.client_id \
+         WHERE c.name = ? AND t.valid_to IS NULL",
+    )
+    .bind(consumer)
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_retired_system_answers_what_changes_nothing_and_refuses_the_rest() {
+    let ctx = setup().await;
+    // `legacy` provides and requires; `orders` is a live Consumer of it.
+    provide_with(
+        &ctx,
+        "legacy",
+        "snapshot",
+        &spec("1.0.0"),
+        &[("trunk", json!(true))],
+    )
+    .await;
+    provide_with(&ctx, "users", "snapshot", &spec("1.0.0"), &[]).await;
+    assert_eq!(
+        require_with(&ctx, "legacy", "users", "1.0.0", "/users", "GET", true).await,
+        StatusCode::OK
+    );
+    assert_eq!(open_trunk_pins_of(&ctx, "legacy").await, 1);
+
+    let (status, _, body) = send(&ctx, "POST", "/admin/systems/legacy/retirement", None).await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    assert_eq!(as_json(&body)["changed"], json!(true));
+    // Its own trunk pins and its trunk mark close; history stays.
+    assert_eq!(open_trunk_pins_of(&ctx, "legacy").await, 0);
+    let v = versions_of(&ctx, "legacy").await;
+    assert!(v[0]["trunk_provided_at"].is_null(), "{v:?}");
+    let (_, _, body) = send(&ctx, "GET", "/admin/systems/retired", None).await;
+    assert_eq!(as_json(&body)["retired"][0]["name"], json!("legacy"));
+    assert_eq!(as_json(&body)["retired"][0]["retired_by"], json!("root"));
+
+    // An identical re-provide is answered, and re-marks nothing.
+    let (status, _) = provide_with(
+        &ctx,
+        "legacy",
+        "snapshot",
+        &spec("1.0.0"),
+        &[("trunk", json!(true))],
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let v = versions_of(&ctx, "legacy").await;
+    assert!(v[0]["trunk_provided_at"].is_null(), "{v:?}");
+    // A new version is refused under its rule, with no version proposed.
+    let (status, body) = provide_with(&ctx, "legacy", "snapshot", &spec("1.1.0"), &[]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["rule"], json!("system_retired"));
+    assert!(body["proposed_version"].is_null(), "{body}");
+
+    // As a Consumer: what it holds is served, without reopening its trunk pin.
+    assert_eq!(
+        require_with(&ctx, "legacy", "users", "1.0.0", "/users", "GET", true).await,
+        StatusCode::OK
+    );
+    assert_eq!(open_trunk_pins_of(&ctx, "legacy").await, 0);
+    // Anything new is refused.
+    provide_with(&ctx, "users", "snapshot", &spec("1.1.0"), &[]).await;
+    assert_eq!(
+        require_with(&ctx, "legacy", "users", "1.1.0", "/users", "GET", false).await,
+        StatusCode::CONFLICT
+    );
+
+    // A live Consumer of the retired Producer is served, recorded and warned.
+    let (status, headers, _) = send(
+        &ctx,
+        "GET",
+        "/require?consumername=orders&producername=legacy&version=1.0.0&path=/users&method=GET&trunk=true",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let warnings: Vec<&str> = headers
+        .get_all("Sanshain-Warning")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    assert!(
+        warnings.iter().any(|w| w.contains("'legacy' is retired")),
+        "{warnings:?}"
+    );
+    assert_eq!(open_trunk_pins_of(&ctx, "orders").await, 1);
+
+    // A catalog push records nothing and says why.
+    let (status, _, body) = send(
+        &ctx,
+        "PUT",
+        "/catalog/legacy",
+        Some(json!({"catalog_info_yaml": "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: legacy\nspec:\n  dependsOn:\n    - resource:db\n", "trunk": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    assert_eq!(as_json(&body)["recorded"], json!(false));
+
+    // Un-retired, it changes again.
+    let (status, _, body) = send(&ctx, "DELETE", "/admin/systems/legacy/retirement", None).await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+    let (status, body) = provide_with(&ctx, "legacy", "snapshot", &spec("1.1.0"), &[]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let (status, _, _) = send(&ctx, "DELETE", "/admin/systems/legacy/retirement", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = send(&ctx, "POST", "/admin/systems/ghost/retirement", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn retire_and_unretire_are_audited() {
+    let ctx = setup().await;
+    provide_with(&ctx, "legacy", "snapshot", &spec("1.0.0"), &[]).await;
+    send(&ctx, "POST", "/admin/systems/legacy/retirement", None).await;
+    send(&ctx, "DELETE", "/admin/systems/legacy/retirement", None).await;
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_logs WHERE action LIKE '%RETIRE_SYSTEM' ORDER BY id",
+    )
+    .fetch_all(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(actions, vec!["RETIRE_SYSTEM", "UNRETIRE_SYSTEM"]);
+}

@@ -261,8 +261,18 @@ async fn require_endpoint_inner(
         RequireFormat::Native => yaml,
         RequireFormat::OpenApi => to_openapi(producername, version, vec![yaml]).await?,
     };
+    let mut stream = stream;
+    let record = retirement_allows_record(
+        repo,
+        consumername,
+        producername,
+        &entry,
+        &[(path.to_string(), method.clone())],
+        &mut stream,
+    )
+    .await?;
 
-    if !dry_run {
+    if !dry_run && record {
         record_pins(
             repo,
             consumername,
@@ -397,8 +407,18 @@ async fn require_bundle_inner(
         }
         (RequireFormat::Native, _) => yamls.join("\n---\n"),
     };
+    let mut stream = stream;
+    let record = retirement_allows_record(
+        repo,
+        consumername,
+        producername,
+        &entry,
+        &normalized,
+        &mut stream,
+    )
+    .await?;
 
-    if !dry_run {
+    if !dry_run && record {
         record_pins(
             repo,
             consumername,
@@ -443,6 +463,53 @@ async fn require_bundle_inner(
         stream,
         upgrade,
     })
+}
+
+/// The retirement rules of a served require (san-1075). A retired Consumer
+/// gets what it already holds in the dev graph at this version, served and
+/// recorded nowhere (no trunk pin reopens); anything new is refused. A live
+/// Consumer of a retired Producer is served and recorded, with a warning.
+/// Answers whether the require may be recorded.
+async fn retirement_allows_record(
+    repo: &impl SpecRepository,
+    consumername: &str,
+    producername: &str,
+    entry: &SpecVersionMeta,
+    endpoints: &[(String, String)],
+    stream: &mut ResolvedStream,
+) -> Result<bool, AppError> {
+    let retired = repo.list_retired_systems().await?;
+    if retired.iter().any(|r| r.name == consumername) {
+        let held: HashSet<(String, String)> = repo
+            .list_consumer_endpoints(consumername)
+            .await?
+            .into_iter()
+            .filter(|e| {
+                e.service == producername
+                    && e.api_type == entry.api_type
+                    && e.version == entry.version
+            })
+            .map(|e| (openapi::lookup_path(entry.api_type, &e.path), e.method))
+            .collect();
+        let all_held = endpoints.iter().all(|(path, method)| {
+            held.contains(&(openapi::lookup_path(entry.api_type, path), method.clone()))
+        });
+        return if all_held {
+            Ok(false)
+        } else {
+            Err(super::system_retirement_service::system_retired_error(
+                consumername,
+            ))
+        };
+    }
+    if retired.iter().any(|r| r.name == producername) {
+        stream
+            .warnings
+            .push(super::system_retirement_service::retired_producer_warning(
+                producername,
+            ));
+    }
+    Ok(true)
 }
 
 /// Record the Consumer's Pins — only ever after a successful resolution

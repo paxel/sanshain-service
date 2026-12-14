@@ -10,9 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - A setting for patch versions that stay in their release branch and are never merged back: with it on, a patch descends from the version below it in its minor and a `.0` from the `.0` below it, and a provide, the compatibility report and `review_spec` compare a version with its nearest GA ancestor, so trunk's next minor is no longer refused for missing what only a patch added ([san-1072](https://github.com/paxel/sanshain-service/issues/205)).
 - The Producer page draws lanes beside a version line, like a git graph: with patch lines on, a minor's patches fork off on a lane of their own and the next minor continues from the `.0` ([san-1073](https://github.com/paxel/sanshain-service/issues/206)).
+- Retire system: an administrator retires a dead system by name, both roles, when a branch keeps it from being deleted; it answers calls that change nothing, refuses every change with `409` and rule `system_retired`, and its Consumers get a `Sanshain-Warning` ([san-1075](https://github.com/paxel/sanshain-service/issues/208)).
 
 ### Changed
 - The diff picker on the Producer page starts on the newest version and the version it descends from, which with patch lines on is the `.0` a minor continues from rather than the patch listed below it ([san-1074](https://github.com/paxel/sanshain-service/issues/207)).
+- Retiring a protocol with `retired: true` is called Retire API type in the docs and the statistics ([san-1075](https://github.com/paxel/sanshain-service/issues/208)).
 
 ### Fixed
 - The graph's Timeline button is greyed out in the dev view, which has no timeline, and says so instead of doing nothing ([san-1080](https://github.com/paxel/sanshain-service/issues/213)).
