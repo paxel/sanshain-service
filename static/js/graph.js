@@ -1059,9 +1059,13 @@ function getFilteredReport(report) {
 
   // san-1076: dev and main leave a retired system out, except as a Producer
   // a live Consumer still requires: that edge and node are drawn as a
-  // warning. A sanshain-branch shows it as recorded.
+  // warning. A sanshain-branch, and main at a past instant, show it as
+  // recorded: retirement is today's state.
   /** @type {Set<string>} */
-  const retired = window.graphStreamView === "branch" ? new Set() : new Set(report.retired ?? []);
+  const retired =
+    window.graphStreamView === "branch" || window.graphTimelineAt
+      ? new Set()
+      : new Set(report.retired ?? []);
   window.graphRetiredNodes = new Set();
   if (retired.size > 0) {
     deps = deps

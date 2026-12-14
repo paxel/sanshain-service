@@ -1490,7 +1490,12 @@ function refreshMaintainerPickers() {
       id: "maintainer-producer",
       placeholder: "Pick a Producer…",
       multiple: false,
-      options: () => maintainerData.map((p) => ({ value: p.producer, label: p.producer })),
+      options: () =>
+        maintainerData.map((p) => ({
+          value: p.producer,
+          label: p.producer,
+          faded: adminRetired.has(p.producer),
+        })),
       isSelected: (value) => value === maintainerProducer,
       onPick: (value) => {
         maintainerProducer = value;
@@ -1559,6 +1564,7 @@ async function loadMaintainers() {
     }
     const data = /** @type {MaintainerList} */ (await res.json());
     maintainerData = data.producers ?? [];
+    adminRetired = await loadRetiredSystems();
     refreshMaintainerPickers();
     renderMaintainers();
   } catch {

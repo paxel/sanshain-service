@@ -72,6 +72,9 @@ let productUser = null;
 let productDetail = null;
 /** @type {string[]} */
 let productSystems = [];
+// san-1076: retired systems are faded in the member picker.
+/** @type {Set<string>} */
+let productRetired = new Set();
 /** @type {ProductPicker | null} */
 let productMemberPicker = null;
 /** @type {ProductPicker | null} */
@@ -203,6 +206,7 @@ async function loadProductSystems() {
     );
     const names = new Set((producers ?? []).map((p) => p.name).concat(consumers ?? []));
     productSystems = [...names].sort(byCodeUnit);
+    productRetired = await loadRetiredSystems();
   } catch {
     productSystems = [];
   }
@@ -224,7 +228,8 @@ function mountProductPickers() {
       id: "product-member-search",
       placeholder: "Tick systems to add them…",
       multiple: true,
-      options: () => productSystems.map((s) => ({ value: s, label: s })),
+      options: () =>
+        productSystems.map((s) => ({ value: s, label: s, faded: productRetired.has(s) })),
       isSelected: (value) => isProductMember(value),
       onToggle: (value, checked) =>
         checked ? addProductMember(value) : removeProductMember(value),
