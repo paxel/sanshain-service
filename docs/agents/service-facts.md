@@ -44,7 +44,10 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation (san-1054): target in
   the same version, else 400; review finding `replacement_not_deprecated`.
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
-  `409 breaking_without_major`. Removing an element deprecated in the previous GA is not breaking;
+  `409 breaking_without_major`. Patch lines (san-1072, setting `patch_lines`,
+  `/admin/settings/patch-lines`, off): patch `X.Y.Z` descends from highest `X.Y.z` below, `.0` from
+  highest `.0` below (`ancestor_version`); check, report, `review_spec` and the webhook
+  classification use the nearest GA ancestor (`ga_baseline_for`). Removing an element deprecated in the previous GA is not breaking;
   the marker must sit on the removed element (no whole-spec switch).
 - 409 body `{error, proposed_version, rule}` (`rule` 2.22.0). `POST /compatibility-report` (san-1061,
   `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break
@@ -58,9 +61,17 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Answer `202 {version, stability, content_hash, changes{inserts,updates,deletes}, promoted}`
   (+ `harvested_subscriptions` for AsyncAPI). `dry_run`: full checks, persists nothing, no
   webhooks; ga dry run still needs releaser.
-- Retire: provide with `retired: true` and nothing else (body/stability/trunk/tag = 400); clears
-  the family's capability tag, closes its trunk pins, releases AsyncAPI contracts; history stays.
-  Needs releaser or a maintainer grant.
+- Retire API type: provide with `retired: true` and nothing else (body/stability/trunk/tag = 400);
+  clears the type's capability tag, closes its trunk pins, releases AsyncAPI contracts; history
+  stays. Needs releaser or a maintainer grant.
+- Retire system (san-1075, `system_retirement_service.rs`, table `retired_systems`): by name, both
+  roles, `POST`/`DELETE /admin/systems/{name}/retirement` (as Clear system information), audited
+  `RETIRE_SYSTEM`/`UNRETIRE_SYSTEM`. Closes its own trunk pins + trunk marks. No-ops answered, writing
+  only use stamps (held = dev graph or the declared tag's pins), removals allowed, any change `409 rule system_retired` (`AppError::RuleConflict`, no
+  `proposed_version`); catalog push answered as usual when identical (`catalog_unchanged`), else `recorded: false` + warning; a live Consumer of it is served
+  with `Sanshain-Warning`. Forgotten when the name loses its last role, and on nuke. UI (san-1076):
+  report `retired`; dev/main graph drop it except as required Producer (☠, warning edge); lists hide
+  it unless `retired=1`; helpers `appendRetirementCard`/`loadRetiredSystems` in `common.js`.
 - Escape hatch: audited delete-version (`manage_producers`, Producer-scoped); frees the number.
 - Code: `src/application/provide_service.rs`, `version_rules.rs`; splitting `src/openapi.rs`,
   `src/asyncapi.rs`, `src/proto.rs`.
@@ -295,6 +306,11 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `SANSHAIN_DIRECTORY_GROUP_TTL_SECS`). OIDC grants only via `admin_group`.
 - LDAP settings: a changed form must carry the bind password again for Test Connection and save;
   only an unchanged form uses the stored one.
+- Stored secrets (san-1078, `secret_service.rs`): LDAP bind password, OIDC client secret, webhook
+  secrets sealed `enc:v1:` (AES-256-GCM, `infrastructure/secret_cipher.rs`) with
+  `SANSHAIN_SECRET_KEY[_FILE]`, else clear; check value `secret_key_check`. Missing/wrong key:
+  service starts, those three stop, `/admin/secret-key` state + admin banner. Rotation (san-1079):
+  `POST /admin/secret-key/rotation {old_key,new_key}` (`manage_auth_config`, audited), live reseal.
 - Every `/admin/*` route declares a `RouteGuard` (Authenticated, Global, Producer, Product; test
   in `src/lib.rs`).
 - Code: `src/domain/permissions.rs`, `src/application/authz.rs`, `auth_service.rs`,

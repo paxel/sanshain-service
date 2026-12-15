@@ -145,6 +145,8 @@ pub struct MockRepo {
     pub product_user_maintainers: Mutex<Vec<(i64, i64)>>,
     /// `(product id, group id)` Product Maintainer grants.
     pub product_group_maintainers: Mutex<Vec<(i64, i64)>>,
+    /// Retired systems (san-1075), by name.
+    pub retired_systems: Mutex<BTreeMap<String, RetiredSystem>>,
 }
 
 /// One outbox row (#47): the event and its stored `data`.
@@ -248,6 +250,7 @@ impl MockRepo {
             products: Mutex::new(Vec::new()),
             product_user_maintainers: Mutex::new(Vec::new()),
             product_group_maintainers: Mutex::new(Vec::new()),
+            retired_systems: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -818,6 +821,94 @@ impl SpecRepository for MockRepo {
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .map(|(system, m)| (system.clone(), annotation_list(m)))
+            .collect())
+    }
+
+    async fn retire_system(
+        &self,
+        name: &str,
+        retired_by: &str,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        {
+            let mut retired = self
+                .retired_systems
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if retired.contains_key(name) {
+                return Ok(false);
+            }
+            retired.insert(
+                name.to_string(),
+                RetiredSystem {
+                    name: name.to_string(),
+                    retired_at: now_iso.to_string(),
+                    retired_by: retired_by.to_string(),
+                },
+            );
+        }
+        let client_id = self
+            .clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name)
+            .copied();
+        let service_id = self
+            .services
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name)
+            .copied();
+        if let Some(client_id) = client_id {
+            for p in self
+                .trunk_pins
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter_mut()
+                .filter(|p| p.client_id == client_id && p.valid_to.is_none())
+            {
+                p.valid_to = Some(now_iso.to_string());
+            }
+        }
+        if let Some(service_id) = service_id {
+            for m in self
+                .trunk_members
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter_mut()
+                .filter(|m| m.service_id == service_id && m.valid_to.is_none())
+            {
+                m.valid_to = Some(now_iso.to_string());
+            }
+            for v in self
+                .spec_versions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter_mut()
+                .filter(|v| v.service_id == service_id)
+            {
+                v.trunk_provided_at = None;
+            }
+        }
+        Ok(true)
+    }
+
+    async fn unretire_system(&self, name: &str) -> Result<bool, RepositoryError> {
+        Ok(self
+            .retired_systems
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(name)
+            .is_some())
+    }
+
+    async fn list_retired_systems(&self) -> Result<Vec<RetiredSystem>, RepositoryError> {
+        Ok(self
+            .retired_systems
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
             .collect())
     }
 
@@ -1719,6 +1810,7 @@ impl SpecRepository for MockRepo {
             system_annotations: BTreeMap::new(),
             trunk_stale_before: None,
             scope_label: None,
+            retired: Vec::new(),
             unused_endpoints,
             missing_endpoints,
             dependency_graph,
@@ -1792,6 +1884,10 @@ impl SpecRepository for MockRepo {
     async fn nuke_database(&self, _keep_user_id: Option<i64>) -> Result<(), RepositoryError> {
         self.delete_all_services().await?;
         self.delete_all_clients().await?;
+        self.retired_systems
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         self.channel_message_contracts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

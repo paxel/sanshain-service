@@ -132,7 +132,7 @@ pub async fn admin_list_producer_versions(
     Path(name): Path<String>,
     Query(query): Query<FullSpecQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let res = services::list_producer_versions(&state.repo, &name, query.api_type).await?;
+    let res = services::list_producer_version_lines(&state.repo, &name, query.api_type).await?;
     Ok(Json(res))
 }
 
@@ -548,6 +548,69 @@ pub async fn admin_clear_system_information(
     Ok(Json(json!({ "cleared": name })))
 }
 
+/// `GET /admin/systems/retired` (san-1075): every retired system.
+pub async fn admin_list_retired_systems(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(json!({
+        "retired": services::list_retired_systems(&state.repo).await?
+    })))
+}
+
+/// `POST /admin/systems/{name}/retirement` (san-1075): retire a system, both
+/// roles. Audited.
+pub async fn admin_retire_system(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Path(name): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    let by = user
+        .as_ref()
+        .map_or_else(String::new, |u| u.username.clone());
+    let changed = services::retire_system(&state.repo, &name, &by).await?;
+    if changed {
+        let _ = state.spec_updated_tx.send(());
+        record_audit_log(
+            &state.repo,
+            user,
+            NewAuditLog {
+                action: "RETIRE_SYSTEM",
+                details: &format!(
+                    "Retired '{name}': its own trunk pins and trunk marks closed, every change refused"
+                ),
+                service: Some(&name),
+                action_type: Some("WRITE"),
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
+    Ok(Json(json!({ "retired": name, "changed": changed })))
+}
+
+/// `DELETE /admin/systems/{name}/retirement` (san-1075): un-retire. Audited.
+pub async fn admin_unretire_system(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Path(name): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    services::unretire_system(&state.repo, &name).await?;
+    let _ = state.spec_updated_tx.send(());
+    record_audit_log(
+        &state.repo,
+        user,
+        NewAuditLog {
+            action: "UNRETIRE_SYSTEM",
+            details: &format!("Un-retired '{name}'"),
+            service: Some(&name),
+            action_type: Some("WRITE"),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "unretired": name })))
+}
+
 pub async fn admin_delete_consumer(
     State(state): State<AppState>,
     user: Option<axum::Extension<crate::domain::models::User>>,
@@ -716,7 +779,7 @@ pub async fn set_detailed_sign_in_errors(
 
 pub async fn get_auth_config(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let mode = services::get_auth_mode(&state.repo).await?;
-    let ldap = services::get_ldap_config(&state.repo).await?;
+    let ldap = services::get_ldap_config_as_stored(&state.repo).await?;
 
     let ldap_val = ldap.map(|mut l| {
         if l.bind_password.is_some() {
@@ -725,7 +788,7 @@ pub async fn get_auth_config(State(state): State<AppState>) -> Result<impl IntoR
         l
     });
 
-    let oidc = services::get_oidc_config(&state.repo).await?;
+    let oidc = services::get_oidc_config_as_stored(&state.repo).await?;
     let oidc_val = oidc.map(|mut o| {
         if o.client_secret.is_some() {
             o.client_secret = Some("****".to_string());
@@ -770,7 +833,9 @@ pub async fn set_auth_config(
     }
     if mode == AuthMode::Oidc
         && payload.oidc_config.is_none()
-        && services::get_oidc_config(&state.repo).await?.is_none()
+        && services::get_oidc_config_as_stored(&state.repo)
+            .await?
+            .is_none()
     {
         return Err(AppError::BadRequest(
             "OIDC config required for oidc mode".to_string(),
@@ -781,6 +846,7 @@ pub async fn set_auth_config(
     // as it was.
     if let Some(oidc) = &payload.oidc_config {
         oidc.validate().map_err(AppError::BadRequest)?;
+        services::refuse_submitted_sealed(oidc.client_secret.as_deref())?;
     }
     // A masked bind password keeps the stored one only for unchanged
     // settings; resolved before anything is stored, so a refusal changes nothing.
@@ -797,7 +863,7 @@ pub async fn set_auth_config(
         // the placeholder the read endpoint returns. Propagate a read failure
         // rather than storing the literal "****" as the secret.
         if oidc.client_secret.as_deref() == Some("****")
-            && let Some(old) = services::get_oidc_config(&state.repo).await?
+            && let Some(old) = services::get_oidc_config_as_stored(&state.repo).await?
         {
             oidc.client_secret = old.client_secret;
         }
@@ -838,6 +904,15 @@ pub async fn test_auth_config(
 
     config.validate_server_url().map_err(AppError::BadRequest)?;
     let config = services::ldap_config_with_stored_password(&state.repo, config).await?;
+    if config
+        .bind_password
+        .as_deref()
+        .is_some_and(services::is_sealed)
+    {
+        return Err(AppError::BadRequest(
+            "The stored bind password cannot be read: SANSHAIN_SECRET_KEY is missing or wrong. Enter the password again.".to_string(),
+        ));
+    }
     let server_url = config.server_url.clone();
     let provider = LdapAuthProvider::new(config);
     match provider.test_connection().await {
@@ -976,6 +1051,86 @@ pub async fn set_snapshot_max_age(
     )
     .await?;
     Ok(StatusCode::OK)
+}
+
+/// Where the stored secrets stand with the configured key (san-1078):
+/// `off`, `ok`, `missing` or `wrong`.
+pub async fn get_secret_key_state() -> impl IntoResponse {
+    Json(json!({ "state": services::secret_key_state() }))
+}
+
+/// The old and the new secret key, as the operator wrote them (san-1079).
+/// No `Debug`: the keys must never reach a log.
+#[derive(Deserialize)]
+pub struct SecretKeyRotationPayload {
+    pub old_key: String,
+    pub new_key: String,
+}
+
+/// Re-seals the stored secrets from the old key to the new one, live.
+pub async fn rotate_secret_key(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Json(payload): Json<SecretKeyRotationPayload>,
+) -> Result<impl IntoResponse, AppError> {
+    use crate::infrastructure::secret_cipher::AesGcmCipher;
+    let parse = |which: &str, text: &str| {
+        AesGcmCipher::from_key_text(text)
+            .map(|c| {
+                std::sync::Arc::new(c) as std::sync::Arc<dyn crate::domain::ports::SecretCipher>
+            })
+            .map_err(|e| AppError::BadRequest(format!("{which} key: {e}")))
+    };
+    let old = parse("old", &payload.old_key)?;
+    let new = parse("new", &payload.new_key)?;
+    services::rotate_secret_key(&state.repo, old, new).await?;
+    record_audit_log(
+        &state.repo,
+        user,
+        NewAuditLog {
+            action: "ROTATE_SECRET_KEY",
+            details: "Stored secrets sealed with a new key",
+            action_type: Some("ADMIN"),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "state": services::secret_key_state() })))
+}
+
+/// Whether patch versions stay in their release branch (san-1072).
+pub async fn get_patch_lines(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
+    let enabled = services::patch_lines_enabled(&state.repo).await?;
+    Ok(Json(json!({ "enabled": enabled })))
+}
+
+#[derive(Deserialize)]
+pub struct PatchLinesPayload {
+    pub enabled: bool,
+}
+
+pub async fn set_patch_lines(
+    State(state): State<AppState>,
+    user: Option<axum::Extension<crate::domain::models::User>>,
+    Json(payload): Json<PatchLinesPayload>,
+) -> Result<impl IntoResponse, AppError> {
+    services::set_patch_lines(&state.repo, payload.enabled).await?;
+    record_audit_log(
+        &state.repo,
+        user,
+        NewAuditLog {
+            action: "SET_PATCH_LINES",
+            details: if payload.enabled {
+                "Patch versions stay in their release branch"
+            } else {
+                "Patch versions are merged back"
+            },
+            action_type: Some("ADMIN"),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "enabled": payload.enabled })))
 }
 
 /// The first day of the week of the statistics (san-1035).

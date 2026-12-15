@@ -6,21 +6,6 @@
   one version number. Version 4.x speaks Sanshain Service 2.x. Under Options, the Since line of each
   option gives the client version it arrived in, as the repository's changelog names it.
 </p>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.23.0</p>
-  <ul>
-    <li>
-      cargo-sanshain 4.4.0: the <code>compatibility</code> command prints Sanshain's compatibility
-      report for every spec a provide would send, without providing, and fails when a provide would
-      be refused (<a href="#commands">Commands</a>).
-    </li>
-    <li>
-      cargo-sanshain 4.4.0: a provide refused as <code>breaking_without_major</code> or
-      <code>immutable_ga</code> prints the report after the error
-      (<a href="#failure-modes">Failure modes</a>).
-    </li>
-  </ul>
-</div>
 
 <h2 id="install">Install</h2>
 <pre><code>cargo install cargo-sanshain</code></pre>
@@ -1383,4 +1368,4 @@ jobs:
   without any configuration.
 </p>
 
-<p class="checked">Checked against v2.23.0 and cargo-sanshain 4.4.0.</p>
+<p class="checked">Checked against v2.24.0 and cargo-sanshain 4.4.0.</p>

@@ -26,6 +26,7 @@
  * @property {V} value
  * @property {string} label
  * @property {string | null} [group]
+ * @property {boolean} [faded] Drawn faded: a retired system (san-1076).
  */
 
 /**
@@ -134,7 +135,8 @@ function createPicker(root, config) {
       if (config.multiple) item.setAttribute("aria-checked", String(selected));
       item.className = `flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer ${
         index === highlighted ? "bg-indigo-50" : "hover:bg-slate-50"
-      } ${selected ? "text-indigo-700 font-medium" : "text-slate-700"}`;
+      } ${selected ? "text-indigo-700 font-medium" : "text-slate-700"}${option.faded ? " opacity-50" : ""}`;
+      if (option.faded) item.dataset.faded = "1";
       const mark = document.createElement("span");
       mark.className = "w-3 text-indigo-600";
       mark.textContent = selected ? "✓" : "";

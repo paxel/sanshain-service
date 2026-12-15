@@ -79,12 +79,23 @@
 </figure>
 
 <h2>Producers</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>Lanes beside the version rows show which version each descends from; with patch lines on, patches fork off.</li>
+    <li>Retired Producers are hidden from the list until <strong>Show retired</strong>; the page retires and un-retires its system.</li>
+  </ul>
+</div>
 <p>
   <code>/producers.html</code> lists every
   <a href="../start/glossary.html#producer">Producer</a> with a search box. A Producer opens to its
   version lines, one card per API type, each version a row with its
   <a href="../start/glossary.html#stability">stability</a>, endpoint count, who provided it and
-  when. Badges on a row:
+  when. A column of lanes left of the rows shows which version each descends from, like a git
+  graph. One lane runs through every version, unless the admin switched on
+  <a href="../operator/administration.html#patch-lines">patch lines</a>: then a minor's patches
+  fork off on a lane of their own, and the next minor continues from the <code>.0</code>.
+  Badges on a row:
 </p>
 <ul>
   <li>
@@ -181,6 +192,12 @@
 </p>
 
 <h2>The spec viewer: history, diff and blame</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>The Producer page's diff starts on the newest version and the version it descends from.</li>
+  </ul>
+</div>
 <p>
   The viewer shows one document, or one endpoint of it, with its <strong>Version History</strong>
   down the side: every version of the line, its stability and provider, marked
@@ -198,8 +215,11 @@
   <strong>Unified</strong> / <strong>Side by side</strong>: side by side is the default on wide
   screens, the choice is remembered per browser, and screens narrower than 768 px always show
   unified. The same diff appears on the Producers page and in the admin dashboard. On the
-  Producers page the address bar names the diff once it is shown, so the link opens it again; a
-  link to a version that no longer exists says so and leaves the picker on the two newest.
+  Producers page the picker starts on the newest version and the version it descends from (with
+  <a href="../operator/administration.html#patch-lines">patch lines</a> on, the <code>.0</code>
+  a minor continues from, not the patch above it). The address bar names the diff once it is
+  shown, so the link opens it again; a link to a version that no longer exists says so and leaves
+  the picker on its start.
 </p>
 <figure class="screenshot">
   <img
@@ -237,6 +257,17 @@
   <strong>Expand all</strong> and <strong>Collapse all</strong> sit above the tree. The choice
   between YAML and Structure is remembered per browser; Blame belongs to the text and is hidden
   here, and Copy and Download still give the YAML. Proto lines have no structure view.
+</p>
+
+<h3 id="retired-systems">Retired systems</h3>
+<p>
+  A <a href="../start/glossary.html#retire-system">retired system</a> is out of daily sight. The
+  Producer and Consumer lists hide it until <strong>Show retired</strong> is ticked; then it is
+  shown faded with a <em>retired</em> chip, and the choice stays in the address
+  (<code>retired=1</code>). Pickers such as the graph's Focus and the admin page's lists show it
+  faded. Its own page says it is retired, and offers <strong>Retire system</strong> or
+  <strong>Un-retire</strong> to those who may (administrators, and maintainers of the Producer of
+  that name; see <a href="../operator/administration.html#retire-system">Retiring a system</a>).
 </p>
 
 <h2>Consumers</h2>
@@ -361,14 +392,12 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 
 <h2>The dependency graph</h2>
 <div class="callout">
-  <p class="eyebrow">What changed in 2.23.0</p>
+  <p class="eyebrow">What changed in 2.24.0</p>
   <ul>
-    <li>
-      The controls sit in a labelled column beside the graph, in and out of fullscreen, and the
-      Layout panel says what each switch does.
-    </li>
-    <li>The domain view has its own button, Domains, and curved arrows.</li>
-    <li>A marker on the timeline names what changed then.</li>
+    <li>The Timeline button is greyed out in the dev view, which has no timeline.</li>
+    <li>A picker's list opened in a panel of the column is shown whole, no longer cut off.</li>
+    <li>The domain view's arrows leave and enter the boxes on their facing sides, with the head on the target's border.</li>
+    <li>A retired system leaves the dev and main view; a retired Producer a live Consumer still requires stays, with a skull and its edges in a warning colour.</li>
   </ul>
 </div>
 <p>
@@ -445,7 +474,8 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   fills the browser window, a second <kbd>f</kbd> the whole screen, and <kbd>Esc</kbd> steps back.
   The page around the graph goes; the column of controls moves to the window's left edge, the
   timeline is a thin bar at the bottom and the legend a panel on the right. <kbd>c</kbd>, <kbd>b</kbd> and <kbd>l</kbd> hide the
-  column, the timeline bar and the legend to give their space to the graph.
+  column, the timeline bar and the legend to give their space to the graph. The dev view has no
+  timeline, so there the Timeline button is greyed out and <kbd>b</kbd> does nothing.
 </p>
 <p>
   <strong>Domains</strong> (<kbd>z</kbd>) collapses the graph onto its domains, an arc42 level-0
@@ -480,6 +510,14 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   />
   <figcaption>The node panel with the catalog context.</figcaption>
 </figure>
+
+<p id="retired-in-the-graph">
+  The dev and main views leave a
+  <a href="../start/glossary.html#retire-system">retired system</a> out, with its edges. The one
+  exception is a retired Producer that a live Consumer still requires: it stays, with a ☠ on its
+  box, and the edges to it are drawn thick in a warning colour, because that Consumer has to move
+  off it. A sanshain-branch shows a retired system as it was recorded.
+</p>
 
 <h3>The main view</h3>
 <figure class="screenshot">

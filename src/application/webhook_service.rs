@@ -597,6 +597,8 @@ pub async fn create_webhook(
     }
     let (hint, secret) = new_secret();
     let created_at = now_iso();
+    // san-1078: stored sealed when a secret key is set.
+    let stored = super::secret_service::seal_secret(&secret)?;
     let id = repo
         .create_webhook(NewWebhook {
             scope: &scope,
@@ -604,7 +606,7 @@ pub async fn create_webhook(
             format: request.format,
             event_types: &event_types,
             producer_glob: producer_glob.as_deref(),
-            secret: &secret,
+            secret: &stored,
             secret_hint: &hint,
             allow_list_exempt: exempt,
             created_by: &actor.username,
@@ -706,7 +708,9 @@ pub async fn rotate_webhook_secret(
 ) -> Result<CreatedWebhook, AppError> {
     get_webhook_in(repo, scope, id).await?;
     let (hint, secret) = new_secret();
-    repo.rotate_webhook_secret(id, &secret, &hint).await?;
+    repo.rotate_webhook_secret(id, &super::secret_service::seal_secret(&secret)?, &hint)
+        .await?;
+    super::secret_service::secret_entered(repo).await?;
     let webhook = get_webhook_in(repo, scope, id).await?;
     Ok(CreatedWebhook { webhook, secret })
 }

@@ -467,6 +467,30 @@ test("outside fullscreen the rail opens each panel beside itself, labelled", asy
   await expect(panel).toBeHidden();
 });
 
+test("a picker's list opened in a rail panel is shown whole, not clipped (san-1081)", async ({
+  page,
+}) => {
+  await openGraph(page);
+  await page.click("[data-fs-icon='focus']");
+  const panel = page.locator("[data-fs-panel='focus']");
+  await expect(panel).toBeVisible();
+  const input = panel.locator("input[role='combobox']");
+  await input.click();
+  const list = panel.locator("[role='listbox']");
+  await expect(list).toBeVisible();
+  expect(await panel.evaluate((el) => getComputedStyle(el).overflow)).toBe("visible");
+  // The list reaches below the panel, and what is drawn there is the list.
+  const hit = await list.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const panelBox = /** @type {Element} */ (el.closest("[data-fs-panel]")).getBoundingClientRect();
+    const y = Math.min(box.bottom - 4, window.innerHeight - 4);
+    const target = document.elementFromPoint(box.left + 8, y);
+    return { below: box.bottom > panelBox.bottom, inside: !!target && el.contains(target) };
+  });
+  expect(hit).toEqual({ below: true, inside: true });
+  await page.locator("body").press("Escape");
+});
+
 test("the Domains button switches the domain view and shows it is on", async ({ page }) => {
   await openGraph(page);
   const button = page.locator("[data-graph-level]");
@@ -562,6 +586,60 @@ test("z collapses the graph onto domains, counting and colouring the pins", asyn
   expect(new URL(page.url()).searchParams.get("level")).toBeNull();
   await expect(node(page, DOMAINS.alpha[0])).toHaveCount(1);
   await expect(node(page, DOMAINS.beta[0])).toHaveCount(0);
+});
+
+test("domain arrows run from facing side to facing side in both layouts (san-1082)", async ({
+  page,
+}) => {
+  await openGraph(page);
+  await expect(node(page, DOMAINS.beta[1])).toHaveCount(1, { timeout: 20000 });
+  for (const direction of ["TB", "LR"]) {
+    await page.goto(`/graph.html?level=domains&direction=${direction}`);
+    const svg = page.locator("#custom-graph");
+    await expect(svg).toHaveAttribute("data-level", "domains", { timeout: 20000 });
+    const edge = page.locator(
+      `#custom-graph path[data-from="${CONSUMERS[0]}"][data-to="domain:alpha"]`,
+    );
+    await expect(edge).toHaveCount(1);
+    const geometry = await edge.evaluate((path, lr) => {
+      const rectOf = (/** @type {string | undefined} */ unit) => {
+        const rect = /** @type {SVGRectElement} */ (
+          document.querySelector(`#custom-graph g[data-unit="${unit ?? ""}"] rect`)
+        );
+        const n = (/** @type {string} */ a) => Number(rect.getAttribute(a));
+        return { x0: n("x"), y0: n("y"), x1: n("x") + n("width"), y1: n("y") + n("height") };
+      };
+      const p = /** @type {SVGPathElement} */ (path);
+      const length = p.getTotalLength();
+      const start = p.getPointAtLength(0);
+      const end = p.getPointAtLength(length);
+      const near = p.getPointAtLength(length - 2);
+      const from = rectOf(p.dataset.from);
+      const to = rectOf(p.dataset.to);
+      const markerId = (p.getAttribute("marker-end") ?? "").replace(/^url\(#|\)$/g, "");
+      const marker = document.getElementById(markerId);
+      const sourceFirst = lr ? from.x1 <= to.x0 : from.y1 <= to.y0;
+      return {
+        start: lr
+          ? Math.abs(start.x - (sourceFirst ? from.x1 : from.x0))
+          : Math.abs(start.y - (sourceFirst ? from.y1 : from.y0)),
+        end: lr
+          ? Math.abs(end.x - (sourceFirst ? to.x0 : to.x1))
+          : Math.abs(end.y - (sourceFirst ? to.y0 : to.y1)),
+        // The last stretch heads into the target along the rank axis.
+        inward: lr
+          ? Math.sign(end.x - near.x) === (sourceFirst ? 1 : -1)
+          : Math.sign(end.y - near.y) === (sourceFirst ? 1 : -1),
+        units: marker?.getAttribute("markerUnits"),
+        refX: marker?.getAttribute("refX"),
+      };
+    }, direction === "LR");
+    expect(geometry.start).toBeLessThan(0.5);
+    expect(geometry.end).toBeLessThan(0.5);
+    expect(geometry.inward).toBe(true);
+    expect(geometry.units).toBe("userSpaceOnUse");
+    expect(geometry.refX).toBe("10");
+  }
 });
 
 test("redrawing the graph does not pile up window listeners", async ({ page }) => {
@@ -759,4 +837,33 @@ test("Periphery is greyed out where the view has none and says why", async ({ pa
   await button.click();
   await closeGraphPanel(page);
   await expect(node(page, `resource:default/${P}-trunk-db`)).toHaveCount(0);
+});
+
+test("a retired system leaves the dev graph unless a live Consumer requires it (san-1076)", async ({
+  page,
+}) => {
+  const retiredProducer = DOMAINS.alpha[0];
+  const retiredConsumer = CONSUMERS[1];
+  await page.route(
+    (url) => url.pathname === "/report",
+    async (route) => {
+      const response = await route.fetch();
+      const report = /** @type {Record<string, unknown>} */ (await json(response));
+      report.retired = [retiredProducer, retiredConsumer];
+      await route.fulfill({ response, json: report });
+    },
+  );
+  await openGraph(page);
+  // The retired Producer stays, with a skull, while c1 still requires it.
+  await expect(node(page, retiredProducer)).toHaveAttribute("data-retired", "1");
+  await expect(node(page, retiredProducer)).toContainText("☠");
+  await expect(
+    page.locator(
+      `#custom-graph path.graph-edge[data-from="${CONSUMERS[0]}"][data-to="${retiredProducer}"]`,
+    ),
+  ).toHaveAttribute("data-retired", "1");
+  // The retired Consumer is gone, with its edges.
+  await expect(node(page, retiredConsumer)).toHaveCount(0);
+  // A live system is drawn as before.
+  await expect(node(page, DOMAINS.beta[0])).not.toHaveAttribute("data-retired", "1");
 });

@@ -100,3 +100,32 @@ test("a refused Remove says why", async ({ page }) => {
   await expect.poll(() => messages.length).toBe(2);
   expect(messages[1]).toContain("Could not remove the dependencies");
 });
+
+test("a retired Consumer is hidden until Show retired, and its page says so (san-1076)", async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname === "/admin/systems/retired",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retired: [{ name: CONSUMER, retired_at: "2026-12-14T00:00:00Z", retired_by: "root" }],
+        }),
+      }),
+  );
+  await page.goto("/consumers.html");
+  // The list load clears the search box: type only once it is shown.
+  await expect(page.locator("#clients-list")).not.toContainText("Loading consumers");
+  await page.locator("#client-search").fill(CONSUMER);
+  await expect(page.locator("#clients-list [data-client-name]")).toHaveCount(0);
+  await page.locator("#show-retired").check();
+  await expect(page.locator('#clients-list [data-retired="1"]')).toContainText(CONSUMER);
+  await page.locator('#clients-list [data-retired="1"]').click();
+  await expect(page.locator('[data-retirement="retired"]')).toContainText("is retired");
+  await expect(page.locator('[data-retire-system="unretire"]')).toBeVisible();
+  // Back to the list keeps "Show retired".
+  await page.locator('[data-click="goBackToClients"]').click();
+  await expect(page).toHaveURL(/retired=1/);
+});

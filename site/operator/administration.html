@@ -143,6 +143,50 @@
   audited). The next build's catalog push and calls set everything again.
 </p>
 
+<h3 id="retire-system">Retiring a system</h3>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>Retire system takes a dead system out of service when a branch keeps it from being deleted.</li>
+  </ul>
+</div>
+<p>
+  A dead system often cannot be deleted: a sanshain-branch still names it, and deleting the branch
+  would throw away the release record. <strong>Retire system</strong> takes it out of service
+  instead, by name, both roles at once (<code>POST /admin/systems/{name}/retirement</code>; un-retire
+  with <code>DELETE</code>). Its own open trunk pins and its trunk marks close (the timeline keeps
+  them), and sanshain-branches keep it as recorded.
+</p>
+<p>From then on, the system's calls are answered like this:</p>
+<ul>
+  <li>
+    Calls that change nothing answer as before: an identical re-provide, a require of endpoints it
+    already holds at that version, in the dev graph or in the sanshain-branch the build declares
+    (an old release's build), a catalog push that says what is stored. They record nothing new and
+    reopen no trunk pin, but count as use, so the retention pass keeps what they rely on.
+  </li>
+  <li>
+    Removals stay allowed: <a href="../start/glossary.html#retire">Retire API type</a>
+    (<code>retired: true</code>) and dropping a dependency.
+  </li>
+  <li>
+    Every other change is refused with <code>409</code> and <code>rule: system_retired</code>. Its
+    catalog push with anything new records nothing and answers <code>recorded: false</code> with
+    the reason as a <code>Sanshain-Warning</code>, because a catalog push never fails a build.
+  </li>
+  <li>
+    A live Consumer that still requires it is served and recorded, with a
+    <code>Sanshain-Warning</code> that the Producer is retired.
+  </li>
+</ul>
+<p>
+  The same people may retire a system as may clear its information: administrators any system, a
+  maintainer the Producer they maintain. A name that is only a Consumer needs the global
+  permission. Both directions are audited (<code>RETIRE_SYSTEM</code>,
+  <code>UNRETIRE_SYSTEM</code>). Deleting a retired system, once no branch names it, forgets the
+  retirement too.
+</p>
+
 <h2>Consumers</h2>
 <p>
   The <strong>Consumers</strong> section lists every Consumer that has recorded a dependency.
@@ -269,7 +313,24 @@
 </figure>
 
 <h2>Settings</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>The <a href="#patch-lines">Patch Versions</a> setting, for patches that stay in their release branch.</li>
+  </ul>
+</div>
 <ul>
+  <li id="patch-lines">
+    <strong>Patch Versions</strong> (2.24.0): tick "Patches stay in their release branch" where a
+    patch is released from a release branch and never merged back. A patch then descends from the
+    version below it in its minor and a <code>.0</code> from the <code>.0</code> below it; the
+    provide check, the compatibility report and <code>review_spec</code> compare a version with
+    its nearest GA ancestor, and the version list draws the lines
+    (<a href="../developer/compatibility.html#when">When it runs</a>). Off by default
+    (<code>GET</code>/<code>POST /admin/settings/patch-lines</code> with
+    <code>{"enabled": true}</code>, <code>manage_settings</code>, audited as
+    <code>SET_PATCH_LINES</code>).
+  </li>
   <li id="week-start">
     <strong>First Day of the Week</strong> (2.18.0): the day the weeks of the
     <a href="../developer/web-ui.html#reports">statistics</a> start on, Monday until set. Weekends
@@ -372,7 +433,8 @@
       <td>
         <code>PROVIDE_SPEC</code>, <code>VERSION_PROMOTED</code>, <code>VERSION_REJECTED</code>,
         <code>REQUIRE_SPEC</code>, <code>REPORT</code>, <code>CATALOG_PUSHED</code>,
-        <code>RETIRE_PROTOCOL</code>, <code>DELETE_VERSION</code>, <code>DELETE_SERVICE</code>,
+        <code>RETIRE_PROTOCOL</code>, <code>RETIRE_SYSTEM</code>, <code>UNRETIRE_SYSTEM</code>,
+        <code>DELETE_VERSION</code>, <code>DELETE_SERVICE</code>,
         <code>DELETE_CLIENT</code>, <code>UPDATE_SERVICE_METADATA</code>,
         <code>SET_PRODUCER_EXTERNAL</code>
       </td>

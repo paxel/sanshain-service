@@ -46,6 +46,12 @@
       <script src="/js/site-chrome.js"></script>
 
       <main class="container mx-auto p-6 space-y-8">
+        <!-- san-1078: the stored secrets cannot be read with the configured key. -->
+        <div
+          id="secret-key-banner"
+          role="alert"
+          class="hidden rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
+        ></div>
         <!-- Tabs: General, Sign-in, Users. The open tab is in the address
              (#users) and remembered per browser. -->
         <nav id="admin-tabs" class="flex gap-1 border-b border-slate-200" role="tablist">
@@ -362,6 +368,41 @@
               Run Cleanup
             </button>
             <span id="snapshot-cleanup-result" class="text-sm text-slate-500"></span>
+          </div>
+        </section>
+
+        <!-- Patch lines (san-1072) -->
+        <section
+          data-admin-tab="general"
+          class="bg-white rounded-xl border border-slate-200 shadow-xs p-6"
+        >
+          <div class="mb-4">
+            <h2 class="text-lg font-semibold text-slate-800">Patch Versions</h2>
+            <p class="text-sm text-slate-500 mt-1">
+              Where a patch is released from a release branch and never merged back, the next minor
+              on trunk does not have what the patch added. Switched on, a patch descends from the
+              version below it in its minor, a <code>.0</code> from the <code>.0</code> below it, and
+              a version is checked against its nearest GA ancestor instead of the highest GA below.
+            </p>
+          </div>
+          <div class="flex items-center space-x-3">
+            <label class="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                id="patch-lines"
+                type="checkbox"
+                data-needs="manage_settings"
+                class="rounded-sm border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              Patches stay in their release branch
+            </label>
+            <button
+              data-click="savePatchLines"
+              data-needs="manage_settings"
+              class="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 transition-colors"
+            >
+              Save
+            </button>
+            <span id="patch-lines-result" class="text-sm text-slate-500"></span>
           </div>
         </section>
 
@@ -972,6 +1013,55 @@
                 Save Authentication Settings
               </button>
             </div>
+          </div>
+        </section>
+
+        <!-- Secret key rotation (san-1079) -->
+        <section
+          id="secret-key-section"
+          data-admin-tab="sign-in"
+          class="bg-white rounded-xl border border-slate-200 shadow-xs p-6"
+        >
+          <div class="mb-4">
+            <h2 class="text-lg font-semibold text-slate-800">Secret Key</h2>
+            <p class="text-sm text-slate-500 mt-1">
+              The stored LDAP, OIDC and webhook secrets are sealed with
+              <code>SANSHAIN_SECRET_KEY</code>. To change it, put the new key into the secret first,
+              then enter the old and the new key here: the secrets are sealed again with the new key
+              while the service runs, and the next restart reads it from the secret.
+            </p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label class="text-sm text-slate-700">
+              Old key
+              <input
+                id="secret-key-old"
+                type="password"
+                autocomplete="off"
+                data-needs="manage_auth_config"
+                class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
+            </label>
+            <label class="text-sm text-slate-700">
+              New key
+              <input
+                id="secret-key-new"
+                type="password"
+                autocomplete="off"
+                data-needs="manage_auth_config"
+                class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
+            </label>
+          </div>
+          <div class="pt-3 flex items-center gap-3">
+            <button
+              data-click="rotateSecretKey"
+              data-needs="manage_auth_config"
+              class="bg-indigo-600 text-white px-4 py-1.5 rounded-lg text-sm hover:bg-indigo-700 transition-colors"
+            >
+              Change Key
+            </button>
+            <span id="secret-key-result" class="text-sm text-slate-500"></span>
           </div>
         </section>
 

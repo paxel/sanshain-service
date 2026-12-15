@@ -441,11 +441,29 @@ pub async fn set_auth_mode(repo: &impl SpecRepository, mode: &AuthMode) -> Resul
     Ok(())
 }
 
+/// The LDAP configuration to sign in with. `None` while its bind password is
+/// sealed with a key that is missing or wrong (san-1078): directory sign-in
+/// stops instead of binding without the password.
 pub async fn get_ldap_config(repo: &impl SpecRepository) -> Result<Option<LdapConfig>, AppError> {
+    Ok(get_ldap_config_as_stored(repo).await?.filter(|c| {
+        !c.bind_password
+            .as_deref()
+            .is_some_and(super::secret_service::is_sealed)
+    }))
+}
+
+/// The LDAP configuration as it is stored, its bind password opened when a
+/// key opens it and kept sealed otherwise: for the admin page, and for a save
+/// that keeps the stored password.
+pub async fn get_ldap_config_as_stored(
+    repo: &impl SpecRepository,
+) -> Result<Option<LdapConfig>, AppError> {
     let json = repo.get_setting("ldap_config").await?;
     if let Some(s) = json {
-        Ok(serde_json::from_str(&s)
-            .map_err(|e| AppError::Internal(format!("LDAP config parse error: {}", e)))?)
+        let config: Option<LdapConfig> = serde_json::from_str(&s)
+            .map_err(|e| AppError::Internal(format!("LDAP config parse error: {}", e)))?;
+        // san-1078: the bind password may be sealed; unreadable reads as unset.
+        Ok(config.map(super::secret_service::open_ldap))
     } else {
         Ok(None)
     }
@@ -463,10 +481,11 @@ pub async fn ldap_config_with_stored_password(
     repo: &impl SpecRepository,
     submitted: LdapConfig,
 ) -> Result<LdapConfig, AppError> {
+    super::secret_service::refuse_submitted_sealed(submitted.bind_password.as_deref())?;
     if submitted.bind_password.as_deref() != Some(LdapConfig::MASKED_PASSWORD) {
         return Ok(submitted);
     }
-    match get_ldap_config(repo).await? {
+    match get_ldap_config_as_stored(repo).await? {
         Some(stored) if submitted.same_except_bind_password(&stored) => Ok(stored),
         Some(_) => Err(AppError::BadRequest(
             "The settings differ from the saved ones: enter the bind password again.".to_string(),
@@ -477,11 +496,26 @@ pub async fn ldap_config_with_stored_password(
     }
 }
 
+/// The OIDC configuration to sign in with; `None` while its client secret is
+/// sealed with a key that is missing or wrong (san-1078).
 pub async fn get_oidc_config(repo: &impl SpecRepository) -> Result<Option<OidcConfig>, AppError> {
+    Ok(get_oidc_config_as_stored(repo).await?.filter(|c| {
+        !c.client_secret
+            .as_deref()
+            .is_some_and(super::secret_service::is_sealed)
+    }))
+}
+
+/// The OIDC configuration as it is stored, its client secret kept sealed when
+/// no key opens it.
+pub async fn get_oidc_config_as_stored(
+    repo: &impl SpecRepository,
+) -> Result<Option<OidcConfig>, AppError> {
     let json = repo.get_setting("oidc_config").await?;
     if let Some(s) = json {
-        Ok(serde_json::from_str(&s)
-            .map_err(|e| AppError::Internal(format!("OIDC config parse error: {}", e)))?)
+        let config: Option<OidcConfig> = serde_json::from_str(&s)
+            .map_err(|e| AppError::Internal(format!("OIDC config parse error: {}", e)))?;
+        Ok(config.map(super::secret_service::open_oidc))
     } else {
         Ok(None)
     }
@@ -492,9 +526,16 @@ pub async fn set_oidc_config(
     config: &OidcConfig,
 ) -> Result<(), AppError> {
     config.validate().map_err(AppError::BadRequest)?;
-    let json = serde_json::to_string(config)
+    let json = serde_json::to_string(&super::secret_service::seal_oidc(config)?)
         .map_err(|e| AppError::Internal(format!("OIDC config serialize error: {}", e)))?;
     repo.set_setting("oidc_config", &json).await?;
+    if config
+        .client_secret
+        .as_deref()
+        .is_some_and(|v| !v.is_empty() && !super::secret_service::is_sealed(v))
+    {
+        super::secret_service::secret_entered(repo).await?;
+    }
     Ok(())
 }
 
@@ -502,9 +543,16 @@ pub async fn set_ldap_config(
     repo: &impl SpecRepository,
     config: &LdapConfig,
 ) -> Result<(), AppError> {
-    let json = serde_json::to_string(config)
+    let json = serde_json::to_string(&super::secret_service::seal_ldap(config)?)
         .map_err(|e| AppError::Internal(format!("LDAP config serialize error: {}", e)))?;
     repo.set_setting("ldap_config", &json).await?;
+    if config
+        .bind_password
+        .as_deref()
+        .is_some_and(|v| !v.is_empty() && !super::secret_service::is_sealed(v))
+    {
+        super::secret_service::secret_entered(repo).await?;
+    }
     // The admin-group setting is no longer consulted directly — a directory
     // group grants roles through the group mapping. Carrying it over keeps an
     // operator who configures it here from finding their directory
@@ -519,7 +567,7 @@ pub async fn set_ldap_config(
 /// was consulted directly keeps its directory-backed administrators, without
 /// anyone having to re-save the configuration first.
 pub async fn migrate_stored_admin_group(repo: &impl SpecRepository) -> Result<(), AppError> {
-    if let Some(config) = get_ldap_config(repo).await? {
+    if let Some(config) = get_ldap_config_as_stored(repo).await? {
         crate::application::directory_roles::migrate_admin_group(repo, &config.admin_group).await?;
     }
     Ok(())

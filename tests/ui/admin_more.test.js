@@ -289,3 +289,46 @@ test("a service account the server refuses is not created", async ({ page }) => 
     .toBe(true);
   await expect(page.locator("#service-account-name")).toHaveValue("ui-refused-account");
 });
+
+test("a red banner says when the stored secrets cannot be read (san-1078)", async ({ page }) => {
+  await openAdmin(page);
+  await expect(page.locator("#secret-key-banner")).toBeHidden();
+  await onPaths(
+    page,
+    (p) => p === "/admin/secret-key",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ state: "wrong" }),
+      }),
+  );
+  await openAdmin(page);
+  const banner = page.locator("#secret-key-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("is not the key the stored secrets are sealed with");
+});
+
+test("the secret key is changed with the old and the new key (san-1079)", async ({ page }) => {
+  /** @type {unknown} */
+  let sent = null;
+  await onPaths(
+    page,
+    (p) => p === "/admin/secret-key/rotation",
+    async (route) => {
+      sent = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ state: "ok" }),
+      });
+    },
+  );
+  await openAdmin(page, "#sign-in", "h2:has-text('Secret Key')");
+  await page.fill("#secret-key-old", "a".repeat(64));
+  await page.fill("#secret-key-new", "b".repeat(64));
+  await page.click("#secret-key-section button:has-text('Change Key')");
+  await expect(page.locator("#secret-key-result")).toHaveText("✓ Sealed with the new key");
+  expect(sent).toEqual({ old_key: "a".repeat(64), new_key: "b".repeat(64) });
+  await expect(page.locator("#secret-key-old")).toHaveValue("");
+});

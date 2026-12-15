@@ -8,6 +8,7 @@
 /* exported systemContextHtml, loadTicketUrlTemplate, originHtml, originBranchText, annotationsHtml */
 /* exported endpointChangesSummary, endpointChangesListHtml */
 /* exported appendClearSystemInfo, storeSanshainToken, forgetCsrfToken */
+/* exported loadRetiredSystems, showRetiredWanted, setShowRetired, retiredListQuery, appendRetirementCard */
 
 /**
  * @param {string} name
@@ -1371,6 +1372,92 @@ function appendClearSystemInfo(card, name, onCleared) {
     })();
   });
   card.appendChild(button);
+}
+
+// san-1076: retired systems are out of daily sight. Lists hide them unless
+// "Show retired" is on (kept in the address as `retired=1`), and show them
+// faded then.
+/** @returns {Promise<Set<string>>} The retired systems; empty when they cannot be read. */
+async function loadRetiredSystems() {
+  try {
+    const res = await apiCall("/admin/systems/retired");
+    if (!res.ok) return new Set();
+    const data = /** @type {{ retired?: { name: string }[] }} */ (await res.json());
+    return new Set((data.retired ?? []).map((r) => r.name));
+  } catch {
+    return new Set();
+  }
+}
+
+/** @returns {boolean} Whether the list shows retired systems. */
+function showRetiredWanted() {
+  return new URLSearchParams(window.location.search).get("retired") === "1";
+}
+
+/** @param {boolean} show Keeps the choice in the address. */
+function setShowRetired(show) {
+  const params = new URLSearchParams(window.location.search);
+  if (show) params.set("retired", "1");
+  else params.delete("retired");
+  const query = params.toString();
+  history.replaceState(history.state, "", query ? `?${query}` : window.location.pathname);
+}
+
+/** @returns {string} The list's address query that keeps "Show retired". */
+function retiredListQuery() {
+  return showRetiredWanted() ? "?retired=1" : "";
+}
+
+// A system page's retirement card (san-1076): says the system is retired, and
+// offers Retire system / Un-retire to those the server lets (admins, and
+// maintainers of the Producer of that name); a refusal is said out loud.
+/**
+ * @param {HTMLElement} container
+ * @param {string} name
+ * @param {boolean} retired
+ * @param {boolean} mayChange
+ * @param {() => void} onChanged
+ */
+function appendRetirementCard(container, name, retired, mayChange, onChanged) {
+  if (!retired && !mayChange) return;
+  const card = document.createElement("div");
+  card.dataset.retirement = retired ? "retired" : "live";
+  card.className = retired
+    ? "p-4 rounded-xl border border-amber-300 bg-amber-50 text-sm text-amber-900 flex items-center justify-between gap-3"
+    : "p-4 rounded-xl border border-slate-200 bg-white text-sm text-slate-600 flex items-center justify-between gap-3";
+  const text = document.createElement("span");
+  text.textContent = retired
+    ? `☠ '${name}' is retired: it answers calls that change nothing and refuses every change. It is left out of the dev and main graph.`
+    : "A dead system that a sanshain-branch keeps from being deleted can be retired instead.";
+  card.appendChild(text);
+  if (mayChange) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.retireSystem = retired ? "unretire" : "retire";
+    button.className =
+      "shrink-0 px-2.5 py-1 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-rose-600";
+    button.textContent = retired ? "Un-retire" : "Retire system";
+    button.addEventListener("click", () => {
+      void (async () => {
+        const sure = confirm(
+          retired
+            ? `Un-retire '${name}'? Its builds may change it again.`
+            : `Retire '${name}', both as Producer and as Consumer? Its own trunk pins close, every change it sends is refused, and it leaves the dev and main graph.`,
+        );
+        if (!sure) return;
+        const res = await apiCall(`/admin/systems/${encodeURIComponent(name)}/retirement`, {
+          method: retired ? "DELETE" : "POST",
+        });
+        if (!res.ok) {
+          alert("Could not change the retirement: " + (await errorMessage(res)));
+          return;
+        }
+        onChanged();
+      })();
+    });
+    card.appendChild(button);
+  }
+  container.appendChild(card);
 }
 
 /**

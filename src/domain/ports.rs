@@ -476,6 +476,29 @@ pub trait SpecRepository: Send + Sync {
         system: &str,
     ) -> impl Future<Output = Result<(), RepositoryError>> + Send;
 
+    /// Retire a system by name (san-1075). In one transaction: record it,
+    /// close its own open trunk pins (where it is the Consumer) and its open
+    /// trunk member versions, and clear its trunk version markers. Pins of
+    /// other Consumers on it stay; history stays. Answers whether it was not
+    /// retired before (a second retire changes nothing).
+    fn retire_system(
+        &self,
+        name: &str,
+        retired_by: &str,
+        now_iso: &str,
+    ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
+
+    /// Un-retire a system. Answers whether it was retired.
+    fn unretire_system(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
+
+    /// Every retired system, by name.
+    fn list_retired_systems(
+        &self,
+    ) -> impl Future<Output = Result<Vec<RetiredSystem>, RepositoryError>> + Send;
+
     /// Record trunk pins, append-only (ADR-0004/0005): per pin key, a
     /// different version closes the open record and inserts a new one; the
     /// same version only refreshes the open record's `last_required_at`.
@@ -1605,4 +1628,15 @@ pub trait SpecRepository: Send + Sync {
         &self,
         cutoff_iso: &str,
     ) -> impl Future<Output = Result<u64, RepositoryError>> + Send;
+}
+
+/// Seals and opens the secrets Sanshain stores but has to send on (san-1078):
+/// the LDAP bind password, the OIDC client secret and the webhook secrets.
+/// Implemented in infrastructure with the key from `SANSHAIN_SECRET_KEY`.
+pub trait SecretCipher: Send + Sync {
+    /// The sealed form of `plain`, a fresh nonce each time.
+    fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
+    /// The plain text of what [`SecretCipher::seal`] gave, or an error when
+    /// it was sealed with another key or is damaged.
+    fn open(&self, sealed: &[u8]) -> Result<Vec<u8>, String>;
 }

@@ -6,20 +6,6 @@
   <code>2.10.0</code> from <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a>.
   The Since line of each option names the client version an option arrived in.
 </p>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.23.0</p>
-  <ul>
-    <li>
-      sanshain-go 2.10.0: the <code>compatibility</code> command prints what each spec breaks,
-      without providing it, and exits 1 when a provide would be refused (<a href="#commands">Commands</a>).
-    </li>
-    <li>
-      sanshain-go 2.10.0: a provide refused with rule <code>breaking_without_major</code> or
-      <code>immutable_ga</code> prints the compatibility report on stderr after the error
-      (<a href="#failure-modes">Failure modes</a>).
-    </li>
-  </ul>
-</div>
 
 <h2 id="install">Install</h2>
 <pre><code>go install github.com/paxel/sanshain-go/v2/cmd/sanshain-go@latest</code></pre>
@@ -1312,4 +1298,4 @@ sanshain-provide:
   <code>CHANGE_URL</code> by itself.
 </p>
 
-<p class="checked">Checked against v2.23.0 and sanshain-go 2.10.0.</p>
+<p class="checked">Checked against v2.24.0 and sanshain-go 2.10.0.</p>

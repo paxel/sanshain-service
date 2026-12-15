@@ -3434,3 +3434,55 @@ async fn a_document_with_the_proposals_applied_is_provided() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["breaks"], json!([]), "{body}");
 }
+
+/// san-1072: a patch released from a release branch and never merged back
+/// refuses trunk's next minor, unless patch lines are switched on; then the
+/// minor is checked against the `.0` it descends from, and so is its GA.
+#[tokio::test]
+async fn with_patch_lines_trunk_is_not_checked_against_a_patch_it_never_had() {
+    let ctx = setup().await;
+    let (status, _) = provide(&ctx, "svc", "ga", &spec_users_only("2.5.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    // The release branch adds /orders in a patch.
+    let (status, _) = provide(&ctx, "svc", "ga", &spec_two_endpoints("2.5.1")).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let (status, body) = provide(&ctx, "svc", "snapshot", &spec_users_only("2.6.0")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["rule"], "breaking_without_major");
+    assert_eq!(body["proposed_version"], "3.0.0");
+
+    let (status, _, body) = send(
+        &ctx,
+        "POST",
+        "/admin/settings/patch-lines",
+        Some(json!({"enabled": true})),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _, body) = send(&ctx, "GET", "/admin/settings/patch-lines", None, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(as_json(&body)["enabled"], true);
+
+    let report = json!({
+        "producername": "svc",
+        "api_type": "openapi",
+        "content": spec_users_only("2.6.0"),
+        "stability": "ga",
+    });
+    let (status, _, body) = send(&ctx, "POST", "/compatibility-report", Some(report), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let report = as_json(&body);
+    assert_eq!(report["accepted"], true, "{report}");
+    assert_eq!(report["baseline"]["version"], "2.5.0", "{report}");
+
+    let (status, body) = provide(&ctx, "svc", "snapshot", &spec_users_only("2.6.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let (status, body) = provide(&ctx, "svc", "ga", &spec_users_only("2.6.0")).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    // A patch on the release line is still checked against the patch below.
+    let (status, body) = provide(&ctx, "svc", "ga", &spec_users_only("2.5.2")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["rule"], "breaking_without_major");
+}

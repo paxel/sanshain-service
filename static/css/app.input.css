@@ -106,6 +106,11 @@ body[data-graph-fs] #graph-title-row {
   border-radius: 0.75rem;
   box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
 }
+/* An open picker's list hangs out of its panel instead of being clipped by
+   the panel's scroll box (san-1081). */
+[data-fs-panel][data-fs-shown]:has([aria-expanded='true']) {
+  overflow: visible;
+}
 [data-fs-panel='compare'][data-fs-shown],
 [data-fs-panel='switches'][data-fs-shown] {
   flex-direction: column;

@@ -7,20 +7,6 @@
   catalog. This page covers what this client reads, its defaults and how it behaves. The Since
   line of each option gives the client version each option arrived in.
 </p>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.23.0</p>
-  <ul>
-    <li>
-      sanshain 2.11.0: the <code>compatibility</code> command prints Sanshain's compatibility report
-      for each local spec without providing it, and a provide refused for a break prints the report
-      after its error (<a href="#commands">Commands</a>).
-    </li>
-    <li>
-      sanshain 2.11.2: the GitHub Action runs <code>sanshain@2.11.1</code> and takes
-      <code>command: compatibility</code> (<a href="#github-action">The GitHub Action</a>).
-    </li>
-  </ul>
-</div>
 
 <h2 id="install">Install</h2>
 <pre><code>npm install --save-dev sanshain</code></pre>
@@ -1563,4 +1549,4 @@ async function publish(spec) {
     }
 }</code></pre>
 
-<p class="checked">Checked against v2.23.0 and sanshain 2.11.2.</p>
+<p class="checked">Checked against v2.24.0 and sanshain 2.11.2.</p>

@@ -124,7 +124,7 @@ pub async fn resolve_base_url(
     if let Some(url) = configured {
         return Ok(Some(url.trim_end_matches('/').to_string()));
     }
-    Ok(super::auth_service::get_oidc_config(repo)
+    Ok(super::auth_service::get_oidc_config_as_stored(repo)
         .await?
         .and_then(|c| origin_of(&c.redirect_url)))
 }
@@ -418,6 +418,7 @@ pub fn render_body(format: WebhookFormat, envelope: &serde_json::Value) -> Strin
 /// signature over `<t>.<body>`, and the event and delivery headers.
 pub fn build_request(
     due: &DueWebhookDelivery,
+    secret: &str,
     base_url: Option<&str>,
     now: DateTime<Utc>,
 ) -> WebhookRequest {
@@ -443,7 +444,7 @@ pub fn build_request(
             ),
             (
                 "Sanshain-Signature".to_string(),
-                signature_header(&due.hook.secret, timestamp, &body),
+                signature_header(secret, timestamp, &body),
             ),
         ],
         body,
@@ -555,7 +556,15 @@ async fn attempt(
             "the hook's host is not in the allow-list (webhook_allowed_hosts) any more".to_string(),
         );
     }
-    let request = build_request(item, base_url, now);
+    // san-1078: a secret sealed with a key that is missing or wrong cannot
+    // sign; the delivery waits for the key instead of going out unsigned.
+    let Some(secret) = super::secret_service::open_secret(&item.hook.secret) else {
+        return fail(
+            None,
+            "the hook's secret cannot be read: SANSHAIN_SECRET_KEY is missing or not the key it was sealed with".to_string(),
+        );
+    };
+    let request = build_request(item, &secret, base_url, now);
     match sender.send(request).await {
         Ok(response) if (200..300).contains(&response.status) => WebhookAttemptOutcome::Delivered {
             code: response.status,

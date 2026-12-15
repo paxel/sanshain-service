@@ -177,6 +177,8 @@ pub fn create_app(state: AppState) -> Router {
         .route("/admin/producers/{name}", delete(admin::admin_delete_producer).layer(require(state.clone(), RouteGuard::Producer(Permission::ManageProducers))))
         // #92: a maintainer may clear their own system; for a name that is only
         // a Consumer there is no maintainer, so it takes the global permission.
+        .route("/admin/systems/retired", get(admin::admin_list_retired_systems).layer(require(state.clone(), RouteGuard::Authenticated)))
+        .route("/admin/systems/{name}/retirement", post(admin::admin_retire_system).delete(admin::admin_unretire_system).layer(require(state.clone(), RouteGuard::Producer(Permission::ManageProducers))))
         .route("/admin/systems/{name}/information", delete(admin::admin_clear_system_information).layer(require(state.clone(), RouteGuard::Producer(Permission::ManageProducers))))
         .route("/admin/producers/metadata", post(admin::admin_update_producer_metadata).layer(require(state.clone(), RouteGuard::Global(Permission::ManageProducers))))
         .route("/admin/producers/{name}/versions", get(admin::admin_list_producer_versions).layer(require(state.clone(), RouteGuard::Authenticated)))
@@ -231,6 +233,8 @@ pub fn create_app(state: AppState) -> Router {
         .route("/admin/settings/auto-approve", get(admin::get_auto_approve_users).post(admin::set_auto_approve_users).layer(require(state.clone(), RouteGuard::Global(Permission::ManageSettings))))
         .route("/admin/auth-config", get(admin::get_auth_config).put(admin::set_auth_config).layer(require(state.clone(), RouteGuard::Global(Permission::ManageAuthConfig))))
         .route("/admin/auth-config/test", post(admin::test_auth_config).layer(require(state.clone(), RouteGuard::Global(Permission::ManageAuthConfig))))
+        .route("/admin/secret-key", get(admin::get_secret_key_state).layer(require(state.clone(), RouteGuard::Global(Permission::ManageAuthConfig))))
+        .route("/admin/secret-key/rotation", post(admin::rotate_secret_key).layer(require(state.clone(), RouteGuard::Global(Permission::ManageAuthConfig))))
         .route("/admin/auth-config/detailed-errors", get(admin::get_detailed_sign_in_errors).post(admin::set_detailed_sign_in_errors).layer(require(state.clone(), RouteGuard::Global(Permission::ManageAuthConfig))))
         .route("/admin/nuke/database", post(admin::admin_nuke_database).layer(require(state.clone(), RouteGuard::Global(Permission::RunDestructiveOperations))))
         .route("/admin/nuke/producers", post(admin::admin_nuke_producers).layer(require(state.clone(), RouteGuard::Global(Permission::RunDestructiveOperations))))
@@ -240,6 +244,7 @@ pub fn create_app(state: AppState) -> Router {
         // a full-scope token beside a session; read-only tokens are refused.
         .route("/admin/backup/sqlite", get(admin::download_sqlite_snapshot).layer(require_with_api_tokens(state.clone(), RouteGuard::Global(Permission::RunDestructiveOperations))))
         // san-1035: the first day of the week the statistics count and band from.
+        .route("/admin/settings/patch-lines", get(admin::get_patch_lines).post(admin::set_patch_lines).layer(require(state.clone(), RouteGuard::Global(Permission::ManageSettings))))
         .route("/admin/settings/week-start", get(admin::get_week_start).post(admin::set_week_start).layer(require(state.clone(), RouteGuard::Global(Permission::ManageSettings))))
         .route("/admin/settings/snapshot-max-age", get(admin::get_snapshot_max_age).post(admin::set_snapshot_max_age).layer(require(state.clone(), RouteGuard::Global(Permission::ManageSettings))))
         // The ticket URL template is set under settings (ManageSettings) and read by every

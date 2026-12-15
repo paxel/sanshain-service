@@ -907,6 +907,81 @@ impl SpecRepository for SqliteSpecRepository {
         Ok(out)
     }
 
+    async fn retire_system(
+        &self,
+        name: &str,
+        retired_by: &str,
+        now_iso: &str,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.write_tx().await?;
+        let inserted = sqlx::query(
+            "INSERT INTO retired_systems (name, retired_at, retired_by) VALUES (?, ?, ?) \
+             ON CONFLICT (name) DO NOTHING",
+        )
+        .bind(name)
+        .bind(now_iso)
+        .bind(retired_by)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        .rows_affected()
+            > 0;
+        if inserted {
+            for statement in [
+                "UPDATE trunk_dependencies SET valid_to = ? \
+                 WHERE valid_to IS NULL AND client_id IN (SELECT id FROM clients WHERE name = ?)",
+                "UPDATE trunk_member_versions SET valid_to = ? \
+                 WHERE valid_to IS NULL AND service_id IN (SELECT id FROM services WHERE name = ?)",
+            ] {
+                sqlx::query(statement)
+                    .bind(now_iso)
+                    .bind(name)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+            }
+            sqlx::query(
+                "UPDATE spec_versions SET trunk_provided_at = NULL \
+                 WHERE trunk_provided_at IS NOT NULL \
+                 AND service_id IN (SELECT id FROM services WHERE name = ?)",
+            )
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(inserted)
+    }
+
+    async fn unretire_system(&self, name: &str) -> Result<bool, RepositoryError> {
+        let done = sqlx::query("DELETE FROM retired_systems WHERE name = ?")
+            .bind(name)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    async fn list_retired_systems(&self) -> Result<Vec<RetiredSystem>, RepositoryError> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT name, retired_at, retired_by FROM retired_systems ORDER BY name",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(|(name, retired_at, retired_by)| RetiredSystem {
+                name,
+                retired_at,
+                retired_by,
+            })
+            .collect())
+    }
+
     async fn delete_system_annotations(&self, system: &str) -> Result<(), RepositoryError> {
         sqlx::query("DELETE FROM system_annotation WHERE system_name = ?")
             .bind(system)
@@ -2004,6 +2079,7 @@ impl SpecRepository for SqliteSpecRepository {
             system_annotations: BTreeMap::new(),
             trunk_stale_before: None,
             scope_label: None,
+            retired: Vec::new(),
             unused_endpoints,
             missing_endpoints,
             dependency_graph,
@@ -2162,6 +2238,8 @@ impl SpecRepository for SqliteSpecRepository {
             "DELETE FROM product_user_maintainers",
             "DELETE FROM product_group_maintainers",
             "DELETE FROM products",
+            // san-1075: retirements are instance data too.
+            "DELETE FROM retired_systems",
         ] {
             sqlx::query(statement)
                 .execute(&mut *tx)

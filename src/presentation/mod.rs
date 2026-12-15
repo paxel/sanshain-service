@@ -75,6 +75,14 @@ impl IntoResponse for AppError {
                     rule: Some(rule),
                 },
             ),
+            AppError::RuleConflict { message, rule } => (
+                StatusCode::CONFLICT,
+                ErrorBody {
+                    error: message,
+                    proposed_version: None,
+                    rule: Some(rule),
+                },
+            ),
         };
 
         // Logged by `middleware::log_errors`, which knows the request this

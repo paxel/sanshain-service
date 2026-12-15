@@ -76,7 +76,7 @@ async function loadServices() {
 }
 
 function goBackToServices() {
-  history.pushState({}, "", window.location.pathname);
+  history.pushState({}, "", window.location.pathname + retiredListQuery());
   void loadServices();
 }
 
@@ -97,7 +97,10 @@ function renderServiceList(allServicesIn) {
   // version lines must have at least one endpoint. A Producer whose only
   // versions are empty (e.g. an OpenAPI spec provided with no paths)
   // provides no benefit to list here.
-  const services = (allServicesIn ?? []).filter((svc) => producerHasAnyEndpoints(svc.name));
+  const showRetired = showRetiredWanted();
+  const services = (allServicesIn ?? []).filter(
+    (svc) => producerHasAnyEndpoints(svc.name) && (showRetired || !producerRetired.has(svc.name)),
+  );
 
   if (services.length === 0) {
     list.innerHTML = `
@@ -123,8 +126,13 @@ function renderServiceList(allServicesIn) {
     const card = document.createElement("div");
     card.className =
       "bg-white p-5 rounded-xl border border-slate-200 shadow-xs endpoint-card cursor-pointer";
+    if (producerRetired.has(name)) {
+      card.classList.add("opacity-50");
+      card.dataset.retired = "1";
+    }
     card.onclick = () => {
-      history.pushState({ service: name }, "", `?service=${encodeURIComponent(name)}`);
+      const keep = showRetiredWanted() ? "&retired=1" : "";
+      history.pushState({ service: name }, "", `?service=${encodeURIComponent(name)}${keep}`);
       void showProducerVersions(name);
     };
     card.innerHTML = `
@@ -145,6 +153,7 @@ function renderServiceList(allServicesIn) {
                                 <h3 class="font-bold text-lg text-slate-800">${escapeHtml(name)}</h3>
                                 ${domain ? `<span class="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full border border-blue-100 font-bold uppercase">${escapeHtml(domain)}</span>` : ""}
                                 ${externalTag(svc)}
+                                ${producerRetired.has(name) ? '<span class="text-[10px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full border border-amber-200 font-bold uppercase">retired</span>' : ""}
                                 <button type="button" data-toggle-favorite class="text-amber-400 hover:text-amber-500 p-1 focus:outline-hidden rounded-sm transition-colors" title="${isFav ? "Remove from favorites" : "Mark as favorite"}">
                                     ${
                                       isFav
@@ -191,6 +200,21 @@ function renderServiceList(allServicesIn) {
     renderServiceList(allServices.filter((svc) => svc.name.toLowerCase().includes(q)));
   },
 );
+
+// san-1076: retired Producers are hidden unless "Show retired" is on.
+/** @type {Set<string>} */
+let producerRetired = new Set();
+const producerRetiredBox = /** @type {HTMLInputElement} */ (
+  document.getElementById("show-retired")
+);
+producerRetiredBox.checked = showRetiredWanted();
+producerRetiredBox.addEventListener("change", () => {
+  setShowRetired(producerRetiredBox.checked);
+  const q = /** @type {HTMLInputElement} */ (
+    document.getElementById("service-search")
+  ).value.toLowerCase();
+  renderServiceList(allServices.filter((svc) => svc.name.toLowerCase().includes(q)));
+});
 
 const API_TYPE_ORDER = ["openapi", "asyncapi", "proto"];
 
@@ -262,6 +286,20 @@ async function showProducerVersions(serviceName, diffLink = null) {
   strip.dataset.versionStrip = "producer";
   list.appendChild(strip);
   void renderProducerStrip(serviceName, strip);
+
+  // san-1076: retired or not, and the button for those who may change it.
+  appendRetirementCard(
+    list,
+    serviceName,
+    producerRetired.has(serviceName),
+    gateAllows(currentUser, "manage_producers", serviceName),
+    () => {
+      void (async () => {
+        producerRetired = await loadRetiredSystems();
+        await showProducerVersions(serviceName);
+      })();
+    },
+  );
 
   // Owner, description, repository and links from the Producer's
   // catalog-info (#48), under the title. Optional: the page reads without it.
@@ -416,8 +454,8 @@ function renderVersionLine(serviceName, apiType, line, diffLink = null) {
                 <span class="text-sm text-slate-500">${String(line.length)} version${line.length !== 1 ? "s" : ""}</span>
             </div>`;
 
-  // Diff control: any two versions of the line, defaulting to the two
-  // newest (adjacent) entries.
+  // Diff control: any two versions of the line, defaulting to the newest and
+  // its ancestor.
   /** @type {{ fromSel: HTMLSelectElement, toSel: HTMLSelectElement } | null} */
   let pickers = null;
   if (line.length >= 2) {
@@ -436,8 +474,17 @@ function renderVersionLine(serviceName, apiType, line, diffLink = null) {
     };
     const fromSel = mkSelect();
     const toSel = mkSelect();
-    fromSel.value = /** @type {ProducerVersionInfo} */ (line[1]).version; // second-newest
-    toSel.value = /** @type {ProducerVersionInfo} */ (line[0]).version; // newest
+    // san-1074: the newest against the version it descends from; without an
+    // ancestor in the line, against the second-newest.
+    const newest = /** @type {ProducerVersionInfo} */ (line[0]);
+    const ancestor = newest.ancestor ?? null;
+    fromSel.value =
+      ancestor && line.some((v) => v.version === ancestor)
+        ? ancestor
+        : /** @type {ProducerVersionInfo} */ (line[1]).version;
+    toSel.value = newest.version;
+    fromSel.dataset.diffSide = "from";
+    toSel.dataset.diffSide = "to";
     const arrow = document.createElement("span");
     arrow.className = "text-slate-500";
     arrow.textContent = "→";
@@ -485,13 +532,117 @@ function renderVersionLine(serviceName, apiType, line, diffLink = null) {
   }
 
   const entries = document.createElement("div");
-  entries.className = "space-y-2";
+  entries.className = "space-y-2 grow min-w-0";
   const latestGa = latestGaVersion(line);
   for (const v of line) {
-    entries.appendChild(renderVersionEntry(serviceName, apiType, v, latestGa));
+    const entry = renderVersionEntry(serviceName, apiType, v, latestGa);
+    entry.dataset.version = v.version;
+    entries.appendChild(entry);
   }
-  section.appendChild(entries);
+  // san-1073: the lanes, one column per line of descent, beside the entries.
+  const lanes = versionLanes(line);
+  const row = document.createElement("div");
+  row.className = "flex gap-2";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("version-lanes", "shrink-0");
+  svg.setAttribute("width", String(lanes.columns * LANE_STEP + LANE_STEP / 2));
+  svg.setAttribute("aria-hidden", "true");
+  row.appendChild(svg);
+  row.appendChild(entries);
+  section.appendChild(row);
+  const draw = () => {
+    drawVersionLanes(svg, entries, lanes);
+  };
+  requestAnimationFrame(draw);
+  new ResizeObserver(draw).observe(entries);
   return section;
+}
+
+/** Horizontal distance between two lanes, in pixels. */
+const LANE_STEP = 14;
+
+/**
+ * The lanes of a version line, newest first, like a git graph (san-1073): each
+ * version gets a column, and an edge runs to the version it descends from.
+ * A column waits for the ancestor of its last version; a version several
+ * columns wait for joins them in the leftmost, so lines fork downwards.
+ * @param {ProducerVersionInfo[]} line Newest first.
+ * @returns {{ column: Map<string, number>, columns: number, edges: [string, string][] }}
+ */
+function versionLanes(line) {
+  /** @type {(string | null)[]} */
+  const waiting = [];
+  /** @type {Map<string, number>} */
+  const column = new Map();
+  /** @type {[string, string][]} */
+  const edges = [];
+  const known = new Set(line.map((v) => v.version));
+  for (const v of line) {
+    const mine = waiting.flatMap((w, i) => (w === v.version ? [i] : []));
+    let col = mine[0];
+    if (col === undefined) {
+      const free = waiting.indexOf(null);
+      col = free === -1 ? waiting.length : free;
+    }
+    for (const other of mine.slice(1)) waiting[other] = null;
+    column.set(v.version, col);
+    const ancestor = v.ancestor ?? null;
+    waiting[col] = ancestor && known.has(ancestor) ? ancestor : null;
+    if (ancestor && known.has(ancestor)) edges.push([v.version, ancestor]);
+  }
+  return { column, columns: Math.max(1, ...[...column.values()].map((c) => c + 1)), edges };
+}
+
+/**
+ * Draws the lanes beside the entries: a dot level with each entry, a line to
+ * the entry it descends from.
+ * @param {SVGSVGElement} svg
+ * @param {HTMLElement} entries
+ * @param {{ column: Map<string, number>, edges: [string, string][] }} lanes
+ */
+function drawVersionLanes(svg, entries, lanes) {
+  const ns = "http://www.w3.org/2000/svg";
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  svg.setAttribute("height", String(entries.offsetHeight));
+  /** @type {Map<string, { x: number, y: number }>} */
+  const at = new Map();
+  for (const el of /** @type {HTMLElement[]} */ ([...entries.children])) {
+    const version = el.dataset.version ?? "";
+    const col = lanes.column.get(version) ?? 0;
+    at.set(version, {
+      x: LANE_STEP / 2 + col * LANE_STEP,
+      y: el.offsetTop - entries.offsetTop + el.offsetHeight / 2,
+    });
+  }
+  for (const [from, to] of lanes.edges) {
+    const a = at.get(from);
+    const b = at.get(to);
+    if (!a || !b) continue;
+    const path = document.createElementNS(ns, "path");
+    // Down the child's column, then over to the ancestor in a bend.
+    const bend = Math.min(LANE_STEP, (b.y - a.y) / 2);
+    path.setAttribute(
+      "d",
+      a.x === b.x
+        ? `M ${String(a.x)} ${String(a.y)} L ${String(b.x)} ${String(b.y)}`
+        : `M ${String(a.x)} ${String(a.y)} L ${String(a.x)} ${String(b.y - bend)} Q ${String(a.x)} ${String(b.y)} ${String(b.x)} ${String(b.y)}`,
+    );
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "#a5b4fc");
+    path.setAttribute("stroke-width", "2");
+    path.dataset.from = from;
+    path.dataset.to = to;
+    svg.appendChild(path);
+  }
+  for (const [version, p] of at) {
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", String(p.x));
+    dot.setAttribute("cy", String(p.y));
+    dot.setAttribute("r", "4");
+    dot.setAttribute("fill", "#6366f1");
+    dot.dataset.version = version;
+    svg.appendChild(dot);
+  }
 }
 
 // latestGa: the highest GA of the entry's line (or null). A snapshot below it
@@ -987,6 +1138,7 @@ async function handleDeepLink() {
 // Initial load
 void checkDiscoveryAuth(async (user) => {
   currentUser = user;
+  producerRetired = await loadRetiredSystems();
   await loadAllProducers();
   await handleDeepLink();
 });

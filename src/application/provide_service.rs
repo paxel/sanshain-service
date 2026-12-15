@@ -9,7 +9,7 @@ use super::spec_service::{
     content_hash, extract_spec_version, normalize_spec_text, parse_spec_endpoints, resolve_stream,
 };
 use super::version_rules::{
-    check_compatibility, classify_change, diff_endpoints, ga_baseline, highest_ga_in_major,
+    check_compatibility, classify_change, diff_endpoints, ga_baseline_for, highest_ga_in_major,
     propose_maintenance_version, propose_version,
 };
 use super::webhook_service as webhooks;
@@ -359,6 +359,11 @@ pub async fn review_provide(
                 proposed: None,
             })
         }
+        Err(AppError::RuleConflict { message, rule }) => Ok(ProvideVerdict::Rejected {
+            rule,
+            message,
+            proposed: None,
+        }),
         Err(e) => Err(e),
     }
 }
@@ -459,6 +464,13 @@ async fn provide_spec_inner(
         return Err(AppError::ForbiddenWithReason(message));
     }
 
+    // san-1075: a retired system's identical re-provide answers as before
+    // but writes nothing (it would re-mark trunk), and anything else is
+    // refused below, after the no-op path.
+    let requested_dry_run = dry_run;
+    let retired = super::system_retirement_service::is_system_retired(repo, producername).await?;
+    let dry_run = dry_run || retired;
+
     tracing::debug!(
         "Providing {:?} {} for service '{}' as {} (dry_run: {})",
         api_type,
@@ -534,8 +546,10 @@ async fn provide_spec_inner(
     {
         // The no-op still counts as "provided": a snapshot a CI re-provides
         // every night is in active use and must not age out of the use-based
-        // expiry just because its content never changed.
-        if entry.stability == Stability::Snapshot && !dry_run {
+        // expiry just because its content never changed. A retired system's
+        // no-op counts too (san-1075): otherwise its snapshot ages out and the
+        // same build is refused as a change a month later.
+        if entry.stability == Stability::Snapshot && !requested_dry_run {
             repo.touch_spec_version_provided(entry.id, &now_iso())
                 .await?;
         }
@@ -585,6 +599,27 @@ async fn provide_spec_inner(
             harvested_subscriptions: harvest_results,
             stream,
         });
+    }
+
+    if retired {
+        let message = super::system_retirement_service::system_retired_message(producername);
+        record_version_rejection(
+            repo,
+            requested_dry_run,
+            VersionRejection {
+                username,
+                producername,
+                api_type,
+                version,
+                reason: super::system_retirement_service::SYSTEM_RETIRED,
+                message: &message,
+                proposed: None,
+            },
+        )
+        .await;
+        return Err(super::system_retirement_service::system_retired_error(
+            producername,
+        ));
     }
 
     match (&existing, stability) {
@@ -729,7 +764,8 @@ async fn provide_spec_inner(
     // when a Consumer "safely" repins within the major. A snapshot is held to
     // the same rule against the GA below it (san-1060), so the wrong number
     // is found while it can still be changed for free, not at promotion.
-    if let Some(baseline) = ga_baseline(&line, version)
+    let patch_lines = super::spec_service::patch_lines_enabled(repo).await?;
+    if let Some(baseline) = ga_baseline_for(&line, version, patch_lines)
         && version.major <= baseline.version.major
         && let Some(baseline_content) = repo.get_spec_content(baseline.id).await?
         && let Err(reason) = check_compatibility(api_type, &baseline_content, content)
@@ -1064,7 +1100,8 @@ async fn plan_provide_events(
     let audience = webhooks::EventAudience::producer(facts.producername);
     let published_to =
         webhooks::fan_out(repo, WebhookEventType::VersionPublished, audience).await?;
-    let baseline = ga_baseline(facts.line, facts.version);
+    let patch_lines = super::spec_service::patch_lines_enabled(repo).await?;
+    let baseline = ga_baseline_for(facts.line, facts.version, patch_lines);
     // The classification is a full diff against the previous GA — computed
     // only when a hook will actually see it.
     let compatibility = match (&baseline, facts.stability, published_to.is_empty()) {

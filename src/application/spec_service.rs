@@ -62,6 +62,23 @@ pub fn normalize_spec_text(content: &str) -> Cow<'_, str> {
 /// (ADR-0008) has run, so it never runs again.
 pub const SPEC_TEXT_NORMALIZED_SETTING: &str = "spec_text_normalized_at";
 
+/// The setting that says patch versions stay in their release branch and are
+/// never merged back (san-1072): `true` or absent.
+pub const PATCH_LINES_SETTING: &str = "patch_lines";
+
+/// Whether patch versions live on lines of their own (san-1072). Off until an
+/// admin switches it on; an unreadable stored value reads as off.
+pub async fn patch_lines_enabled(repo: &impl SpecRepository) -> Result<bool, AppError> {
+    Ok(repo.get_setting(PATCH_LINES_SETTING).await?.as_deref() == Some("true"))
+}
+
+/// Switches patch lines on or off for the whole instance (san-1072).
+pub async fn set_patch_lines(repo: &impl SpecRepository, enabled: bool) -> Result<(), AppError> {
+    repo.set_setting(PATCH_LINES_SETTING, if enabled { "true" } else { "false" })
+        .await?;
+    Ok(())
+}
+
 /// What the one-time normalization rewrote.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SpecTextNormalization {
@@ -902,8 +919,8 @@ mod tests {
     use super::*;
     // These exercise the pure version-rule helpers (now in version_rules).
     use super::super::version_rules::{
-        classify_change, diff_endpoints, ga_baseline, highest_ga_in_major,
-        propose_maintenance_version, propose_version,
+        ancestor_version, classify_change, diff_endpoints, ga_baseline, ga_baseline_for,
+        highest_ga_in_major, propose_maintenance_version, propose_version,
     };
     use crate::application::mock_repo::MockRepo;
 
@@ -1283,6 +1300,65 @@ components:
         let base = ga_baseline(&line, "1.4.0".parse().unwrap()).unwrap();
         assert_eq!(base.version.to_string(), "1.2.0");
         assert!(ga_baseline(&line, "1.0.0".parse().unwrap()).is_none());
+    }
+
+    #[test]
+    fn ancestors_run_straight_without_patch_lines() {
+        let v = |s: &str| -> SemVer { s.parse().unwrap() };
+        let line = ["2.5.0", "2.5.1", "2.5.2", "2.5.3", "2.6.0"].map(v);
+        assert_eq!(ancestor_version(line, v("2.6.0"), false), Some(v("2.5.3")));
+        assert_eq!(ancestor_version(line, v("2.5.2"), false), Some(v("2.5.1")));
+        assert_eq!(ancestor_version(line, v("2.5.0"), false), None);
+    }
+
+    #[test]
+    fn with_patch_lines_patches_and_minors_fork_from_the_dot_zero() {
+        let v = |s: &str| -> SemVer { s.parse().unwrap() };
+        let line = ["2.5.0", "2.5.1", "2.5.2", "2.6.0", "2.6.3", "3.0.0"].map(v);
+        assert_eq!(ancestor_version(line, v("2.5.2"), true), Some(v("2.5.1")));
+        assert_eq!(ancestor_version(line, v("2.5.1"), true), Some(v("2.5.0")));
+        assert_eq!(ancestor_version(line, v("2.6.0"), true), Some(v("2.5.0")));
+        assert_eq!(ancestor_version(line, v("3.0.0"), true), Some(v("2.6.0")));
+        assert_eq!(ancestor_version(line, v("2.6.3"), true), Some(v("2.6.0")));
+        // A patch with nothing below in its minor forks from the .0 below.
+        assert_eq!(ancestor_version(line, v("2.7.1"), true), Some(v("2.6.0")));
+        assert_eq!(ancestor_version(line, v("2.5.0"), true), None);
+    }
+
+    #[test]
+    fn with_patch_lines_the_check_skips_a_patch_trunk_never_had() {
+        let line = vec![
+            meta("2.5.0", Stability::Ga),
+            meta("2.5.1", Stability::Ga),
+            meta("2.6.0", Stability::Snapshot),
+        ];
+        let v = |s: &str| -> SemVer { s.parse().unwrap() };
+        let base = |version: &str, on: bool| {
+            ga_baseline_for(&line, v(version), on).map(|m| m.version.to_string())
+        };
+        assert_eq!(base("2.6.0", false).as_deref(), Some("2.5.1"));
+        assert_eq!(base("2.6.0", true).as_deref(), Some("2.5.0"));
+        assert_eq!(base("2.5.2", true).as_deref(), Some("2.5.1"));
+        assert_eq!(base("2.5.0", true), None);
+        // A snapshot ancestor is passed over to the GA further up.
+        let line = vec![
+            meta("1.0.0", Stability::Ga),
+            meta("1.1.0", Stability::Snapshot),
+        ];
+        assert_eq!(
+            ga_baseline_for(&line, v("1.2.0"), true).map(|m| m.version.to_string()),
+            Some("1.0.0".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn patch_lines_are_off_until_switched_on() {
+        let repo = MockRepo::new();
+        assert!(!patch_lines_enabled(&repo).await.unwrap());
+        set_patch_lines(&repo, true).await.unwrap();
+        assert!(patch_lines_enabled(&repo).await.unwrap());
+        set_patch_lines(&repo, false).await.unwrap();
+        assert!(!patch_lines_enabled(&repo).await.unwrap());
     }
 
     #[test]

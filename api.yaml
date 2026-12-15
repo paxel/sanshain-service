@@ -30,7 +30,7 @@ info:
     **Only the canonical names** `producername` and `consumername` are
     accepted; the 1.x aliases `servicename` and `clientname` are rejected as
     unknown fields like every other branch-era leftover.
-  version: "2.23.0"
+  version: "2.24.0"
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.txt
@@ -156,7 +156,10 @@ paths:
           description: |
             Rejected by the version rules. The body carries `proposed_version`,
             the next free version to publish as instead. Every rejection is
-            self-service — fix the version and republish.
+            self-service — fix the version and republish. Since 2.24.0 also
+            `rule: system_retired`, without `proposed_version`, when an
+            administrator retired the Producer: an identical re-provide is
+            still answered, every change is refused.
           content:
             application/json:
               example:
@@ -536,6 +539,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: |
+            The Consumer is retired (since 2.24.0, `rule: system_retired`): a require of
+            endpoints it already holds at this version is served, anything new is refused.
+            A live Consumer of a retired Producer is served with a `Sanshain-Warning`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
 
   /require/asyncapi:
     get:
@@ -663,6 +675,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: |
+            The Consumer is retired (since 2.24.0, `rule: system_retired`): a require of
+            endpoints it already holds at this version is served, anything new is refused.
+            A live Consumer of a retired Producer is served with a `Sanshain-Warning`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
 
   /require/grpc:
     get:
@@ -753,6 +774,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: |
+            The Consumer is retired (since 2.24.0, `rule: system_retired`): a require of
+            endpoints it already holds at this version is served, anything new is refused.
+            A live Consumer of a retired Producer is served with a `Sanshain-Warning`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
 
   /require-bundle:
     post:
@@ -830,6 +860,15 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
         "410":
           description: The pinned version deliberately lacks one or more requested endpoints.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: |
+            The Consumer is retired (since 2.24.0, `rule: system_retired`): a require of
+            endpoints it already holds at this version is served, anything new is refused.
+            A live Consumer of a retired Producer is served with a `Sanshain-Warning`.
           content:
             application/json:
               schema:
@@ -1528,7 +1567,7 @@ paths:
           content:
             application/json:
               example:
-                "version": "2.23.0"
+                "version": "2.24.0"
               schema:
                 type: object
                 properties:
@@ -1715,10 +1754,12 @@ components:
             Present only on a 409 refusing a Provide by the version rules.
         rule:
           type: string
-          enum: [immutable_ga, snapshot_on_ga, snapshot_owned, breaking_without_major]
+          enum: [immutable_ga, snapshot_on_ga, snapshot_owned, breaking_without_major, system_retired]
           description: |
             The version rule that refused the Provide (since 2.22.0). Present
-            only beside `proposed_version`. After `immutable_ga` or
+            beside `proposed_version`, and alone for `system_retired` (since
+            2.24.0: the system is retired, a Provide or Require that changes
+            something is refused). After `immutable_ga` or
             `breaking_without_major`, `POST /compatibility-report` with the
             same document lists every change that breaks.
 
@@ -2541,7 +2582,7 @@ components:
           description: The attempted Version.
         rule:
           type: string
-          enum: [immutable_ga, snapshot_on_ga, snapshot_owned, breaking_without_major, message_contract_conflict, ga_requires_releaser]
+          enum: [immutable_ga, snapshot_on_ga, snapshot_owned, breaking_without_major, message_contract_conflict, ga_requires_releaser, system_retired]
         message:
           type: string
         proposed_version:
@@ -2918,3 +2959,10 @@ components:
         scope_label:
           type: string
           description: The selected scope (`main`, a branch name, optionally with its instant); absent for `dev`.
+        retired:
+          type: array
+          items:
+            type: string
+          description: |
+            The retired systems by name (2.24.0). The graph leaves them out of the dev and
+            main views, except as a Producer a live Consumer still requires.

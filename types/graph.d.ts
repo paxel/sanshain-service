@@ -49,6 +49,8 @@ interface GraphEdge {
   missing_component?: boolean;
   topic_edge?: boolean;
   topic_unowned?: boolean;
+  /** The Producer is retired (san-1076): drawn in the warning colour. */
+  retired_target?: boolean;
   declared_channel?: boolean;
   /** The key of the edge a topic edge was made from, for the highlight flags. */
   flag_key?: string | null;
@@ -123,6 +125,8 @@ interface GraphReport {
   trunk_stale_before?: string | null;
   services_detailed?: ProducerSummary[];
   unrequired?: GraphScopeProducer[];
+  /** The retired systems, by name (san-1075). */
+  retired?: string[];
 }
 
 /** A report of which every part may be missing: what the helpers that guard each part take. */
@@ -142,6 +146,7 @@ interface GraphEdgeFlags {
   conflict: boolean;
   stale: boolean;
   dangling?: boolean;
+  retired?: boolean;
 }
 
 /** The provides and requires badges of one node (`graphNodeBadges`). */
@@ -213,6 +218,8 @@ interface Window {
   /** The instant asked for last, applied or still loading. */
   graphTimelineTarget?: string | null;
   graphTimelinePins: GraphPin[] | null;
+  /** The retired systems the current view marks (san-1076); empty in a branch view. */
+  graphRetiredNodes: Set<string>;
   graphTimelineDates: string[];
   /** What changed at each instant of `graphTimelineDates` (san-1067). */
   graphTimelineMarks: Record<string, GraphTimelineMark>;

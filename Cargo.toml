@@ -1,6 +1,6 @@
 [package]
 name = "sanshain_service"
-version = "2.23.0"
+version = "2.24.0"
 edition = "2024"
 license = "Apache-2.0"
 
@@ -63,6 +63,9 @@ socket2 = "0.6"
 # 0.13; its crypto is biscuit on ring, the provider rustls already uses here.
 openid = { version = "0.25", default-features = false, features = ["rustls"] }
 base64 = "0.23"
+# AES-256-GCM for the secrets stored with SANSHAIN_SECRET_KEY (san-1078): the
+# ring rustls already builds on, so no second crypto library.
+ring = "0.17"
 # Webhook deliveries (#47): the outbound POST and its HMAC-SHA256 signature.
 # Same reqwest spec as the dev-dependency below, so the two unify; hmac 0.13
 # is the digest-0.11 line sha2 0.11 is on.

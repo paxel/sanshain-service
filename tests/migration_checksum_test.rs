@@ -254,6 +254,10 @@ const SQLITE_MIGRATIONS: &[(&str, &str)] = &[
         "20261202000000_branch_system_context.sql",
         "8fef0faf1ee7151d478891a8d6b828840fe2525d1807840e5641289ebf55ce77",
     ),
+    (
+        "20261214000000_retired_systems.sql",
+        "45bed4a7c05aca01e7ea2192d6a7a028a01e0aa93c20a1ac3b1b426c0facbf63",
+    ),
 ];
 
 const POSTGRES_MIGRATIONS: &[(&str, &str)] = &[
@@ -460,6 +464,10 @@ const POSTGRES_MIGRATIONS: &[(&str, &str)] = &[
     (
         "20261202000000_branch_system_context.sql",
         "d47b85fdc95b524807f276e7a1fa5f9e376fe7eec0aa78c399c277c2ee17bc12",
+    ),
+    (
+        "20261214000000_retired_systems.sql",
+        "45bed4a7c05aca01e7ea2192d6a7a028a01e0aa93c20a1ac3b1b426c0facbf63",
     ),
 ];
 

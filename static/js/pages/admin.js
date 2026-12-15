@@ -7,7 +7,7 @@
 /* exported onSessionExpired, saveWebhookAllowedHosts, downloadDatabaseSnapshot, saveCacheConfig */
 /* exported clearCache, saveTrunkMaxAge, triggerTrunkCleanup, saveSnapshotMaxAge */
 /* exported saveTicketUrlTemplate, triggerSnapshotCleanup, saveDependencyMaxAge */
-/* exported saveBranchRules, testBranchRules, saveWeekStart */
+/* exported saveBranchRules, testBranchRules, saveWeekStart, savePatchLines, rotateSecretKey */
 /* exported triggerDependencyCleanup, toggleRegistration, toggleAutoApproveUsers, toggleGravatar */
 /* exported toggleDetailedErrors, grantRole, revokeRole, createGroup, removeGroupMember */
 /* exported addGroupRole, toggleUserChip, renameServiceAccount, approveUser, pasteSpecSubmit */
@@ -220,12 +220,14 @@ async function loadAll() {
   void loadTrunkMaxAge();
   void loadSnapshotMaxAge();
   if (can("manage_settings")) void loadWeekStart();
+  if (can("manage_settings")) void loadPatchLines();
   void loadTicketUrlTemplateSetting();
   void loadBranchRules();
   void loadDependencyMaxAge();
   void loadServices();
   void loadClients();
   void loadAutoApproveUsers();
+  if (can("manage_auth_config")) void loadSecretKeyState();
   if (can("manage_auth_config")) {
     void loadAuthConfig();
     void loadDetailedErrors();
@@ -624,6 +626,83 @@ async function saveWeekStart() {
     const res = await apiCall("/admin/settings/week-start", {
       method: "POST",
       body: { week_start: select.value },
+    });
+    result.textContent = res.ok ? "✓ Saved" : await errorMessage(res);
+    setTimeout(() => {
+      result.textContent = "";
+    }, 3000);
+  } catch {
+    // Nothing was saved, and the result line stays empty.
+  }
+}
+
+// san-1078: a red banner while the stored secrets cannot be read.
+/** @type {Record<string, string>} */
+const SECRET_KEY_PROBLEMS = {
+  missing:
+    "The stored secrets are sealed, but SANSHAIN_SECRET_KEY is not set. Directory and OIDC sign-in and webhook deliveries are stopped: set the key again and restart, or enter the LDAP and OIDC secrets again and rotate the webhook secrets.",
+  wrong:
+    "SANSHAIN_SECRET_KEY is not the key the stored secrets are sealed with. Directory and OIDC sign-in and webhook deliveries are stopped: put the right key back and restart, or enter the LDAP and OIDC secrets again and rotate the webhook secrets.",
+};
+
+async function loadSecretKeyState() {
+  const banner = /** @type {HTMLElement} */ (document.getElementById("secret-key-banner"));
+  try {
+    const res = await apiCall("/admin/secret-key");
+    if (!res.ok) return;
+    const { state } = /** @type {{ state: string }} */ (await res.json());
+    const problem = SECRET_KEY_PROBLEMS[state];
+    banner.textContent = problem ?? "";
+    banner.classList.toggle("hidden", !problem);
+  } catch {
+    // No banner without an answer.
+  }
+}
+
+// san-1079: seal the stored secrets with a new key, live.
+async function rotateSecretKey() {
+  const oldInput = /** @type {HTMLInputElement} */ (document.getElementById("secret-key-old"));
+  const newInput = /** @type {HTMLInputElement} */ (document.getElementById("secret-key-new"));
+  const result = /** @type {HTMLElement} */ (document.getElementById("secret-key-result"));
+  try {
+    const res = await apiCall("/admin/secret-key/rotation", {
+      method: "POST",
+      body: { old_key: oldInput.value, new_key: newInput.value },
+    });
+    if (res.ok) {
+      oldInput.value = "";
+      newInput.value = "";
+      result.textContent = "✓ Sealed with the new key";
+      void loadSecretKeyState();
+    } else {
+      result.textContent = await errorMessage(res);
+    }
+  } catch {
+    result.textContent = "The key could not be changed.";
+  }
+}
+
+// san-1072: patch versions that stay in their release branch.
+async function loadPatchLines() {
+  try {
+    const res = await apiCall("/admin/settings/patch-lines");
+    if (res.ok) {
+      const data = /** @type {{ enabled: boolean }} */ (await res.json());
+      /** @type {HTMLInputElement} */ (document.getElementById("patch-lines")).checked =
+        data.enabled;
+    }
+  } catch {
+    // The box stays unticked.
+  }
+}
+
+async function savePatchLines() {
+  const box = /** @type {HTMLInputElement} */ (document.getElementById("patch-lines"));
+  const result = /** @type {HTMLElement} */ (document.getElementById("patch-lines-result"));
+  try {
+    const res = await apiCall("/admin/settings/patch-lines", {
+      method: "POST",
+      body: { enabled: box.checked },
     });
     result.textContent = res.ok ? "✓ Saved" : await errorMessage(res);
     setTimeout(() => {
@@ -1411,7 +1490,12 @@ function refreshMaintainerPickers() {
       id: "maintainer-producer",
       placeholder: "Pick a Producer…",
       multiple: false,
-      options: () => maintainerData.map((p) => ({ value: p.producer, label: p.producer })),
+      options: () =>
+        maintainerData.map((p) => ({
+          value: p.producer,
+          label: p.producer,
+          faded: adminRetired.has(p.producer),
+        })),
       isSelected: (value) => value === maintainerProducer,
       onPick: (value) => {
         maintainerProducer = value;
@@ -1480,6 +1564,7 @@ async function loadMaintainers() {
     }
     const data = /** @type {MaintainerList} */ (await res.json());
     maintainerData = data.producers ?? [];
+    adminRetired = await loadRetiredSystems();
     refreshMaintainerPickers();
     renderMaintainers();
   } catch {
@@ -1875,6 +1960,9 @@ async function pasteSpecSubmit(dryRun) {
 // --- Services ---
 /** @type {ProducerSummary[]} */
 let adminServices = [];
+// san-1076: retired systems stay listed here, faded, so they can be deleted.
+/** @type {Set<string>} */
+let adminRetired = new Set();
 
 async function loadServices() {
   const list = /** @type {HTMLElement} */ (document.getElementById("services-list"));
@@ -1885,6 +1973,7 @@ async function loadServices() {
       return;
     }
     adminServices = /** @type {ProducerSummary[]} */ (await res.json());
+    adminRetired = await loadRetiredSystems();
     renderServices(adminServices);
   } catch {
     list.innerHTML = '<p class="text-sm text-red-500">Failed to load</p>';
@@ -1920,6 +2009,10 @@ function renderServices(services) {
     const svc = /** @type {string} */ (/** @type {unknown} */ (svcObj.name || svcObj));
     const div = document.createElement("div");
     div.className = "bg-slate-50 rounded-lg p-4 fade-in";
+    if (adminRetired.has(svc)) {
+      div.classList.add("opacity-50");
+      div.dataset.retired = "1";
+    }
     div.innerHTML = `
                     <div class="flex justify-between items-center">
                         <div class="flex items-center space-x-3">
@@ -2117,6 +2210,7 @@ async function loadClients() {
       return;
     }
     adminClients = /** @type {string[]} */ (await res.json());
+    adminRetired = await loadRetiredSystems();
     renderClients(adminClients);
   } catch {
     list.innerHTML = '<p class="text-sm text-red-500">Failed to load</p>';
@@ -2143,8 +2237,8 @@ function renderClients(clients) {
   list.innerHTML = clients
     .map(
       (c) => `
-                <div class="flex justify-between items-center bg-slate-50 px-4 py-2 rounded-lg fade-in">
-                    <span class="font-medium text-slate-800">${escapeHtml(c)}</span>
+                <div class="flex justify-between items-center bg-slate-50 px-4 py-2 rounded-lg fade-in${adminRetired.has(c) ? " opacity-50" : ""}"${adminRetired.has(c) ? ' data-retired="1"' : ""}>
+                    <span class="font-medium text-slate-800">${escapeHtml(c)}${adminRetired.has(c) ? ' <span class="text-[10px] text-amber-700 uppercase font-bold">retired</span>' : ""}</span>
                     <button data-click="confirmDeleteClient" data-needs="manage_consumers" data-click-args="${attrJson([c])}"
                         class="text-red-500 hover:text-red-700 text-sm">Delete</button>
                 </div>

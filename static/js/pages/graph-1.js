@@ -1072,7 +1072,11 @@ function initGraphFocusPicker() {
     multiple: true,
     options: () => {
       const extra = window.graphFocusTags.filter((t) => !graphFocusServices.includes(t));
-      return graphFocusServices.concat(extra).map((s) => ({ value: s, label: s }));
+      // san-1076: a retired system is faded.
+      const retired = new Set(lastGraphReport?.retired ?? []);
+      return graphFocusServices
+        .concat(extra)
+        .map((s) => ({ value: s, label: s, faded: retired.has(s) }));
     },
     isSelected: (value) => window.graphFocusTags.includes(value),
     onToggle: (value, checked) => {
@@ -1204,6 +1208,8 @@ function toggleGraphFsRail() {
 
 // b: the timeline bar shown or hidden, in and out of fullscreen.
 function toggleGraphTimelineBar() {
+  // Dev has no timeline (san-1080); the button says so and the key does nothing.
+  if (window.graphStreamView === "dev") return;
   const body = graphFsBody();
   if (body.dataset.graphTimelineHidden !== undefined) delete body.dataset.graphTimelineHidden;
   else body.dataset.graphTimelineHidden = "1";

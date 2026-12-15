@@ -18,7 +18,7 @@ info:
     listed in `SANSHAIN_ROOT_USERS` holds every permission.
 
     See [Roles and permissions](https://paxel.github.io/sanshain-service/operator/roles.html) for the concepts.
-  version: "2.23.0"
+  version: "2.24.0"
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.txt
@@ -125,6 +125,86 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /admin/secret-key:
+    get:
+      summary: "Read: secret-key"
+      x-permission: manage_auth_config
+      x-scope: global
+      description: |
+        Requires the `manage_auth_config` permission.
+
+        Where the stored secrets (LDAP bind password, OIDC client secret, webhook secrets) stand with
+        `SANSHAIN_SECRET_KEY`: `off` (no key, clear text), `ok`, `missing` (sealed, no key set) or
+        `wrong` (sealed with another key). With `missing` or `wrong`, directory and OIDC sign-in and
+        webhook deliveries stop until the right key is back or the secrets are entered again.
+      responses:
+        "200":
+          description: "`{\"state\": \"ok\"}`."
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /admin/secret-key/rotation:
+    post:
+      summary: "Rotate: secret-key"
+      x-permission: manage_auth_config
+      x-scope: global
+      description: |
+        Requires the `manage_auth_config` permission. Audited as `ROTATE_SECRET_KEY`.
+
+        Seals every stored secret with a new key, live. The operator puts the new key into
+        `SANSHAIN_SECRET_KEY` first; the admin sends the old and the new key. The old key is checked
+        against the check value. A restart reads the new key from the secret; a different key there
+        shows the wrong-key banner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [old_key, new_key]
+              properties:
+                old_key:
+                  type: string
+                  description: 32 bytes as 64 hex characters or in base64.
+                new_key:
+                  type: string
+                  description: 32 bytes as 64 hex characters or in base64.
+      responses:
+        "200":
+          description: "Re-sealed: `{\"state\": \"ok\"}`."
+        "400":
+          description: A key is malformed, or the old key is not the one the secrets are sealed with.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: Nothing is sealed yet; set the key and restart instead.
           content:
             application/json:
               schema:
@@ -1559,6 +1639,104 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+  /admin/systems/retired:
+    get:
+      summary: "Read: systems/retired"
+      x-permission: any-signed-in
+      x-scope: global
+      description: |
+        Any signed-in caller.
+
+        Every retired system (san-1075), sorted by name:
+        `{"retired": [{"name", "retired_at", "retired_by"}]}`.
+      responses:
+        "200":
+          description: The retired systems.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /admin/systems/{name}/retirement:
+    post:
+      summary: "Create: systems/name/retirement"
+      x-permission: manage_producers
+      x-scope: producer
+      description: |
+        Requires the `manage_producers` permission, **or** maintainership of the Producer named in the path.
+
+        Retire system (san-1075): retires the system by name, both its roles. Its own open trunk
+        pins and its trunk member versions close (history stays); sanshain-branches keep it as
+        recorded. From then on its calls that change nothing are answered as before, removals
+        (retiring an API type, dropping a dependency) stay allowed, and every other change is
+        refused with `409` and rule `system_retired`. A live Consumer that requires it is served
+        with a `Sanshain-Warning`. Audited as `RETIRE_SYSTEM`. Answers
+        `{"retired": name, "changed": bool}`; a second retire changes nothing. A name that is only
+        a Consumer has no maintainer, so only the global permission retires it.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Retired.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: Neither a Producer nor a Consumer of that name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+    delete:
+      summary: "Delete: systems/name/retirement"
+      x-permission: manage_producers
+      x-scope: producer
+      description: |
+        Requires the `manage_producers` permission, **or** maintainership of the Producer named in the path.
+
+        Un-retire a system (san-1075). Its trunk pins and marks come back with its next trunk
+        build. Audited as `UNRETIRE_SYSTEM`. Answers `{"unretired": name}`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Un-retired.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: The system is not retired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
   /admin/systems/{name}/information:
     delete:
       summary: "Delete: systems/name/information"
@@ -2471,7 +2649,9 @@ paths:
       description: |
         Any signed-in caller.
 
-        One Producer's version lines, optionally narrowed with an `api_type` query parameter.
+        One Producer's version lines, optionally narrowed with an `api_type` query parameter. Each
+        entry names the version of its line it descends from in `ancestor` (absent for the first),
+        by the patch lines setting (`/admin/settings/patch-lines`).
       parameters:
         - name: name
           in: path
@@ -3722,6 +3902,62 @@ paths:
       responses:
         "200":
           description: Success.
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /admin/settings/patch-lines:
+    get:
+      summary: "Read: settings/patch-lines"
+      x-permission: manage_settings
+      x-scope: global
+      description: |
+        Requires the `manage_settings` permission.
+
+        Whether patch versions stay in their release branch and are never merged back (off until set).
+        With it on, a patch `X.Y.Z` descends from the highest `X.Y.z` below it and a `.0` from the
+        highest `.0` below it; the provide check, the compatibility report and `review_spec` compare a
+        version with its nearest GA ancestor instead of the highest GA below it.
+      responses:
+        "200":
+          description: "`{\"enabled\": false}`."
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Signed in, but without what this endpoint requires.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+    post:
+      summary: "Create or run: settings/patch-lines"
+      x-permission: manage_settings
+      x-scope: global
+      description: |
+        Requires the `manage_settings` permission.
+
+        Body `{"enabled": true}` switches patch lines on, `false` off. Audited as `SET_PATCH_LINES`.
+      responses:
+        "200":
+          description: "The stored value, `{\"enabled\": true}`."
+        "400":
+          description: Not a boolean.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not signed in.
           content:

@@ -7,6 +7,12 @@
 </p>
 
 <h2 id="when">When it runs</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.24.0</p>
+  <ul>
+    <li>With the <a href="#when">patch lines</a> setting on, a version is compared with its nearest GA ancestor; a patch that was never merged back no longer refuses trunk's next minor.</li>
+  </ul>
+</div>
 <ul>
   <li>
     <strong>A GA provide</strong> is compared with the highest GA of the same Producer and API type
@@ -16,6 +22,15 @@
   <li>
     <strong>A snapshot provide</strong> is held to the same rule since 2.22.0, against the same GA
     below it. The wrong number is found while it can still change for free, not at promotion.
+  </li>
+  <li>
+    <strong>Patch lines</strong> (2.24.0, an admin setting, off by default): where patches are
+    released from a release branch and never merged back, a patch <code>X.Y.Z</code> descends from
+    the highest <code>X.Y.z</code> below it and a <code>.0</code> from the highest <code>.0</code>
+    below it. A provide is then compared with its nearest GA ancestor instead of the highest GA
+    below: with 2.5.0, 2.5.1 (a patch that added an endpoint) and trunk at 2.6.0, the 2.6.0 is
+    compared with 2.5.0, so the endpoint only 2.5.1 has does not count as removed
+    (<a href="../operator/administration.html#patch-lines">Settings</a>).
   </li>
   <li>
     <strong>A new major</strong> is never compared: breaking is what a major is for.

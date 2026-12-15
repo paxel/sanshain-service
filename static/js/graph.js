@@ -220,6 +220,8 @@ window.graphScopePeriphery = null;
 // subscriptions at the timeline position (GET /admin/graph/scope), fetched per
 // view and instant like the periphery.
 window.graphScopeData = null;
+// san-1076: the retired systems the current view marks with a skull.
+window.graphRetiredNodes = new Set();
 
 // A Peripheral Resource node (or a missing component, ADR-0010) is keyed by
 // its full Backstage ref; it is shown as `name`, or `namespace/name` outside
@@ -390,6 +392,7 @@ function graphEdgeFlags(report, latestGaMap, trunkVersionMap) {
         stale: false,
       });
     const f = /** @type {GraphEdgeFlags} */ (flags.get(key));
+    if (d.retired_target) f.retired = true;
     // Harvested subscriptions (#6) are version-less consumer edges: no version
     // to be outdated/behind, and no last_required_at to be stale. Skip the
     // version-based classification for them.
@@ -1054,9 +1057,32 @@ function getFilteredReport(report) {
     });
   });
 
+  // san-1076: dev and main leave a retired system out, except as a Producer
+  // a live Consumer still requires: that edge and node are drawn as a
+  // warning. A sanshain-branch, and main at a past instant, show it as
+  // recorded: retirement is today's state.
+  /** @type {Set<string>} */
+  const retired =
+    window.graphStreamView === "branch" || window.graphTimelineAt
+      ? new Set()
+      : new Set(report.retired ?? []);
+  window.graphRetiredNodes = new Set();
+  if (retired.size > 0) {
+    deps = deps
+      .filter((d) => !retired.has(d.client))
+      .map((d) => {
+        if (!retired.has(d.service)) return d;
+        window.graphRetiredNodes.add(d.service);
+        return { ...d, retired_target: true };
+      });
+    missing = (missing ?? []).filter((m) => !retired.has(m.client));
+  }
+
   // The "(unrequired)" box, decided on the scope's unfiltered edges; the
   // filters below then narrow its members on their own terms.
-  let unrequired = graphUnrequiredMembers(window.graphScopeData?.producers, deps);
+  let unrequired = graphUnrequiredMembers(window.graphScopeData?.producers, deps).filter(
+    (p) => !retired.has(p.name),
+  );
 
   // 1. Circular dependencies filter
   if (window.graphRedrawMode === "circular") {
@@ -1459,6 +1485,22 @@ function syncTimelineControls() {
   }
 }
 
+// The rail's Timeline button (san-1080): dev has no timeline, so there the
+// button is disabled and says why instead of toggling a bar that stays hidden.
+/** @param {boolean} enabled */
+function setGraphTimelineButton(enabled) {
+  const button = /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("graph-timeline-button")
+  );
+  if (!button) return;
+  const label = enabled
+    ? "Timeline bar shown or hidden (b)"
+    : "dev has no timeline: switch to main or a branch";
+  button.disabled = !enabled;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
 // Fetch the change dates of the view within the range and redraw the
 // controls. A newer view switch, range change or position (a newer token)
 // wins over this one.
@@ -1466,6 +1508,7 @@ async function refreshTimeline(token = window._graphTimelineToken) {
   const row = document.getElementById("graph-timeline-row");
   if (!row) return;
   const view = window.graphStreamView;
+  setGraphTimelineButton(view !== "dev");
   if (view === "dev") {
     row.classList.add("hidden");
     window.graphTimelineAt = null;
@@ -1945,6 +1988,34 @@ function graphDetectCycles(adjMap) {
 }
 
 // ── Islands and the "(unrequired)" box ──────────────────────────────
+
+// Where an edge meets its two nodes: on the side of each node that faces the
+// other along the rank axis (top/bottom for TB, left/right for LR), shifted
+// along the flow axis so the edges in and out of a node do not overlap
+// (66% of the side at the start, 33% at the end). The service view and the
+// domain view (san-1082) draw their edges from these points.
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} nv the edge's source node
+ * @param {{ x: number, y: number, width: number, height: number }} nw the edge's target node
+ * @param {boolean} isLR
+ * @returns {[dagre.Point, dagre.Point]}
+ */
+function graphAnchorEdgePoints(nv, nw, isLR) {
+  const F = isLR ? "y" : "x";
+  const R = isLR ? "x" : "y";
+  const vIsBefore = nv[R] <= nw[R];
+  const p0 = { x: nv.x, y: nv.y };
+  const p1 = { x: nw.x, y: nw.y };
+  const vRExtent = isLR ? nv.width : nv.height;
+  const wRExtent = isLR ? nw.width : nw.height;
+  const vFExtent = isLR ? nv.height : nv.width;
+  const wFExtent = isLR ? nw.height : nw.width;
+  p0[R] += vIsBefore ? vRExtent / 2 : -vRExtent / 2;
+  p1[R] += vIsBefore ? -wRExtent / 2 : wRExtent / 2;
+  p0[F] += (0.66 - 0.5) * vFExtent;
+  p1[F] += (0.33 - 0.5) * wFExtent;
+  return [p0, p1];
+}
 
 // Cubic Bezier control points of an edge from p0 to p1, rank-axis aware.
 //  - Normal cross-rank edges: control points pulled along the rank axis (Y in
@@ -2695,27 +2766,7 @@ function renderCustomGraph(report, svgElement, direction) {
   // rank-axis border of each node (top/bottom for TB, left/right for LR).
   /** @param {dagre.Edge} e */
   const anchorEdge = (e) => {
-    const edgeData = g.edge(e);
-    const nv = g.node(e.v);
-    const nw = g.node(e.w);
-    const vIsBefore = nv[R] <= nw[R];
-    const p0 = { x: nv.x, y: nv.y };
-    const p1 = { x: nw.x, y: nw.y };
-
-    const vRExtent = isLR ? nv.width : nv.height;
-    const wRExtent = isLR ? nw.width : nw.height;
-    const vFExtent = isLR ? nv.height : nv.width;
-    const wFExtent = isLR ? nw.height : nw.width;
-
-    // Anchor on the rank-axis border of each node
-    p0[R] += vIsBefore ? vRExtent / 2 : -vRExtent / 2;
-    p1[R] += vIsBefore ? -wRExtent / 2 : wRExtent / 2;
-
-    // Offset along flow axis (F) to reduce overlap (66% start -> 33% end)
-    p0[F] += (0.66 - 0.5) * vFExtent;
-    p1[F] += (0.33 - 0.5) * wFExtent;
-
-    edgeData.points = [p0, p1];
+    g.edge(e).points = graphAnchorEdgePoints(g.node(e.v), g.node(e.w), isLR);
   };
   g.edges().forEach(anchorEdge);
 
@@ -3095,6 +3146,11 @@ function renderCustomGraph(report, svgElement, direction) {
       edgeWidth = "2";
       dashArray = "6 3";
       markerEnd = "url(#arrow-orange)";
+    } else if (hFlags?.retired) {
+      // san-1076: the Producer is retired; this Consumer must move off it.
+      edgeColor = "#b45309";
+      edgeWidth = "3";
+      markerEnd = "url(#arrow-orange)";
     } else if (hFlags?.dangling) {
       // The pinned version no longer exists (deleted); heals on re-provide.
       // Ranked above the messaging shapes below: those describe how an edge is
@@ -3147,6 +3203,7 @@ function renderCustomGraph(report, svgElement, direction) {
     path.dataset.conflict = hFlags?.conflict ? "1" : "0";
     path.dataset.stale = hFlags?.stale ? "1" : "0";
     path.dataset.dangling = hFlags?.dangling ? "1" : "0";
+    path.dataset.retired = hFlags?.retired ? "1" : "0";
     path.dataset.baseStroke = edgeColor;
     path.dataset.baseWidth = edgeWidth;
     if (dashArray) path.setAttribute("stroke-dasharray", dashArray);
@@ -3248,6 +3305,21 @@ function renderCustomGraph(report, svgElement, direction) {
       rect.setAttribute("stroke-dasharray", "6 3");
     else if (isPeripheralNode) rect.setAttribute("stroke-dasharray", "4 3");
     group.appendChild(rect);
+
+    // san-1076: a retired Producer a live Consumer still requires.
+    if (window.graphRetiredNodes.has(node)) {
+      group.dataset.retired = "1";
+      const skull = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      skull.setAttribute("x", String(cx + hw - 10));
+      skull.setAttribute("y", String(cy - hh + 14));
+      skull.setAttribute("font-size", "13");
+      skull.setAttribute("text-anchor", "middle");
+      skull.textContent = "☠";
+      const tip = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      tip.textContent = "Retired: its Consumers must move off it";
+      skull.appendChild(tip);
+      group.appendChild(skull);
+    }
 
     // Top-left "!" for a missing service.
     if (isMissingService) {

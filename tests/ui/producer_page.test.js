@@ -162,3 +162,141 @@ test("what the builds said about a system can be cleared", async ({ page }) => {
   await clear.click();
   await expect(clear).toHaveCount(0);
 });
+
+/** @param {string} version @param {string} stability @param {string | null} ancestor */
+const entry = (version, stability, ancestor) => ({
+  api_type: "openapi",
+  version,
+  stability,
+  provided_by: "ci",
+  updated_at: "2026-12-01T00:00:00Z",
+  endpoint_count: 1,
+  ancestor,
+});
+
+test("patch lines fork like a git graph beside the versions (san-1073)", async ({ page }) => {
+  await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        entry("2.6.0", "snapshot", "2.5.0"),
+        entry("2.5.1", "ga", "2.5.0"),
+        entry("2.5.0", "ga", null),
+      ]),
+    }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  const lanes = page.locator("svg.version-lanes");
+  await expect(lanes.locator("circle")).toHaveCount(3, { timeout: 10000 });
+  const x = (/** @type {string} */ v) =>
+    lanes.locator(`circle[data-version="${v}"]`).getAttribute("cx");
+  // 2.6.0 and the patch 2.5.1 sit on lanes of their own and both lead to 2.5.0.
+  expect(await x("2.6.0")).toBe(await x("2.5.0"));
+  expect(await x("2.5.1")).not.toBe(await x("2.5.0"));
+  await expect(lanes.locator('path[data-from="2.6.0"][data-to="2.5.0"]')).toHaveCount(1);
+  await expect(lanes.locator('path[data-from="2.5.1"][data-to="2.5.0"]')).toHaveCount(1);
+});
+
+test("without patch lines the versions run on one lane (san-1073)", async ({ page }) => {
+  await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        entry("2.6.0", "snapshot", "2.5.1"),
+        entry("2.5.1", "ga", "2.5.0"),
+        entry("2.5.0", "ga", null),
+      ]),
+    }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  const lanes = page.locator("svg.version-lanes");
+  await expect(lanes.locator("circle")).toHaveCount(3, { timeout: 10000 });
+  const xs = await lanes
+    .locator("circle")
+    .evaluateAll((dots) => dots.map((d) => d.getAttribute("cx")));
+  expect(new Set(xs).size).toBe(1);
+  await expect(lanes.locator("path")).toHaveCount(2);
+});
+
+test("the diff picker starts on the newest version and its ancestor (san-1074)", async ({
+  page,
+}) => {
+  const versions = [
+    entry("2.6.0", "snapshot", "2.5.0"),
+    entry("2.5.1", "ga", "2.5.0"),
+    entry("2.5.0", "ga", null),
+  ];
+  const restore = await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(versions) }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  await expect(page.locator('select[data-diff-side="to"]')).toHaveValue("2.6.0", {
+    timeout: 10000,
+  });
+  await expect(page.locator('select[data-diff-side="from"]')).toHaveValue("2.5.0");
+  await restore();
+
+  // Without an ancestor the second-newest is the start, as before.
+  versions[0] = entry("2.6.0", "snapshot", null);
+  await onPath(page, `/admin/producers/${SERVICE}/versions`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(versions) }),
+  );
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  await expect(page.locator('select[data-diff-side="from"]')).toHaveValue("2.5.1", {
+    timeout: 10000,
+  });
+});
+
+/** Answers `GET /admin/systems/retired` with `names`. @param {import("@playwright/test").Page} page @param {string[]} names */
+const retiredAre = (page, names) =>
+  onPath(page, "/admin/systems/retired", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        retired: names.map((name) => ({
+          name,
+          retired_at: "2026-12-14T00:00:00Z",
+          retired_by: "root",
+        })),
+      }),
+    }),
+  );
+
+test("a retired producer is hidden until Show retired, then faded (san-1076)", async ({ page }) => {
+  await retiredAre(page, [SERVICE]);
+  await page.goto("/producers.html");
+  // The list load clears the search box: type only once it is shown.
+  const list = page.locator("#services-list");
+  await expect(list.locator(".animate-pulse")).toHaveCount(0);
+  await expect(list).not.toContainText("Loading services");
+  await page.locator("#service-search").fill(SERVICE);
+  await expect(page.getByText(SERVICE, { exact: true })).toHaveCount(0);
+  await page.locator("#show-retired").check();
+  await expect(page).toHaveURL(/retired=1/);
+  const card = page.locator('#services-list [data-retired="1"]');
+  await expect(card).toContainText(SERVICE);
+  await expect(card).toHaveClass(/opacity-50/);
+  // The choice is kept in the address.
+  await page.reload();
+  await expect(page.locator("#show-retired")).toBeChecked();
+});
+
+test("the producer page retires and un-retires its system (san-1076)", async ({ page }) => {
+  /** @type {string[]} */
+  const calls = [];
+  await onPath(page, `/admin/systems/${SERVICE}/retirement`, async (route) => {
+    calls.push(route.request().method());
+    await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto(`/producers.html?service=${SERVICE}`);
+  const live = page.locator('[data-retirement="live"] [data-retire-system="retire"]');
+  await expect(live).toBeVisible({ timeout: 10000 });
+  await retiredAre(page, [SERVICE]);
+  await live.click();
+  await expect(page.locator('[data-retirement="retired"]')).toContainText("is retired");
+  await page.locator('[data-retire-system="unretire"]').click();
+  await expect.poll(() => calls).toEqual(["POST", "DELETE"]);
+});

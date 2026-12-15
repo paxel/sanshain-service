@@ -216,10 +216,13 @@ function renderDomainGraph(report, svgElement, direction) {
     const marker = graphDomainSvg("marker", {
       id: `domain-arrow-${String(i)}`,
       viewBox: "0 0 10 10",
-      refX: 9,
+      // The tip on the target's border, one size whatever the stroke width
+      // (san-1082): a stroke-scaled head overshot the box on thick edges.
+      refX: 10,
       refY: 5,
-      markerWidth: 7,
-      markerHeight: 7,
+      markerUnits: "userSpaceOnUse",
+      markerWidth: 12,
+      markerHeight: 12,
       orient: "auto-start-reverse",
     });
     marker.appendChild(graphDomainSvg("path", { d: "M0,0 L10,5 L0,10 z", fill: s.color }));
@@ -230,16 +233,14 @@ function renderDomainGraph(report, svgElement, direction) {
   svgElement.appendChild(mainG);
 
   for (const e of edges) {
-    const points = g.edge(e.from, e.to).points ?? [];
-    if (points.length < 2) continue;
     // A level is an index into the severities.
     const severity = /** @type {{ name: string, color: string }} */ (
       GRAPH_DOMAIN_SEVERITIES[e.level]
     );
-    // The same curve as the service view's arrows (san-1069): from the first
-    // point dagre gives to the last, bent along the rank axis.
-    const p0 = /** @type {dagre.Point} */ (points[0]);
-    const p1 = /** @type {dagre.Point} */ (points[points.length - 1]);
+    // The same edge as the service view's (san-1069, san-1082): from the side
+    // of the source facing the target to the facing side of the target, bent
+    // along the rank axis.
+    const [p0, p1] = graphAnchorEdgePoints(g.node(e.from), g.node(e.to), isLR);
     const { c1, c2 } = graphEdgeControls(p0, p1, isLR ? "y" : "x", isLR ? "x" : "y");
     const d = `M ${String(p0.x)} ${String(p0.y)} C ${String(c1.x)} ${String(c1.y)}, ${String(c2.x)} ${String(c2.y)}, ${String(p1.x)} ${String(p1.y)}`;
     const path = graphDomainSvg("path", {
@@ -255,7 +256,11 @@ function renderDomainGraph(report, svgElement, direction) {
     path.dataset.count = String(e.count);
     path.dataset.severity = severity.name;
     mainG.appendChild(path);
-    const mid = /** @type {dagre.Point} */ (points[Math.floor(points.length / 2)]);
+    // The count sits halfway along the curve.
+    const mid = {
+      x: (p0.x + 3 * c1.x + 3 * c2.x + p1.x) / 8,
+      y: (p0.y + 3 * c1.y + 3 * c2.y + p1.y) / 8,
+    };
     const label = graphDomainSvg(
       "text",
       {

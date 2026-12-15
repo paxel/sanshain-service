@@ -7,21 +7,6 @@
   service is in <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a>. The Since line of
   each option names the client version an option arrived in.
 </p>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.23.0</p>
-  <ul>
-    <li>
-      sanshain-conan 2.9.0: the <code>compatibility</code> command prints Sanshain's compatibility
-      report for every spec a provide would send, without providing, and exits 1 when a provide
-      would be refused (<a href="#commands">Commands</a>).
-    </li>
-    <li>
-      sanshain-conan 2.9.0: a provide refused with rule <code>breaking_without_major</code> or
-      <code>immutable_ga</code> prints the same report after the error
-      (<a href="#failure-modes">Failure modes</a>).
-    </li>
-  </ul>
-</div>
 
 <h2 id="install">Install</h2>
 <p>Install the package from PyPI into the same Python environment Conan runs in:</p>
@@ -1378,4 +1363,4 @@ SANSHAIN_SET_AREA=payments SANSHAIN_SET_ID=REQ-42 sanshain-conan provide</code><
   A trunk build can push the catalog with <code>SANSHAIN_TRUNK=true sanshain-conan catalog</code>.
 </p>
 
-<p class="checked">Checked against v2.23.0 and sanshain-conan 2.9.0.</p>
+<p class="checked">Checked against v2.24.0 and sanshain-conan 2.9.0.</p>
