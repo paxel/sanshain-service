@@ -37,6 +37,7 @@ const POST_2_0_MIGRATIONS: &[&str] = &[
     "20261126000001_require_sets.sql",
     "20261126000002_product_snapshots.sql",
     "20261202000000_branch_system_context.sql",
+    "20261214000000_retired_systems.sql",
 ];
 
 /// Apply every SQLite migration file older than the 2.0 rework, in order —
