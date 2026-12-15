@@ -268,6 +268,10 @@ const retiredAre = (page, names) =>
 test("a retired producer is hidden until Show retired, then faded (san-1076)", async ({ page }) => {
   await retiredAre(page, [SERVICE]);
   await page.goto("/producers.html");
+  // The list load clears the search box: type only once it is shown.
+  const list = page.locator("#services-list");
+  await expect(list.locator(".animate-pulse")).toHaveCount(0);
+  await expect(list).not.toContainText("Loading services");
   await page.locator("#service-search").fill(SERVICE);
   await expect(page.getByText(SERVICE, { exact: true })).toHaveCount(0);
   await page.locator("#show-retired").check();

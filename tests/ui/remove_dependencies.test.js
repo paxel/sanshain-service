@@ -116,6 +116,8 @@ test("a retired Consumer is hidden until Show retired, and its page says so (san
       }),
   );
   await page.goto("/consumers.html");
+  // The list load clears the search box: type only once it is shown.
+  await expect(page.locator("#clients-list")).not.toContainText("Loading consumers");
   await page.locator("#client-search").fill(CONSUMER);
   await expect(page.locator("#clients-list [data-client-name]")).toHaveCount(0);
   await page.locator("#show-retired").check();
