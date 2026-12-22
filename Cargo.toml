@@ -42,7 +42,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", features = ["std", "clock"], default-features = false }
 sqlx = { version = "0.9", default-features = false, features = [ "runtime-tokio", "tls-rustls", "sqlite", "postgres", "migrate", "json" ] }
 openapiv3 = "2.2"
-serde-saphyr = "2"
+serde-saphyr = "3"
 tower-http = { version = "0.7", features = ["cors", "fs", "set-header", "trace", "compression-gzip", "decompression-gzip"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
@@ -61,7 +61,7 @@ url = "2"
 socket2 = "0.6"
 # OIDC human login. rustls through reqwest
 # 0.13; its crypto is biscuit on ring, the provider rustls already uses here.
-openid = { version = "0.25", default-features = false, features = ["rustls"] }
+openid = { version = "0.26", default-features = false, features = ["rustls"] }
 base64 = "0.23"
 # AES-256-GCM for the secrets stored with SANSHAIN_SECRET_KEY (san-1078): the
 # ring rustls already builds on, so no second crypto library.
@@ -84,8 +84,8 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 # Streams the SQLite snapshot file (#50) without buffering it in memory.
 tokio-util = { version = "0.7", features = ["io"] }
 axum-prometheus = "0.10"
-metrics = "0.24"
-metrics-exporter-prometheus = "0.18"
+metrics = "0.25"
+metrics-exporter-prometheus = "0.19"
 sysinfo = "0.40"
 moka = { version = "0.12", features = ["future"] }
 thiserror = "2"
