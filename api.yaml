@@ -1759,7 +1759,8 @@ components:
             The version rule that refused the Provide (since 2.22.0). Present
             beside `proposed_version`, and alone for `system_retired` (since
             2.24.0: the system is retired, a Provide or Require that changes
-            something is refused). After `immutable_ga` or
+            something is refused; since 2.25.0 differing system annotations
+            count as a change). After `immutable_ga` or
             `breaking_without_major`, `POST /compatibility-report` with the
             same document lists every change that breaks.
 

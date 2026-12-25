@@ -517,6 +517,9 @@ async fn provide_spec_inner(
     let (harvest_inputs, harvest_results) = if harvest_asyncapi {
         match plan_subscription_harvest(repo, content, stability).await {
             Ok(planned) => planned,
+            // san-1085: a retired system writes nothing, so its harvest cannot
+            // matter; the answer is the no-op or `system_retired` below.
+            Err(_) if retired => (Vec::new(), Vec::new()),
             Err(e) => {
                 record_contract_rejection(
                     repo,

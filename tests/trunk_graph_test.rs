@@ -2976,6 +2976,55 @@ async fn a_retired_system_answers_what_changes_nothing_and_refuses_the_rest() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// san-1085: a retired system's system annotations are a change like any
+/// other: identical ones pass, others are refused under `system_retired`.
+#[tokio::test]
+async fn a_retired_systems_annotations_are_refused_when_they_change() {
+    let ctx = setup().await;
+    let owner = |team: &str| json!([{ "scope": "system", "name": "owner", "value": team }]);
+    let (status, body) = provide_with(
+        &ctx,
+        "legacy",
+        "snapshot",
+        &spec("1.0.0"),
+        &[("annotations", owner("team-a"))],
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let (status, _, body) = send(&ctx, "POST", "/admin/systems/legacy/retirement", None).await;
+    assert_eq!(status, StatusCode::OK, "got: {body}");
+
+    let (status, body) = provide_with(
+        &ctx,
+        "legacy",
+        "snapshot",
+        &spec("1.0.0"),
+        &[("annotations", owner("team-a"))],
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let (status, body) = provide_with(
+        &ctx,
+        "legacy",
+        "snapshot",
+        &spec("1.0.0"),
+        &[("annotations", owner("team-b"))],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["rule"], json!("system_retired"));
+    // The dry run says the same.
+    let (status, body) = provide_with(
+        &ctx,
+        "legacy",
+        "snapshot",
+        &spec("1.0.0"),
+        &[("annotations", owner("team-b")), ("dry_run", json!(true))],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
 #[tokio::test]
 async fn retire_and_unretire_are_audited() {
     let ctx = setup().await;
