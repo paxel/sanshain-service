@@ -312,7 +312,8 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   service starts, those three stop, `/admin/secret-key` state + admin banner; Ok/Off again only
   once every stored secret opens (san-1084). Rotation (san-1079): `POST /admin/secret-key/rotation
   {old_key,new_key}` (`manage_auth_config`, audited), live reseal; secret writes hold
-  `lock_secret_writes`.
+  `lock_secret_writes`. By restart (san-1086): `SANSHAIN_SECRET_KEY_OLD[_FILE]` beside the new key
+  (`init_secret_key_rotating`); old without new is always Wrong.
 - Every `/admin/*` route declares a `RouteGuard` (Authenticated, Global, Producer, Product; test
   in `src/lib.rs`).
 - Code: `src/domain/permissions.rs`, `src/application/authz.rs`, `auth_service.rs`,

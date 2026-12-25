@@ -60,27 +60,28 @@ fn database_url(configured: Option<String>) -> String {
         .unwrap_or_else(|| "sqlite:sanshain.db?mode=rwc".into())
 }
 
-/// The cipher of `SANSHAIN_SECRET_KEY`, or of the file `SANSHAIN_SECRET_KEY_FILE`
-/// names (san-1078); `None` when neither is set. Messages never repeat the key.
-fn read_secret_key()
--> Result<Option<std::sync::Arc<dyn sanshain_service::domain::ports::SecretCipher>>, String> {
-    let text = match (
-        std::env::var("SANSHAIN_SECRET_KEY").ok(),
-        std::env::var("SANSHAIN_SECRET_KEY_FILE").ok(),
-    ) {
+/// The cipher of the key `value` of the variable `name`, or in the file
+/// `path` of `<name>_FILE` (san-1078: `SANSHAIN_SECRET_KEY`; san-1086:
+/// `SANSHAIN_SECRET_KEY_OLD`); `None` when neither is set. Messages never
+/// repeat the key.
+fn read_secret_key(
+    name: &str,
+    value: Option<String>,
+    path: Option<String>,
+) -> Result<Option<std::sync::Arc<dyn sanshain_service::domain::ports::SecretCipher>>, String> {
+    let file = format!("{name}_FILE");
+    let text = match (value, path) {
         (Some(_), Some(_)) => {
-            return Err(
-                "Set SANSHAIN_SECRET_KEY or SANSHAIN_SECRET_KEY_FILE, not both".to_string(),
-            );
+            return Err(format!("Set {name} or {file}, not both"));
         }
         (Some(key), None) => key,
         (None, Some(path)) => std::fs::read_to_string(&path)
-            .map_err(|e| format!("SANSHAIN_SECRET_KEY_FILE '{path}' cannot be read: {e}"))?,
+            .map_err(|e| format!("{file} '{path}' cannot be read: {e}"))?,
         (None, None) => return Ok(None),
     };
     let cipher =
         sanshain_service::infrastructure::secret_cipher::AesGcmCipher::from_key_text(&text)
-            .map_err(|e| format!("SANSHAIN_SECRET_KEY: {e}"))?;
+            .map_err(|e| format!("{name}: {e}"))?;
     Ok(Some(std::sync::Arc::new(cipher)))
 }
 
@@ -342,14 +343,27 @@ pub async fn main() {
     // san-1078: the key the stored secrets are sealed with. An unusable key
     // stops the start like every invalid value; a missing or wrong one does
     // not (directory and OIDC sign-in and webhooks wait, the admin page says why).
-    let secret_cipher = match read_secret_key() {
-        Ok(cipher) => cipher,
-        Err(e) => {
+    // san-1086: SANSHAIN_SECRET_KEY_OLD beside it reseals from the old key at
+    // this start, the rotation by restart.
+    let (secret_cipher, old_secret_cipher) = match (
+        read_secret_key(
+            "SANSHAIN_SECRET_KEY",
+            std::env::var("SANSHAIN_SECRET_KEY").ok(),
+            std::env::var("SANSHAIN_SECRET_KEY_FILE").ok(),
+        ),
+        read_secret_key(
+            "SANSHAIN_SECRET_KEY_OLD",
+            std::env::var("SANSHAIN_SECRET_KEY_OLD").ok(),
+            std::env::var("SANSHAIN_SECRET_KEY_OLD_FILE").ok(),
+        ),
+    ) {
+        (Ok(cipher), Ok(old)) => (cipher, old),
+        (Err(e), _) | (_, Err(e)) => {
             tracing::error!("{}", e);
             std::process::exit(1);
         }
     };
-    match services::init_secret_key(&repo, secret_cipher).await {
+    match services::init_secret_key_rotating(&repo, secret_cipher, old_secret_cipher).await {
         Ok(state) => tracing::info!("Stored secrets: {:?}", state),
         Err(e) => tracing::error!("Could not check the stored secrets against the key: {}", e),
     }

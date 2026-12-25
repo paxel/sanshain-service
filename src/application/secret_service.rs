@@ -179,48 +179,93 @@ pub async fn init_secret_key(
     repo: &impl SpecRepository,
     cipher: Option<Arc<dyn SecretCipher>>,
 ) -> Result<KeyState, AppError> {
+    init_secret_key_rotating(repo, cipher, None).await
+}
+
+/// [`init_secret_key`] with `old`, the key of `SANSHAIN_SECRET_KEY_OLD`
+/// (san-1086): when the check value opens with it, the start reseals every
+/// stored secret from `old` to `cipher`, the rotation by restart. An old key
+/// without a new one is always Wrong: it is there to reseal, not to run on.
+pub async fn init_secret_key_rotating(
+    repo: &impl SpecRepository,
+    cipher: Option<Arc<dyn SecretCipher>>,
+    old: Option<Arc<dyn SecretCipher>>,
+) -> Result<KeyState, AppError> {
     let _writes = lock_secret_writes().await;
     let check = repo
         .get_setting(SECRET_KEY_CHECK_SETTING)
         .await?
         .filter(|c| !c.is_empty());
-    let state = match (&cipher, &check) {
-        (None, None) => KeyState::Off,
-        (None, Some(_)) => KeyState::Missing,
-        // No check value, but values sealed before it was cleared must open
-        // with this key, or the key is not theirs (san-1084).
-        (Some(c), None) => {
-            let ring = Keyring::new(Some(c.clone()), None, KeyState::Ok);
-            if all_secrets_open(repo, &ring).await? {
-                KeyState::Ok
-            } else {
-                KeyState::Wrong
-            }
+    let Some(new) = cipher else {
+        let state = match (&old, &check) {
+            (Some(_), _) => KeyState::Wrong,
+            (None, None) => KeyState::Off,
+            (None, Some(_)) => KeyState::Missing,
+        };
+        install_keyring(Keyring::new(None, None, state));
+        match state {
+            KeyState::Wrong => tracing::warn!(
+                "SANSHAIN_SECRET_KEY_OLD is set without SANSHAIN_SECRET_KEY: set the new key beside it; until then directory and OIDC sign-in and webhook deliveries stop"
+            ),
+            KeyState::Missing => tracing::warn!(
+                "Stored secrets are sealed, but SANSHAIN_SECRET_KEY is not set: directory and OIDC sign-in and webhook deliveries stop until it is"
+            ),
+            KeyState::Off | KeyState::Ok => {}
         }
-        (Some(c), Some(check)) => {
-            let ring = Keyring::new(Some(c.clone()), None, KeyState::Ok);
-            if ring.open(check).as_deref() == Some(CHECK_TEXT) {
-                KeyState::Ok
-            } else {
-                KeyState::Wrong
-            }
-        }
+        return Ok(state);
     };
-    let ring = Keyring::new(cipher, None, state);
-    install_keyring(ring.clone());
+    let opens_check = |key: &Arc<dyn SecretCipher>, check: &str| {
+        Keyring::new(Some(key.clone()), None, KeyState::Ok)
+            .open(check)
+            .as_deref()
+            == Some(CHECK_TEXT)
+    };
+    // The state, and the key the stored secrets may still be sealed with
+    // while this start reseals them with the new one.
+    let (state, previous) = match &check {
+        // No check value, but values sealed before it was cleared must open,
+        // or the key is not theirs (san-1084).
+        None => {
+            if old.is_some() {
+                tracing::warn!(
+                    "SANSHAIN_SECRET_KEY_OLD was not needed: no check value is stored, the stored secrets are sealed with SANSHAIN_SECRET_KEY now"
+                );
+            }
+            let ring = Keyring::new(Some(new.clone()), old.clone(), KeyState::Ok);
+            if all_secrets_open(repo, &ring).await? {
+                (KeyState::Ok, old)
+            } else {
+                (KeyState::Wrong, None)
+            }
+        }
+        Some(check) if opens_check(&new, check) => {
+            if old.is_some() {
+                tracing::warn!(
+                    "SANSHAIN_SECRET_KEY_OLD can be removed: the stored secrets are sealed with SANSHAIN_SECRET_KEY"
+                );
+            }
+            (KeyState::Ok, None)
+        }
+        Some(check) if old.as_ref().is_some_and(|o| opens_check(o, check)) => {
+            tracing::info!(
+                "Resealing the stored secrets from SANSHAIN_SECRET_KEY_OLD to SANSHAIN_SECRET_KEY"
+            );
+            (KeyState::Ok, old)
+        }
+        Some(_) => (KeyState::Wrong, None),
+    };
     if state == KeyState::Ok {
+        let ring = Keyring::new(Some(new.clone()), previous, KeyState::Ok);
+        install_keyring(ring.clone());
         reseal_all(repo, &ring).await?;
         repo.set_setting(SECRET_KEY_CHECK_SETTING, &ring.seal(CHECK_TEXT)?)
             .await?;
     }
-    match state {
-        KeyState::Missing => tracing::warn!(
-            "Stored secrets are sealed, but SANSHAIN_SECRET_KEY is not set: directory and OIDC sign-in and webhook deliveries stop until it is"
-        ),
-        KeyState::Wrong => tracing::warn!(
-            "SANSHAIN_SECRET_KEY is not the key the stored secrets are sealed with: directory and OIDC sign-in and webhook deliveries stop until it is, or the secrets are entered again"
-        ),
-        KeyState::Off | KeyState::Ok => {}
+    install_keyring(Keyring::new(Some(new), None, state));
+    if state == KeyState::Wrong {
+        tracing::warn!(
+            "SANSHAIN_SECRET_KEY (and SANSHAIN_SECRET_KEY_OLD, if set) is not the key the stored secrets are sealed with: directory and OIDC sign-in and webhook deliveries stop until it is, or the secrets are entered again"
+        );
     }
     Ok(state)
 }
@@ -238,6 +283,9 @@ pub async fn secret_entered(repo: &impl SpecRepository) -> Result<(), AppError> 
         return Ok(());
     }
     let state = match ring.state() {
+        // An old key without a new one (san-1086) stays Wrong until the new
+        // key is set: there is no key to seal with.
+        KeyState::Wrong if ring.current.is_none() => KeyState::Wrong,
         KeyState::Wrong => {
             repo.set_setting(SECRET_KEY_CHECK_SETTING, &ring.seal(CHECK_TEXT)?)
                 .await?;
