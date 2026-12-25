@@ -479,7 +479,7 @@ pub async fn deliver_due(
         let allowed = webhook_allowed_hosts(repo).await?;
         let base_url = resolve_base_url(repo, config.public_base_url.as_deref()).await?;
         for item in &due {
-            let outcome = attempt(sender, item, &allowed, base_url.as_deref(), now).await;
+            let outcome = attempt(repo, sender, item, &allowed, base_url.as_deref(), now).await;
             match &outcome {
                 WebhookAttemptOutcome::Delivered { .. } => {
                     summary.delivered = summary.delivered.saturating_add(1);
@@ -510,7 +510,19 @@ pub async fn deliver_due(
     Ok(summary)
 }
 
+/// The hook's secret in clear text. A copy claimed before a key rotation may
+/// be sealed with the key it replaced (san-1084): then the stored secret is
+/// read once more.
+pub async fn hook_secret(repo: &impl SpecRepository, hook: &Webhook) -> Option<String> {
+    if let Some(secret) = super::secret_service::open_secret(&hook.secret) {
+        return Some(secret);
+    }
+    let stored = repo.get_webhook(hook.id).await.ok()??;
+    super::secret_service::open_secret(&stored.secret)
+}
+
 async fn attempt(
+    repo: &impl SpecRepository,
     sender: &impl WebhookSender,
     item: &DueWebhookDelivery,
     allowed: &[String],
@@ -558,7 +570,7 @@ async fn attempt(
     }
     // san-1078: a secret sealed with a key that is missing or wrong cannot
     // sign; the delivery waits for the key instead of going out unsigned.
-    let Some(secret) = super::secret_service::open_secret(&item.hook.secret) else {
+    let Some(secret) = hook_secret(repo, &item.hook).await else {
         return fail(
             None,
             "the hook's secret cannot be read: SANSHAIN_SECRET_KEY is missing or not the key it was sealed with".to_string(),

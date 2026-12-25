@@ -526,6 +526,7 @@ pub async fn set_oidc_config(
     config: &OidcConfig,
 ) -> Result<(), AppError> {
     config.validate().map_err(AppError::BadRequest)?;
+    let _writes = super::secret_service::lock_secret_writes().await;
     let json = serde_json::to_string(&super::secret_service::seal_oidc(config)?)
         .map_err(|e| AppError::Internal(format!("OIDC config serialize error: {}", e)))?;
     repo.set_setting("oidc_config", &json).await?;
@@ -543,6 +544,7 @@ pub async fn set_ldap_config(
     repo: &impl SpecRepository,
     config: &LdapConfig,
 ) -> Result<(), AppError> {
+    let _writes = super::secret_service::lock_secret_writes().await;
     let json = serde_json::to_string(&super::secret_service::seal_ldap(config)?)
         .map_err(|e| AppError::Internal(format!("LDAP config serialize error: {}", e)))?;
     repo.set_setting("ldap_config", &json).await?;

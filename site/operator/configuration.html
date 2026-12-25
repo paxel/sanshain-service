@@ -417,6 +417,18 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
 <pre><code>SANSHAIN_ROOT_USERS=root,breakglass</code></pre>
 
 <h2 id="secret-key">The secret key</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.25.0</p>
+  <ul>
+    <li>
+      After a wrong or missing key, the banner stays until every stored secret is entered again.
+    </li>
+    <li>
+      A secret saved while the key is changed waits for the change, and webhook deliveries waiting
+      during it go out.
+    </li>
+  </ul>
+</div>
 <p>
   The service has to send three secrets on, so it cannot hash them like passwords and tokens: the
   LDAP bind password, the OIDC client secret and each webhook's signing secret. Without
@@ -435,7 +447,9 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
   sign-in (local accounts still sign in), and webhook deliveries, which fail with the reason in
   their log. The admin page shows a red banner naming the cause. Put the right key back and
   restart, or enter the LDAP and OIDC secrets again and rotate each webhook's secret: what is
-  entered again is sealed with the key that is set now.
+  entered again is sealed with the key that is set now. The banner stays until the last of them
+  is entered again; a start with a key that does not open every stored secret reports the key as
+  wrong, also when no check value is stored.
 </p>
 
 <h3 id="secret-key-rotation">Changing the key</h3>

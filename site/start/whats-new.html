@@ -9,7 +9,14 @@
 <p>Nothing to prepare. The database migrations run at start, forward only, as always.</p>
 
 <h2>For operators</h2>
-<p>Nothing new to set in 2.25.0.</p>
+<ul>
+  <li>
+    After a wrong or missing secret key, the admin page's banner stays until every stored secret is
+    entered again, and a change of the key no longer loses a secret saved meanwhile or fails the
+    webhook deliveries waiting during it
+    (<a href="../operator/configuration.html#secret-key">The secret key</a>).
+  </li>
+</ul>
 
 <h2>For Producers and Consumers</h2>
 <p>No changes for Producers and Consumers in 2.25.0.</p>
