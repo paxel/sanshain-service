@@ -60,8 +60,6 @@ fn database_url(configured: Option<String>) -> String {
         .unwrap_or_else(|| "sqlite:sanshain.db?mode=rwc".into())
 }
 
-/// Same contract for a setting with a fixed vocabulary: an unrecognised value
-/// is refused rather than quietly treated as "not the special one".
 /// The cipher of `SANSHAIN_SECRET_KEY`, or of the file `SANSHAIN_SECRET_KEY_FILE`
 /// names (san-1078); `None` when neither is set. Messages never repeat the key.
 fn read_secret_key()
@@ -86,6 +84,8 @@ fn read_secret_key()
     Ok(Some(std::sync::Arc::new(cipher)))
 }
 
+/// Same contract for a setting with a fixed vocabulary: an unrecognised value
+/// is refused rather than quietly treated as "not the special one".
 fn env_choice(name: &str, allowed: &[&str], default: &str) -> String {
     match std::env::var(name) {
         Err(_) => default.to_string(),
