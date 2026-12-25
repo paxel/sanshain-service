@@ -254,6 +254,19 @@ pub async fn init_secret_key_rotating(
         }
         Some(_) => (KeyState::Wrong, None),
     };
+    // A secret entered again under another key while the state was Wrong
+    // stays unreadable: the key is not the one of every secret (san-1084).
+    let state = if state == KeyState::Ok
+        && !all_secrets_open(
+            repo,
+            &Keyring::new(Some(new.clone()), previous.clone(), KeyState::Ok),
+        )
+        .await?
+    {
+        KeyState::Wrong
+    } else {
+        state
+    };
     if state == KeyState::Ok {
         let ring = Keyring::new(Some(new.clone()), previous, KeyState::Ok);
         install_keyring(ring.clone());

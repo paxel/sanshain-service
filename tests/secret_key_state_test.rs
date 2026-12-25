@@ -94,6 +94,34 @@ async fn the_key_state_follows_every_stored_secret() {
             .starts_with(services::SEALED_PREFIX)
     );
 
+    // A secret entered again under a wrong key: the right key's restart is
+    // Wrong, although the check value opens with it.
+    let early = add_hook(&repo, &services::seal_secret("whsec_early").unwrap()).await;
+    assert_eq!(
+        services::init_secret_key(&repo, Some(key("ef")))
+            .await
+            .unwrap(),
+        KeyState::Wrong
+    );
+    services::set_ldap_config(&repo, &ldap("under-ef"))
+        .await
+        .unwrap();
+    assert_eq!(services::secret_key_state(), KeyState::Wrong);
+    let check_ab = check_value(&repo).await;
+    assert_eq!(
+        services::init_secret_key(&repo, Some(key("ab")))
+            .await
+            .unwrap(),
+        KeyState::Wrong
+    );
+    assert_eq!(check_value(&repo).await, check_ab);
+    // Entered again under the right key, it is Ok.
+    services::set_ldap_config(&repo, &ldap("bind-pw"))
+        .await
+        .unwrap();
+    assert_eq!(services::secret_key_state(), KeyState::Ok);
+    repo.delete_webhook(early).await.unwrap();
+
     // The key gone: one secret entered again in clear text keeps Missing; the
     // last one brings the instance back to clear text.
     let hook = add_hook(&repo, "whsec_plain").await;
