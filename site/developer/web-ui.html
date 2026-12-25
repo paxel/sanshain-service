@@ -79,13 +79,6 @@
 </figure>
 
 <h2>Producers</h2>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
-  <ul>
-    <li>Lanes beside the version rows show which version each descends from; with patch lines on, patches fork off.</li>
-    <li>Retired Producers are hidden from the list until <strong>Show retired</strong>; the page retires and un-retires its system.</li>
-  </ul>
-</div>
 <p>
   <code>/producers.html</code> lists every
   <a href="../start/glossary.html#producer">Producer</a> with a search box. A Producer opens to its
@@ -192,12 +185,6 @@
 </p>
 
 <h2>The spec viewer: history, diff and blame</h2>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
-  <ul>
-    <li>The Producer page's diff starts on the newest version and the version it descends from.</li>
-  </ul>
-</div>
 <p>
   The viewer shows one document, or one endpoint of it, with its <strong>Version History</strong>
   down the side: every version of the line, its stability and provider, marked
@@ -391,15 +378,6 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 </p>
 
 <h2>The dependency graph</h2>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
-  <ul>
-    <li>The Timeline button is greyed out in the dev view, which has no timeline.</li>
-    <li>A picker's list opened in a panel of the column is shown whole, no longer cut off.</li>
-    <li>The domain view's arrows leave and enter the boxes on their facing sides, with the head on the target's border.</li>
-    <li>A retired system leaves the dev and main view; a retired Producer a live Consumer still requires stays, with a skull and its edges in a warning colour.</li>
-  </ul>
-</div>
 <p>
   <code>/graph.html</code> renders the graph as an interactive SVG. Its controls sit in a column of
   labelled buttons beside the graph: Focus, View, Filter, Highlight, Layout, Picture, Export,

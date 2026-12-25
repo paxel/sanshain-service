@@ -1,6 +1,6 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.23 to 2.24.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.24 to 2.25.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
 <p class="lede">
-  2.24.0 is the short version of the
+  2.25.0 is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
@@ -9,52 +9,10 @@
 <p>Nothing to prepare. The database migrations run at start, forward only, as always.</p>
 
 <h2>For operators</h2>
-<ul>
-  <li>
-    Patch Versions on the admin page's General tab: where patches are released from a release
-    branch and never merged back, switch it on, and trunk's next minor is compared with the
-    <code>.0</code> it descends from instead of the patch
-    (<a href="../operator/administration.html#patch-lines">Settings</a>).
-  </li>
-  <li>
-    Retire system: a dead system that a sanshain-branch still names, so it cannot be deleted, is
-    retired instead. It answers calls that change nothing and refuses every change
-    (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
-  </li>
-</ul>
+<p>Nothing new to set in 2.25.0.</p>
 
 <h2>For Producers and Consumers</h2>
-<ul>
-  <li>
-    A build of a retired system gets <code>409</code> with <code>rule: system_retired</code> for
-    every change; a Consumer of a retired Producer is still served, with a
-    <code>Sanshain-Warning</code>. The old <code>retired: true</code> is now called Retire API type.
-  </li>
-  <li>
-    A retired system leaves the dev and main graph, except a retired Producer a live Consumer still
-    requires, drawn with a ☠. The Producer and Consumer lists hide retired systems until
-    <strong>Show retired</strong>
-    (<a href="../developer/web-ui.html#retired-systems">Retired systems</a>).
-  </li>
-  <li>
-    The graph's Timeline button is greyed out in the dev view, which has no timeline
-    (<a href="../developer/web-ui.html#the-dependency-graph">The dependency graph</a>).
-  </li>
-  <li>A picker's list in a panel of the graph's column, such as Focus, is shown whole.</li>
-  <li>The domain view's arrows run between the facing sides of the boxes, with their heads on the target.</li>
-  <li>The Producer page draws lanes beside each version line, so a patch that stayed in its release branch shows as a line of its own (<a href="../developer/web-ui.html#producers">Producers</a>).</li>
-</ul>
+<p>No changes for Producers and Consumers in 2.25.0.</p>
 
 <h2>Security</h2>
-<ul>
-  <li>
-    Set <code>SANSHAIN_SECRET_KEY</code> and the LDAP bind password, the OIDC client secret and
-    the webhook secrets are no longer stored in clear text
-    (<a href="../operator/configuration.html#secret-key">The secret key</a>).
-  </li>
-  <li>
-    An administrator changes the secret key on the admin page with the old and the new key, without
-    a restart
-    (<a href="../operator/configuration.html#secret-key-rotation">Changing the key</a>).
-  </li>
-</ul>
+<p>No security changes in 2.25.0.</p>

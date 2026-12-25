@@ -310,12 +310,6 @@ requires:
 </p>
 
 <h3>Retire API type</h3>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
-  <ul>
-    <li>Retiring a protocol is now called Retire API type, beside the new <a href="../operator/administration.html#retire-system">Retire system</a>; the field stays <code>retired: true</code>.</li>
-  </ul>
-</div>
 <p>
   Sanshain cannot tell a dropped protocol from a pipeline that stopped running, so removing a
   <code>provides</code> entry changes nothing on the server. To
