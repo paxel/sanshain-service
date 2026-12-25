@@ -7,3 +7,13 @@
 
 <h2>Before you upgrade</h2>
 <p>Nothing to prepare. The database migrations run at start, forward only, as always.</p>
+
+<h2>Security</h2>
+<ul>
+  <li>
+    LDAPS connections, webhook deliveries and the OIDC login offer post-quantum key exchange
+    (X25519MLKEM768) first
+    (<a href="../operator/deployment.html#outbound-tls-trust">Outbound TLS trust</a>).
+  </li>
+  <li>Dependencies updated, among them rustls 0.23.49.</li>
+</ul>

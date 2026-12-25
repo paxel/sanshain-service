@@ -447,6 +447,12 @@ extraEnv:
 </ul>
 
 <h2>Outbound TLS trust</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.25.1</p>
+  <ul>
+    <li>Outbound connections offer post-quantum key exchange (X25519MLKEM768) first.</li>
+  </ul>
+</div>
 <p>
   LDAPS connections, webhook deliveries and the OIDC login verify the server's certificate against
   the platform bundle plus, when set, every certificate under <code>EXTRA_CA_CERTS_DIR</code>. Mount the corporate CA
@@ -454,6 +460,11 @@ extraEnv:
   <code>ca-certs</code> volume in Kustomize) and point the variable at the mount path. Details and
   the startup failures are in
   <a href="configuration.html#additional-ca-certificates">Configuration</a>.
+</p>
+<p>
+  The connections are built on the aws-lc-rs crypto provider and offer the post-quantum key
+  exchange X25519MLKEM768 first, then the classic groups; a server that does not know it agrees on
+  one of those.
 </p>
 
 <h2>Verifying a release</h2>
