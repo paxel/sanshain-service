@@ -19,7 +19,7 @@
 [[parts]]
 name = "rust"
 lcov = "coverage/rust.lcov"
-floor = 85.93
+floor = 86.02
 
 [[parts]]
 name = "site"
@@ -29,4 +29,4 @@ floor = 97.40
 [[parts]]
 name = "ui"
 lcov = "coverage/ui.lcov"
-floor = 78.46
+floor = 78.68

@@ -6,13 +6,6 @@
 </p>
 
 <h2>Environment variables</h2>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
-  <ul>
-    <li><code>SANSHAIN_SECRET_KEY</code> seals the stored LDAP, OIDC and webhook secrets (<a href="#secret-key">The secret key</a>).</li>
-    <li>The key is changed live on the admin page (<a href="#secret-key-rotation">Changing the key</a>).</li>
-  </ul>
-</div>
 <p>
   A variable that is unset takes its default. A variable set to something the service cannot use
   stops the start (<a href="#invalid-values">below</a>); the service never falls back silently.
@@ -269,6 +262,22 @@
       </td>
     </tr>
     <tr>
+      <td><code>SANSHAIN_SECRET_KEY_OLD</code></td>
+      <td>unset</td>
+      <td>
+        The previous key, beside the new one in <code>SANSHAIN_SECRET_KEY</code>: the start
+        reseals every stored secret from it to the new key. Set without a new key, the key is
+        reported wrong. See <a href="#secret-key-restart">Changing the key by restart</a>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>SANSHAIN_SECRET_KEY_OLD_FILE</code></td>
+      <td>unset</td>
+      <td>
+        A file holding <code>SANSHAIN_SECRET_KEY_OLD</code>, for a mounted secret; not both.
+      </td>
+    </tr>
+    <tr>
       <td><code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code></td>
       <td><code>300</code></td>
       <td>
@@ -424,6 +433,22 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
 <pre><code>SANSHAIN_ROOT_USERS=root,breakglass</code></pre>
 
 <h2 id="secret-key">The secret key</h2>
+<div class="callout">
+  <p class="eyebrow">What changed in 2.25.0</p>
+  <ul>
+    <li>
+      After a wrong or missing key, the banner stays until every stored secret is entered again.
+    </li>
+    <li>
+      A secret saved while the key is changed waits for the change, and webhook deliveries waiting
+      during it go out.
+    </li>
+    <li>
+      The key can be changed by restart, with the old key in <code>SANSHAIN_SECRET_KEY_OLD</code>
+      beside the new one (<a href="#secret-key-restart">Changing the key by restart</a>).
+    </li>
+  </ul>
+</div>
 <p>
   The service has to send three secrets on, so it cannot hash them like passwords and tokens: the
   LDAP bind password, the OIDC client secret and each webhook's signing secret. Without
@@ -442,7 +467,9 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
   sign-in (local accounts still sign in), and webhook deliveries, which fail with the reason in
   their log. The admin page shows a red banner naming the cause. Put the right key back and
   restart, or enter the LDAP and OIDC secrets again and rotate each webhook's secret: what is
-  entered again is sealed with the key that is set now.
+  entered again is sealed with the key that is set now. The banner stays until the last of them
+  is entered again; a start with a key that does not open every stored secret reports the key as
+  wrong, also when no check value is stored.
 </p>
 
 <h3 id="secret-key-rotation">Changing the key</h3>
@@ -455,6 +482,28 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
   <code>ROTATE_SECRET_KEY</code>. If the key entered on the page is not the one in the secret, the
   next restart shows the wrong-key banner.
 </p>
+
+<h3 id="secret-key-restart">Changing the key by restart</h3>
+<p>
+  Without the admin page: put the new key into <code>SANSHAIN_SECRET_KEY</code> and the old one into
+  <code>SANSHAIN_SECRET_KEY_OLD</code> (or <code>SANSHAIN_SECRET_KEY_OLD_FILE</code>), then restart
+  the service. The start checks the old key against the check value and seals every stored secret
+  again with the new key. Remove the old key afterwards; while it stays set, each start logs that it
+  can be removed.
+</p>
+<ul>
+  <li>
+    When neither key opens the check value, the start reports the key as wrong and reseals nothing.
+  </li>
+  <li>
+    The old key without a new one is always reported as wrong, even when it fits: it is there to
+    reseal from, not to run on.
+  </li>
+  <li>
+    On an instance whose secrets are still in clear text, the new key seals them, and the log says
+    the old key was not needed.
+  </li>
+</ul>
 
 <h2>Directory group caching</h2>
 <p>

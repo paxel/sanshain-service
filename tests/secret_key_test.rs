@@ -2,6 +2,7 @@
 //! process keyring. A file of its own, because the keyring is process-wide.
 
 use sanshain_service::application::services::{self, KeyState};
+use sanshain_service::application::webhook_service;
 use sanshain_service::domain::models::{LdapConfig, OidcConfig, WebhookFormat, WebhookScope};
 use sanshain_service::domain::ports::{NewWebhook, SecretCipher, SpecRepository};
 use sanshain_service::infrastructure::secret_cipher::AesGcmCipher;
@@ -156,16 +157,22 @@ async fn secrets_are_sealed_with_the_key_and_wait_for_the_right_one() {
         Some("bind-pw")
     );
 
-    // Another key: wrong, until a secret is entered again under it.
+    // Another key: wrong, until every secret is entered again under it
+    // (san-1084). One re-entered secret is not enough.
     assert_eq!(
         services::init_secret_key(&repo, key("cd")).await.unwrap(),
         KeyState::Wrong
     );
+    let check_ab = repo.get_setting("secret_key_check").await.unwrap();
     assert!(services::get_ldap_config(&repo).await.unwrap().is_none());
     services::set_ldap_config(&repo, &ldap("new-pw"))
         .await
         .unwrap();
-    assert_eq!(services::secret_key_state(), KeyState::Ok);
+    assert_eq!(services::secret_key_state(), KeyState::Wrong);
+    assert_eq!(
+        repo.get_setting("secret_key_check").await.unwrap(),
+        check_ab
+    );
     assert_eq!(
         services::get_ldap_config(&repo)
             .await
@@ -175,12 +182,35 @@ async fn secrets_are_sealed_with_the_key_and_wait_for_the_right_one() {
             .as_deref(),
         Some("new-pw")
     );
+    let mut new_oidc = oidc.clone();
+    new_oidc.client_secret = Some("new-cs".to_string());
+    services::set_oidc_config(&repo, &new_oidc).await.unwrap();
+    assert_eq!(services::secret_key_state(), KeyState::Wrong);
     // The webhook secret is still under the old key, unreadable on its own.
     let stored_hook = repo.get_webhook(hook).await.unwrap().unwrap();
     assert_eq!(services::open_secret(&stored_hook.secret), None);
-    // The next start with the new key finds it is the right one now.
+    // Its rotation is the last one: now every secret opens with the new key.
+    let rotated = webhook_service::rotate_webhook_secret(&repo, &WebhookScope::Global, hook)
+        .await
+        .unwrap();
+    assert_eq!(services::secret_key_state(), KeyState::Ok);
+    assert_ne!(
+        repo.get_setting("secret_key_check").await.unwrap(),
+        check_ab
+    );
+    let stored_hook = repo.get_webhook(hook).await.unwrap().unwrap();
+    assert_eq!(
+        services::open_secret(&stored_hook.secret).as_deref(),
+        Some(rotated.secret.as_str())
+    );
+    // The next start with the new key finds it is the right one now, and the
+    // old key no longer is.
     assert_eq!(
         services::init_secret_key(&repo, key("cd")).await.unwrap(),
         KeyState::Ok
+    );
+    assert_eq!(
+        services::init_secret_key(&repo, key("ab")).await.unwrap(),
+        KeyState::Wrong
     );
 }

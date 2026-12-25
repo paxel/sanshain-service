@@ -499,6 +499,83 @@ async fn asyncapi_subscribe_drift_blocks_at_ga_and_is_advisory_on_snapshot() {
     );
 }
 
+/// san-1085: a retired system's AsyncAPI provide gets the retirement answer,
+/// never the harvest's drift conflict.
+#[tokio::test]
+async fn a_retired_systems_asyncapi_provide_ignores_harvest_drift() {
+    let repo = setup().await;
+    spec_service::provide_spec(
+        &repo,
+        params(
+            "orders",
+            ApiType::AsyncApi,
+            &asyncapi_with_id_type("1.0.0", "string"),
+            Stability::Ga,
+        ),
+    )
+    .await
+    .unwrap();
+    let shipping = asyncapi_subscribes_to("1.0.0", "");
+    spec_service::provide_spec(
+        &repo,
+        params("shipping", ApiType::AsyncApi, &shipping, Stability::Ga),
+    )
+    .await
+    .unwrap();
+    // The contract moves under the stored GA: its expectation drifts now.
+    let mut contract = repo
+        .get_channel_message_contract("user-created", "UserCreated")
+        .await
+        .unwrap()
+        .unwrap();
+    contract.payload_yaml = contract.payload_yaml.replace("string", "integer");
+    repo.upsert_channel_message_contract(&contract)
+        .await
+        .unwrap();
+    let drift = spec_service::provide_spec(
+        &repo,
+        params("shipping", ApiType::AsyncApi, &shipping, Stability::Ga),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(drift, AppError::Conflict(_)), "{drift:?}");
+
+    repo.retire_system("shipping", "root", "2026-12-25T00:00:00Z")
+        .await
+        .unwrap();
+    // Identical bytes: the no-op, without harvested subscriptions.
+    let same = spec_service::provide_spec(
+        &repo,
+        params("shipping", ApiType::AsyncApi, &shipping, Stability::Ga),
+    )
+    .await
+    .unwrap();
+    assert!(same.changes.is_empty());
+    assert!(same.harvested_subscriptions.is_empty());
+    // A change: system_retired, not the drift.
+    let changed = spec_service::provide_spec(
+        &repo,
+        params(
+            "shipping",
+            ApiType::AsyncApi,
+            &asyncapi_subscribes_to("1.1.0", ""),
+            Stability::Ga,
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            changed,
+            AppError::RuleConflict {
+                rule: "system_retired",
+                ..
+            }
+        ),
+        "{changed:?}"
+    );
+}
+
 #[tokio::test]
 async fn byte_identical_trunk_reprovide_moves_harvest_to_main() {
     let repo = setup().await;

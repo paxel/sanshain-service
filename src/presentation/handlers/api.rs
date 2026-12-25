@@ -201,6 +201,8 @@ pub(crate) async fn provide_common(
     };
 
     let annotations = services::accept_annotations(annotations, services::AnnotatedCall::Provide)?;
+    services::refuse_retired_annotation_change(&state.repo, producername, &annotations.system)
+        .await?;
     let res = services::provide_spec_with_origin(
         &state.repo,
         services::ProvideSpecParams {
@@ -702,6 +704,12 @@ async fn require_common(
         format,
         requires_hash: query.requires_hash.as_deref(),
     };
+    services::refuse_retired_annotation_change(
+        &state.repo,
+        &query.consumername,
+        &annotations.system,
+    )
+    .await?;
     let res = if query.dry_run {
         services::require_endpoint_dry_run(&state.repo, params).await?
     } else {
@@ -836,6 +844,12 @@ pub async fn require_bundle(
         format,
         requires_hash: payload.requires_hash.as_deref(),
     };
+    services::refuse_retired_annotation_change(
+        &state.repo,
+        &payload.consumername,
+        &annotations.system,
+    )
+    .await?;
     let res = if payload.dry_run {
         services::require_bundle_dry_run(&state.repo, params).await?
     } else {
@@ -1077,7 +1091,7 @@ pub async fn push_catalog(
 ) -> Result<impl IntoResponse, AppError> {
     let annotations =
         services::accept_annotations(&payload.annotations, services::AnnotatedCall::SystemOnly)?;
-    let result = services::push_catalog_on_stream(
+    let mut result = services::push_catalog_on_stream(
         &state.repo,
         &systemname,
         &payload.catalog_info_yaml,
@@ -1086,7 +1100,7 @@ pub async fn push_catalog(
     )
     .await?;
     // The call names the system whether or not its file was readable.
-    services::record_system_annotations(&state.repo, &result.system, &annotations.system).await?;
+    services::record_catalog_annotations(&state.repo, &mut result, &annotations.system).await?;
     let mut headers = HeaderMap::new();
     append_warnings(&mut headers, &result.warnings);
     // Nothing recorded, nothing to audit — the warning goes to the build.

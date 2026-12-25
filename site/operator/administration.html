@@ -145,9 +145,10 @@
 
 <h3 id="retire-system">Retiring a system</h3>
 <div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
+  <p class="eyebrow">What changed in 2.25.0</p>
   <ul>
-    <li>Retire system takes a dead system out of service when a branch keeps it from being deleted.</li>
+    <li>System annotations that differ from the stored ones are a change, refused like any other.</li>
+    <li>A changed AsyncAPI provide gets <code>system_retired</code>, never a subscription conflict.</li>
   </ul>
 </div>
 <p>
@@ -170,8 +171,9 @@
     (<code>retired: true</code>) and dropping a dependency.
   </li>
   <li>
-    Every other change is refused with <code>409</code> and <code>rule: system_retired</code>. Its
-    catalog push with anything new records nothing and answers <code>recorded: false</code> with
+    Every other change is refused with <code>409</code> and <code>rule: system_retired</code>,
+    system annotations that differ from the stored ones included. Its catalog push with anything
+    new, its annotations included, records nothing and answers <code>recorded: false</code> with
     the reason as a <code>Sanshain-Warning</code>, because a catalog push never fails a build.
   </li>
   <li>
@@ -313,12 +315,6 @@
 </figure>
 
 <h2>Settings</h2>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.24.0</p>
-  <ul>
-    <li>The <a href="#patch-lines">Patch Versions</a> setting, for patches that stay in their release branch.</li>
-  </ul>
-</div>
 <ul>
   <li id="patch-lines">
     <strong>Patch Versions</strong> (2.24.0): tick "Patches stay in their release branch" where a

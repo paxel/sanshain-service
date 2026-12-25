@@ -18,7 +18,7 @@ info:
     listed in `SANSHAIN_ROOT_USERS` holds every permission.
 
     See [Roles and permissions](https://paxel.github.io/sanshain-service/operator/roles.html) for the concepts.
-  version: "2.24.0"
+  version: "2.25.0"
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.txt
@@ -139,8 +139,9 @@ paths:
 
         Where the stored secrets (LDAP bind password, OIDC client secret, webhook secrets) stand with
         `SANSHAIN_SECRET_KEY`: `off` (no key, clear text), `ok`, `missing` (sealed, no key set) or
-        `wrong` (sealed with another key). With `missing` or `wrong`, directory and OIDC sign-in and
-        webhook deliveries stop until the right key is back or the secrets are entered again.
+        `wrong` (a stored secret does not open with the key, or `SANSHAIN_SECRET_KEY_OLD` is set
+        without a new key). With `missing` or `wrong`, directory and OIDC sign-in and webhook
+        deliveries stop until the right key is back or every secret is entered again.
       responses:
         "200":
           description: "`{\"state\": \"ok\"}`."

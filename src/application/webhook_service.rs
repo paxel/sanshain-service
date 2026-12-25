@@ -597,7 +597,9 @@ pub async fn create_webhook(
     }
     let (hint, secret) = new_secret();
     let created_at = now_iso();
-    // san-1078: stored sealed when a secret key is set.
+    // san-1078: stored sealed when a secret key is set; san-1084: not while
+    // a key rotation reseals.
+    let _writes = super::secret_service::lock_secret_writes().await;
     let stored = super::secret_service::seal_secret(&secret)?;
     let id = repo
         .create_webhook(NewWebhook {
@@ -708,6 +710,7 @@ pub async fn rotate_webhook_secret(
 ) -> Result<CreatedWebhook, AppError> {
     get_webhook_in(repo, scope, id).await?;
     let (hint, secret) = new_secret();
+    let _writes = super::secret_service::lock_secret_writes().await;
     repo.rotate_webhook_secret(id, &super::secret_service::seal_secret(&secret)?, &hint)
         .await?;
     super::secret_service::secret_entered(repo).await?;
