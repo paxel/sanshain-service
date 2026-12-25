@@ -44,18 +44,13 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - `x-sanshain-replaced-by: {method, path}` on a deprecated OpenAPI operation (san-1054): target in
   the same version, else 400; review finding `replacement_not_deprecated`.
 - Mislabel check: GA breaking vs. the highest GA below without a major bump =
-  `409 breaking_without_major`. Patch lines (san-1072, setting `patch_lines`,
-  `/admin/settings/patch-lines`, off): patch `X.Y.Z` descends from highest `X.Y.z` below, `.0` from
-  highest `.0` below (`ancestor_version`); check, report, `review_spec` and the webhook
-  classification use the nearest GA ancestor (`ga_baseline_for`). Removing an element deprecated in the previous GA is not breaking;
-  the marker must sit on the removed element (no whole-spec switch).
-- 409 body `{error, proposed_version, rule}` (`rule` 2.22.0). `POST /compatibility-report` (san-1061,
-  `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break
-  (`collect_backward_breaks` per spec module; legacy check = first break) vs baseline (after
-  immutable_ga/snapshot_on_ga highest GA of the major, else GA below), `impact`, `explanation`.
-  OpenAPI refused with breaks: `proposals` (san-1062, `endpoint_version_proposals` in `openapi.rs`):
-  keep the GA's operation deprecated + replaced-by, change on `/v<n+1>` (or `/v2` prefix), broken
-  schemas restored, changed shape as `<Name>V2`.
+  `409 breaking_without_major`; removing an element deprecated (marker on the element) in the
+  previous GA is not breaking. Patch lines (san-1072, setting `patch_lines`, off): baseline is the
+  nearest GA ancestor (`ancestor_version`, `ga_baseline_for`), see `site/operator/administration.html`.
+- 409 body `{error, proposed_version, rule}` (`rule` 2.22.0). `POST /compatibility-report`
+  (san-1061, `compatibility_service.rs`, read_only, records nothing): `review_provide` + every break
+  vs the baseline, `impact`, `explanation`; OpenAPI refused with breaks adds `proposals` (san-1062,
+  `endpoint_version_proposals` in `openapi.rs`). Detail: `site/developer/compatibility.html`.
 - Normalized before anything (CRLF/CR→LF, BOM removed); hash and no-op compare the normalized
   text (`docs/adr/0008-ga-content-immutable-apart-from-line-endings.md`). Duplicate endpoints after path normalization: 400.
 - Answer `202 {version, stability, content_hash, changes{inserts,updates,deletes}, promoted}`
@@ -64,14 +59,11 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Retire API type: provide with `retired: true` and nothing else (body/stability/trunk/tag = 400);
   clears the type's capability tag, closes its trunk pins, releases AsyncAPI contracts; history
   stays. Needs releaser or a maintainer grant.
-- Retire system (san-1075, `system_retirement_service.rs`, table `retired_systems`): by name, both
-  roles, `POST`/`DELETE /admin/systems/{name}/retirement` (as Clear system information), audited
-  `RETIRE_SYSTEM`/`UNRETIRE_SYSTEM`. Closes its own trunk pins + trunk marks. No-ops answered, writing
-  only use stamps (held = dev graph or the declared tag's pins), removals allowed, any change `409 rule system_retired` (`AppError::RuleConflict`, no
-  `proposed_version`; differing system annotations too, AsyncAPI harvest errors dropped, san-1085); catalog push answered as usual when identical (`catalog_unchanged`), else `recorded: false` + warning; a live Consumer of it is served
-  with `Sanshain-Warning`. Forgotten when the name loses its last role, and on nuke. UI (san-1076):
-  report `retired`; dev/main graph drop it except as required Producer (☠, warning edge); lists hide
-  it unless `retired=1`; helpers `appendRetirementCard`/`loadRetiredSystems` in `common.js`.
+- Retire system (san-1075/1076/1085, `system_retirement_service.rs`, table `retired_systems`,
+  `site/operator/administration.html` (Retiring a system)): `POST`/`DELETE
+  /admin/systems/{name}/retirement`, both roles; no-ops answered (use stamps only), removals
+  allowed, any change (differing system annotations too) `409 rule system_retired`; catalog push
+  `recorded: false` + warning; live Consumers served with `Sanshain-Warning`; graph and lists hide it.
 - Escape hatch: audited delete-version (`manage_producers`, Producer-scoped); frees the number.
 - Code: `src/application/provide_service.rs`, `version_rules.rs`; splitting `src/openapi.rs`,
   `src/asyncapi.rs`, `src/proto.rs`.
@@ -88,13 +80,10 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   shared schemas once; 410 names the missing endpoints.
 - `POST /upgrade-plan` (san-1055, `move_service.rs`): per require the upgrade + `replaced`, no record.
 - ETag + `If-None-Match` → `304`. `X-Sanshain-Deprecated: true` on deprecated endpoints.
-- Free move (san-1031, `src/application/move_service.rs`): `X-Sanshain-Upgrade: <v>` (200 and 304)
-  = newest newer version where no endpoint the Consumer requires of the Pin (recorded + this
-  call) breaks: same shape (`same_snippet`), OpenAPI `classify_change` ≤ Minor (`compatible`), or
-  deprecated with an `x-sanshain-replaced-by` the version has (`replaced`, san-1053);
-  AsyncAPI/proto same text; may cross a major; GA Pin → GAs only, snapshot Pin → GAs and
-  snapshots. `/admin/consumers/{name}/moves`; `/admin/producers/{name}/endpoint-changes` (per
-  version vs highest GA below: added/changed/removed/deprecated).
+- Free move (san-1031/1053, `src/application/move_service.rs`): `X-Sanshain-Upgrade: <v>` (200 and
+  304) = newest newer version where no endpoint the Consumer requires of the Pin breaks (same
+  shape, OpenAPI change ≤ Minor, or `replaced`); may cross a major; GA Pin → GAs only.
+  `/admin/consumers/{name}/moves`; `/admin/producers/{name}/endpoint-changes`.
 - `format=openapi` on an AsyncAPI require: payload schemas as OpenAPI 3.0.3.
 - OpenAPI snippet (san-1044): operation + top-level `security`/used `tags`/`externalDocs`/`x-`, path
   item fields, components by `$ref`, named schemes, `discriminator.mapping`; stored ones re-cut once
@@ -267,14 +256,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   Product Maintainer); maintainers `manage_roles` (user or group, directory groups by DN live).
   `/auth/me` answers `maintains_products`. All writes audited (`*_PRODUCT*`). Only the chart push
   is in `api.yaml`; not in reports or release cuts. Nuke database removes Products.
-- Snapshots (san-1033, `product_snapshot_service.rs`): one per chart version (SemVer 2;
-  `?version=` wins, san-1045; page edit moves it, taken = 409); members = dependencies the values
-  enable (multipart `chart`+`values`, san-1046; Helm `condition` > `tags`, `src/helm.rs`,
-  san-1047); sales name `sanshain/sales-name`; scope `main|<branch>@<instant>` frozen, or `?tag=`
-  = branch live (san-1048). `PUT /products/{name}/chart` (api.yaml, full token, Product guard)
-  and the paste (+values, tag; no version: members only); same version other bytes = replace
-  (page overrides kept); highest version sets the members. Sheet (latest provide per API type,
-  latest Pin per Producer, `outside_release`, san-1049), compare, page edit under
+- Snapshots (san-1033/1045–1049, `product_snapshot_service.rs`, `src/helm.rs`): one per chart
+  version (SemVer 2), members = dependencies the values enable, scope `main|<branch>@<instant>` or
+  `?tag=`; `PUT /products/{name}/chart` (api.yaml) or the paste; sheet, compare, page edit under
   `/admin/products/{name}/snapshots*`. Deleted with the Product.
 - UI: `static/products.html` (list, `?name=` page; controls gated by `data-needs-product`), nav
   link; graph focus `product:<name>` beside `tag:` in `static/js/graph.js` (members fetched from
@@ -285,13 +269,10 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 
 ## Authentication and permissions
 
-- Modes (`auth_mode`): `disabled` (Off/maintenance: API 503, only admins sign in), `dev` (needs
-  `ALLOW_INSECURE_DEV_MODE=true`; provide/require/catalog/MCP without token as `dev_user`),
-  `local` (registration and auto-approve switches), `ldap`, `oidc`. Local accounts always sign in
-  by password in ldap/oidc. Fresh instance starts Off unless `INITIAL_AUTH_MODE`. Initial admin
-  password: `INITIAL_ADMIN_PASSWORD`, else random in `initial-admin-password` next to the SQLite
-  DB (`/data` with PostgreSQL; `initial_admin_password_file` in
-  `src/infrastructure/sqlite_snapshot.rs`), mode 600, deleted after its change; never printed.
+- Modes (`auth_mode`): `disabled` (Off: API 503, only admins sign in), `dev` (needs
+  `ALLOW_INSECURE_DEV_MODE=true`, no token as `dev_user`), `local`, `ldap`, `oidc`; local accounts
+  always sign in by password. Fresh instance starts Off unless `INITIAL_AUTH_MODE`; initial admin
+  password `INITIAL_ADMIN_PASSWORD`, else a file (`initial_admin_password_file`), never printed.
 - Humans: session (7 days, `POST /auth/login`). Builds/assistants: API token `san_…`, scope `full`
   or `read_only` (read_only refused on provide/require/catalog). `/admin/*` takes sessions only
   (API token → 401), except the SQLite backup download (full token). User managers issue tokens
@@ -306,14 +287,11 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   `SANSHAIN_DIRECTORY_GROUP_TTL_SECS`). OIDC grants only via `admin_group`.
 - LDAP settings: a changed form must carry the bind password again for Test Connection and save;
   only an unchanged form uses the stored one.
-- Stored secrets (san-1078, `secret_service.rs`): LDAP bind password, OIDC client secret, webhook
-  secrets sealed `enc:v1:` (AES-256-GCM, `infrastructure/secret_cipher.rs`) with
-  `SANSHAIN_SECRET_KEY[_FILE]`, else clear; check value `secret_key_check`. Missing/wrong key:
-  service starts, those three stop, `/admin/secret-key` state + admin banner; Ok/Off again only
-  once every stored secret opens (san-1084). Rotation (san-1079): `POST /admin/secret-key/rotation
-  {old_key,new_key}` (`manage_auth_config`, audited), live reseal; secret writes hold
-  `lock_secret_writes`. By restart (san-1086): `SANSHAIN_SECRET_KEY_OLD[_FILE]` beside the new key
-  (`init_secret_key_rotating`); old without new is always Wrong.
+- Stored secrets (san-1078/1079/1084/1086, `secret_service.rs`, `site/operator/configuration.html` (The secret key)):
+  LDAP bind password, OIDC client secret, webhook secrets sealed `enc:v1:` with
+  `SANSHAIN_SECRET_KEY[_FILE]`, else clear; check value `secret_key_check`. Missing/wrong key: service
+  starts, those three stop, banner, until every secret opens. Rotation live (`POST
+  /admin/secret-key/rotation`) or by restart (`SANSHAIN_SECRET_KEY_OLD[_FILE]`); writes hold `lock_secret_writes`.
 - Every `/admin/*` route declares a `RouteGuard` (Authenticated, Global, Producer, Product; test
   in `src/lib.rs`).
 - Code: `src/domain/permissions.rs`, `src/application/authz.rs`, `auth_service.rs`,
@@ -345,18 +323,13 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
   else `X-Forwarded-Proto`/`X-Forwarded-Host`/`Host` of the request (`derived: true`). Builds use a
   separate `full` token from `/account.html`; the MCP token stays read-only. Code:
   `src/application/setup_service.rs`.
-- review_spec (service, api_type, content, stability default ga): `review_provide` = the provide
-  as a dry run past the GA gate (no releaser needed; snapshot ownership as the token's user;
-  `VersionConflict.rule` names the rule), plus findings: missing_version_marker,
-  absolute_server_url, unnamed_message, removed_without_deprecation (endpoint level, vs. the
-  previous GA, also under a major), missing_summary; `compatibility` = the compatibility report
-  (san-1063). Code: `src/application/review_service.rs`.
+- review_spec (`src/application/review_service.rs`): `review_provide` = the provide as a dry run past
+  the GA gate (no releaser needed), findings (missing_version_marker, absolute_server_url,
+  unnamed_message, removed_without_deprecation, missing_summary), `compatibility` (san-1063).
 - Code: `src/presentation/mcp.rs`, `src/presentation/mcp/tools.rs`,
   `src/application/mcp_service.rs`. Source: `site/developer/mcp.html`.
-- In the UI (2.19.0): landing card while enabled (`templates/index.html`, san-1041); a new
-  token on `/account.html` shows setup by scope, filled from `POST /auth/tokens`'
-  `instance_url`/`mcp_enabled`: read-only `claude mcp add` + `.vscode/mcp.json`, full Maven
-  `settings.xml` + `export` (san-1042).
+- In the UI (2.19.0, san-1041/1042): landing card while enabled (`templates/index.html`); a new token
+  on `/account.html` shows its setup by scope (`POST /auth/tokens`' `instance_url`/`mcp_enabled`).
 
 ## Statistics (2.17.0)
 
@@ -424,25 +397,11 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - Tests: Rust in `tests/*.rs` (Postgres via testcontainers), UI Playwright in `tests/ui/` (import
   `test` from `tests/ui/fixtures.js`; CI runs the files listed in the `ui` job of `.github/workflows/ci.yml`),
   site in `tests/site/`. `scripts/itest.sh` against a running service.
-- CI: the workflows call the shared workflows of paxel/gates, pinned by commit (v1.6.2); where the
-  service adds to that standard is in `docs/adr/0012-move-to-gates.md`. Every test and scan runs
-  on the pull request, nothing per commit (`ci.yml` once per merge to `summer`, for Sonar); a
-  release is tagged on a green pull request's head, then merged (san-1065). `ci.yml`: the
-  OSV gate (accepted advisories and licence exceptions in `osv-scanner.toml` and
-  `fuzz/osv-scanner.toml`, one beside each lockfile), the Rust gate (fmt, lint set, both clippy
-  runs, tests and tarpaulin under `scripts/ci-test.sh`), the TypeScript gate for the JavaScript
-  (prettier, eslint, tsc, site tests), SonarQube Cloud on pull requests and `summer`; the
-  service's own jobs: `scripts/itest.sh` against a started service, the stylesheet drift check
-  and the UI tests. Coverage floors in `coverage-floors.toml` (parts `rust`, `site`, `ui`).
-  `codeql.yml` (pull requests, weekly; rust, javascript-typescript, actions; `.github/codeql.yml` keeps vendored bundles,
-  built output, `tests` and `benches` out), `security.yml` (weekly: gates' release gate, strict,
-  which fails on open alerts, SonarQube Cloud findings, secret alerts, advisories, unmaintained
-  dependencies and licences; the service's own grype scan of the released image). Findings that
-  stay are accepted in `code-scanning-ignores.toml` with reason and date, never dismissed.
-  `pages.yml` (site; on pull requests, and called by `release.yml` after its gate, which deploys
-  it, never on a tag push, san-1071), `release.yml` (tag against `Cargo.toml`, gates' release
-  gate, the site, the two musl binaries, gates' provenance, GitHub release, then the image around the attested binaries with
-  its SBOM attestation and cosign signature), `scorecard.yml`
-  (OpenSSF Scorecard weekly, gates' template unchanged, publishes the README badge), `fuzz.yml` (weekly `cargo fuzz` of the
-  five parsers; targets, seeds and saved crashes in `fuzz/`, see `fuzz/README.md`).
+- CI (detail: `AGENTS.md` Quality gates, `docs/adr/0012-move-to-gates.md`): shared workflows of
+  paxel/gates pinned by commit (v1.6.2). Everything runs on the pull request (`ci.yml` once more per
+  merge to `summer`, for Sonar); a release is tagged on a green PR head, then merged (san-1065).
+  `ci.yml`: OSV, Rust and TypeScript gates, SonarQube Cloud, `scripts/itest.sh`, stylesheet drift,
+  UI tests; floors in `coverage-floors.toml`. `codeql.yml`, `security.yml` (weekly strict release
+  gate + grype of the image; accepted findings in `code-scanning-ignores.toml`), `pages.yml`
+  (deployed only via `release.yml`, san-1071), `release.yml`, `scorecard.yml`, `fuzz.yml`.
 - Branches: `summer` is main; release branches `release/X.Y`.
