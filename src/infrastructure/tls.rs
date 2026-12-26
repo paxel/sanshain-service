@@ -240,11 +240,12 @@ pub fn init_from_env() -> Result<(), TrustStoreError> {
 /// The provider is named explicitly. Two are compiled in — `ring` via ldap3 and
 /// `aws-lc-rs` via metrics-exporter-prometheus → hyper-rustls — and with both
 /// present rustls refuses to choose: the convenient `ClientConfig::builder()`
-/// *panics* instead of returning an error. `ring` is chosen to match the
-/// provider ldap3 is built against.
+/// *panics* instead of returning an error. `aws-lc-rs` is chosen because it
+/// offers post-quantum key exchange (X25519MLKEM768); rustls deprecated its
+/// `ring` provider for lacking it. ldap3 takes this configuration as it is.
 fn build_client_config(store: RootCertStore) -> Result<Arc<rustls::ClientConfig>, TrustStoreError> {
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| TrustStoreError::ClientConfig {
@@ -520,6 +521,23 @@ ia0rU+VKt226rPiZA1b79i4t9mQ=
             !config.crypto_provider().cipher_suites.is_empty(),
             "the configured provider must offer cipher suites"
         );
+    }
+
+    /// Outbound TLS offers post-quantum key exchange first (the reason the
+    /// provider is aws-lc-rs and not ring).
+    #[test]
+    fn client_config_offers_post_quantum_key_exchange_first() {
+        let config = build_client_config(build_root_store(&[]))
+            .expect("the client configuration must build");
+
+        let groups: Vec<rustls::NamedGroup> = config
+            .crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|g| g.name())
+            .collect();
+
+        assert_eq!(groups.first(), Some(&rustls::NamedGroup::X25519MLKEM768));
     }
 
     /// ldap3 is only kept off its panicking `ClientConfig::builder()` path if
