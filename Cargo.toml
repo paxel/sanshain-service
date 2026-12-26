@@ -61,7 +61,7 @@ url = "2"
 socket2 = "0.6"
 # OIDC human login. rustls through reqwest
 # 0.13; its token crypto is biscuit on ring, which ldap3 already brings.
-openid = { version = "0.26", default-features = false, features = ["rustls"] }
+openid = { version = "0.27", default-features = false, features = ["rustls"] }
 base64 = "0.23"
 # AES-256-GCM for the secrets stored with SANSHAIN_SECRET_KEY (san-1078): the
 # ring rustls already builds on, so no second crypto library.
