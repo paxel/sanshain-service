@@ -433,22 +433,6 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
 <pre><code>SANSHAIN_ROOT_USERS=root,breakglass</code></pre>
 
 <h2 id="secret-key">The secret key</h2>
-<div class="callout">
-  <p class="eyebrow">What changed in 2.25.0</p>
-  <ul>
-    <li>
-      After a wrong or missing key, the banner stays until every stored secret is entered again.
-    </li>
-    <li>
-      A secret saved while the key is changed waits for the change, and webhook deliveries waiting
-      during it go out.
-    </li>
-    <li>
-      The key can be changed by restart, with the old key in <code>SANSHAIN_SECRET_KEY_OLD</code>
-      beside the new one (<a href="#secret-key-restart">Changing the key by restart</a>).
-    </li>
-  </ul>
-</div>
 <p>
   The service has to send three secrets on, so it cannot hash them like passwords and tokens: the
   LDAP bind password, the OIDC client secret and each webhook's signing secret. Without

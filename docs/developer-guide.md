@@ -265,7 +265,9 @@ sequenceDiagram
 ```toml
 ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 ```
-This means `ldaps://` URLs work with no OpenSSL system dependency.
+This means `ldaps://` URLs work with no OpenSSL system dependency. Sanshain hands ldap3 the
+rustls configuration it builds itself (`src/infrastructure/tls.rs`), on the aws-lc-rs provider,
+which offers post-quantum key exchange (X25519MLKEM768) first.
 
 **Trust store**: `ldap3`'s rustls integration pulls in `rustls-native-certs`, so it loads
 the **host's platform trust store** at startup — Sanshain does *not* ship or manage a trust

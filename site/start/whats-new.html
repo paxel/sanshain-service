@@ -1,6 +1,6 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.24 to 2.25.0, sorted by who notices it: what to know before the upgrade, what an operator sees, what a Producer or Consumer sees, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.0 to 2.25.1, sorted by who notices it: what to know before the upgrade, and security." -->
 <p class="lede">
-  2.25.0 is the short version of the
+  2.25.1 is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
@@ -8,31 +8,12 @@
 <h2>Before you upgrade</h2>
 <p>Nothing to prepare. The database migrations run at start, forward only, as always.</p>
 
-<h2>For operators</h2>
-<ul>
-  <li>
-    After a wrong or missing secret key, the admin page's banner stays until every stored secret is
-    entered again, and a change of the key no longer loses a secret saved meanwhile or fails the
-    webhook deliveries waiting during it
-    (<a href="../operator/configuration.html#secret-key">The secret key</a>).
-  </li>
-</ul>
-
-<h2>For Producers and Consumers</h2>
-<ul>
-  <li>
-    A build of a retired system that sends different system annotations gets <code>409</code> with
-    <code>rule: system_retired</code>, and a retired Producer's changed AsyncAPI provide gets the
-    same rule instead of a subscription conflict
-    (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
-  </li>
-</ul>
-
 <h2>Security</h2>
 <ul>
   <li>
-    The secret key can be changed by restart: set the old key in
-    <code>SANSHAIN_SECRET_KEY_OLD</code> beside the new one in <code>SANSHAIN_SECRET_KEY</code>
-    (<a href="../operator/configuration.html#secret-key-restart">Changing the key by restart</a>).
+    LDAPS connections, webhook deliveries and the OIDC login offer post-quantum key exchange
+    (X25519MLKEM768) first
+    (<a href="../operator/deployment.html#outbound-tls-trust">Outbound TLS trust</a>).
   </li>
+  <li>Dependencies updated, among them rustls 0.23.49.</li>
 </ul>

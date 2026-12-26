@@ -1,6 +1,6 @@
 [package]
 name = "sanshain_service"
-version = "2.25.0"
+version = "2.25.1"
 edition = "2024"
 license = "Apache-2.0"
 
@@ -60,7 +60,7 @@ url = "2"
 # Unprivileged datagram ICMP sockets for the LDAP network diagnosis (#59).
 socket2 = "0.6"
 # OIDC human login. rustls through reqwest
-# 0.13; its crypto is biscuit on ring, the provider rustls already uses here.
+# 0.13; its token crypto is biscuit on ring, which ldap3 already brings.
 openid = { version = "0.26", default-features = false, features = ["rustls"] }
 base64 = "0.23"
 # AES-256-GCM for the secrets stored with SANSHAIN_SECRET_KEY (san-1078): the
@@ -71,9 +71,11 @@ ring = "0.17"
 # is the digest-0.11 line sha2 0.11 is on.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 hmac = "0.13"
-# Feature set mirrors what ldap3's `tls-rustls-ring` enables, so both crates
+# Feature set covers what ldap3's `tls-rustls-ring` enables, so both crates
 # resolve to the same `rustls` build and the same `ClientConfig` type.
-rustls = { version = "0.23", default-features = false, features = ["logging", "std", "tls12", "ring"] }
+# `aws_lc_rs` is the provider outbound TLS uses: it offers post-quantum key
+# exchange, which rustls's `ring` provider does not (deprecated in 0.23.48).
+rustls = { version = "0.23", default-features = false, features = ["logging", "std", "tls12", "ring", "aws_lc_rs"] }
 rustls-native-certs = "0.8"
 rustls-pki-types = { version = "1", features = ["std"] }
 regex = "1"
