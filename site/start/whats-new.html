@@ -1,19 +1,9 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.0 to 2.25.1, sorted by who notices it: what to know before the upgrade, and security." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.1 to 2.25.2, sorted by who notices it: what to know before the upgrade, and the reworked Start chapter." -->
 <p class="lede">
-  2.25.1 is the short version of the
+  2.25.2 is the short version of the
   <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted
   by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
-<p>Nothing to prepare. The database migrations run at start, forward only, as always.</p>
-
-<h2>Security</h2>
-<ul>
-  <li>
-    LDAPS connections, webhook deliveries and the OIDC login offer post-quantum key exchange
-    (X25519MLKEM768) first
-    (<a href="../operator/deployment.html#outbound-tls-trust">Outbound TLS trust</a>).
-  </li>
-  <li>Dependencies updated, among them rustls 0.23.49.</li>
-</ul>
+<p>Nothing to prepare. The service behaves exactly as 2.25.1; only the documentation changed.</p>
