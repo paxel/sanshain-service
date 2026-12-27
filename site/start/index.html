@@ -1,7 +1,6 @@
 <!-- page: title="Start here" track="start" order=0 summary="The Start track: run Sanshain in a few minutes, understand the model, look up any term." -->
 <p class="lede">
-  Three chapters for a new reader: one to run it, one to understand it, one to look things up;
-  a fourth says what changed since the previous release.
+  Sanshain stores the API specs your services publish. When a consuming service is built, its build fetches from Sanshain only the endpoints the service calls, and Sanshain records that fetch: which service uses which endpoint, in which version. You run Sanshain yourself, as a single service (a container or a binary). These four chapters take you from an empty machine to the first such dependency, and give you the words the rest of the documentation uses.
 </p>
 
 <ul class="cards">
@@ -10,8 +9,8 @@
       <p class="eyebrow">Chapter 1</p>
       <p class="card-title">Getting started</p>
       <p>
-        Docker with SQLite or PostgreSQL, or from source. First login, letting users in, a token, the
-        first provide and require by hand, then with a client.
+        A twenty-minute lesson: start Sanshain in Docker or from source, sign in, create an API
+        token, publish a spec and fetch one endpoint of it, first with curl, then with one of Sanshain's build clients: a Maven plugin or a command-line tool for Rust, Go, JavaScript or C/C++ that publishes and fetches from inside your build and writes the fetched spec into your project.
       </p>
     </a>
   </li>
@@ -20,8 +19,8 @@
       <p class="eyebrow">Chapter 2</p>
       <p class="card-title">Concepts</p>
       <p>
-        Producers and Consumers, version lines, snapshot and GA, pins and resolution, the graph with
-        trunk and release branches, periphery, token scopes, webhooks.
+        The model on one page: who publishes and who fetches, how versions and releases work, how a
+        fetch is answered, and the dependency graph that shows production and each release.
       </p>
     </a>
   </li>
@@ -29,22 +28,27 @@
     <a class="card" href="glossary.html">
       <p class="eyebrow">Chapter 3</p>
       <p class="card-title">Glossary</p>
-      <p>Every term in one or two sentences. Chapters link here on the first use of a term.</p>
+      <p>
+        Every Sanshain term (Producer, snapshot, pin, trunk, token scope and the rest) in one or two
+        sentences. The other chapters link here when they first use a term.
+      </p>
     </a>
   </li>
   <li>
     <a class="card" href="whats-new.html">
       <p class="eyebrow">Chapter 4</p>
       <p class="card-title">What's new</p>
-      <p>What changed since the previous release, sorted by who notices it.</p>
+      <p>
+        What changed in this release compared with the one before, sorted by who notices it, and
+        what to do before you upgrade.
+      </p>
     </a>
   </li>
 </ul>
 
 <p>
-  After that, the <a href="../developer/index.html">Developer track</a> is for integrating a build,
-  the <a href="../operator/index.html">Operator track</a> for running the service, and the
-  <a href="../reference/index.html">Reference</a> for the contracts.
+  The rest of the documentation is grouped into three tracks, one per kind of reader. The <a href="../developer/index.html">Developer track</a>, for those who connect builds, shows how a build publishes its specs and fetches the endpoints it calls; the <a href="../operator/index.html">Operator track</a>, for the people who run Sanshain, how to run and secure it;
+  and the <a href="../reference/index.html">Reference</a>, for every reader who needs the exact details, such as architects, holds the API contracts and the architecture.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.2.</p>
