@@ -249,11 +249,13 @@
   <figcaption>A version row with stability, trunk badge and branch chips.</figcaption>
 </figure>
 <p>
-  Clicking a version row lists its endpoints, ordered by path, then method. Each endpoint shows the
-  one line the spec says about it: an OpenAPI <code>summary</code> (else the first sentence of its
-  <code>description</code>), for an event API described in AsyncAPI the <code>summary</code> of
-  the message the endpoint sends or receives, or for a gRPC API the comment above the method
-  (<code>rpc</code>) in the <code>.proto</code> file. An endpoint whose spec says nothing about it shows no line.
+  Clicking a version row lists its endpoints, ordered by path, then method. For an event API
+  described in AsyncAPI the path is the channel, the topic or queue the events travel on, and the
+  method whether the service publishes or subscribes on it; for a gRPC API the path is the service and the method its method. Each endpoint
+  shows the one line the spec says about it: an OpenAPI <code>summary</code> (else the first
+  sentence of its <code>description</code>), for AsyncAPI the <code>summary</code> of the message
+  sent or received on the channel, or for gRPC the comment written above the method in the
+  <code>.proto</code> file. An endpoint whose spec says nothing about it shows no line.
 </p>
 <p>
   An endpoint also shows a <strong>deprecated</strong> badge where the spec marks it deprecated. It
@@ -387,16 +389,18 @@
 <p>
   Each API type with at least two versions has a version picker on its card:
   <strong>Diff</strong> shows the difference between any two versions. The picker starts on the
-  newest version and the version it descends from, the one it was built on, normally the next
-  lower version number. An administrator can switch on a setting called patch lines, for teams that release patches from a release branch
-  and never merge them back: the patches of a minor then count as a side line of their own; then the newest minor (<code>1.3.0</code>) descends from the
-  <code>.0</code> of the previous minor (<code>1.2.0</code>), not from its last patch
-  (<code>1.2.2</code>), and the picker starts there.
+  newest version and the one it was built on, which is simply the next lower version number of
+  that API type. An administrator can switch on a setting called patch lines, for teams that
+  release patches from a release branch and never merge them back. Then Sanshain assumes the next
+  minor was built without those patches: the newest minor (<code>1.3.0</code>) is compared with
+  the <code>.0</code> of the previous minor (<code>1.2.0</code>), not with its last patch
+  (<code>1.2.2</code>).
 </p>
 <p>
   The address bar names the diff once it is shown, so the link opens it again. If one of its
   versions has since been deleted (by hand, or as an expired snapshot: a version not yet released,
-  whose content may still change, deleted by default after 30 days in which no build published or fetched it), the link
+  whose content may still change, deleted by default once 30 days pass in which no build published
+  or fetched it; each publish or fetch starts the 30 days again), the link
   says so and shows no diff.
 </p>
 
@@ -423,10 +427,12 @@
   origin.
 </p>
 <p>
-  <strong>Copy</strong> and <strong>Download</strong> act on what the viewer shows at that moment:
-  the version you selected in the history, or, while a diff is open, the difference between the two
-  picked versions as a unified diff (a <code>.patch</code> file, as <code>git diff</code> writes),
-  running from the version picked as From to the one picked as To.
+  <strong>Copy</strong> (to the clipboard) and <strong>Download</strong> (as a file) take the same
+  text: what the viewer shows at that moment. That is the version you selected in the history, or,
+  while a diff is open, the difference between the two picked versions as a unified diff (a
+  <code>.patch</code> file, as <code>git diff</code> writes): lines only in the version picked as
+  From show as removed (<code>-</code>), lines only in the one picked as To as added
+  (<code>+</code>), whichever of the two is newer.
 </p>
 <p>
   Opened on a whole document, each version in the history folds open to the endpoints that
@@ -704,16 +710,18 @@
 <h3 id="product-releases">Releases: Product snapshots</h3>
 <p>
   A Product's umbrella chart is the Helm chart that installs the whole Product, listing each member
-  service's chart as a dependency. When it carries a <code>version</code>, it also records a
-  release of the Product, called a Product snapshot. <strong>Releases</strong> on the Product page
-  lists one snapshot per chart version. A snapshot holds each member with the chart version the
-  umbrella asks for, kept as written (<code>~2.1.0</code> stays a range, it is not resolved). It
-  also holds a sales name, the release's marketing name, and the graph its API versions are read
-  from. Sanshain, this service, records which API version each service publishes and which
-  versions the others use: that record is the graph. The snapshot reads either the main graph,
-  what default-branch builds recorded, or a sanshain-branch: a named copy of the graph, such as
-  <code>release-2026-10</code>, that a releaser cuts in Sanshain for one release and that builds
-  naming it keep adding to (not a git branch).
+  service's chart as a dependency. Pushing that chart to Sanshain with a <code>version</code>, from
+  your release pipeline or by a paste on the Product page, is all it takes: the push itself records
+  a release of the Product, called a <span data-no-term>Product snapshot</span>.
+  <strong>Releases</strong> on the Product page lists one <span data-no-term>snapshot</span> per
+  chart version. A <span data-no-term>snapshot</span> holds each member with the chart version the
+  umbrella asks for, kept as written (<code>~2.1.0</code> stays a range, it is not resolved), a
+  sales name (the release's marketing name), and the graph its API versions are read from: Sanshain's
+  record of which API version each service publishes and which versions the others use. By
+  default that is what builds of each repository's default branch recorded; a push that names a
+  sanshain-branch reads that instead: a named copy of the record, such as
+  <code>release-2026-10</code>, cut for one release and changed after that only by builds that
+  name it (not a git branch).
 </p>
 <p>
   Your Helm release pipeline pushes the chart with <code>PUT /products/{name}/chart</code>, or
@@ -729,7 +737,7 @@
 </p>
 <p>
   Each pushed version of the Product's umbrella Helm chart (the <code>version</code> in its
-  <code>Chart.yaml</code>) is stored as a snapshot, one release of the Product. Only the highest
+  <code>Chart.yaml</code>) is stored as a <span data-no-term>snapshot</span>, one release of the Product. Only the highest
   chart version, in SemVer order among those snapshots, decides who the Product's members are, the
   services listed on the Product page. A hotfix <code>1.2.1</code> pushed after <code>1.3.0</code>
   stores its own snapshot and leaves the members as they are.
@@ -914,8 +922,11 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   <li>
     <strong>Focus</strong>: type a service's name and tick it to show only it and its neighbours;
     untick it to let go. Type <code>tag:&lt;name&gt;</code> and press Enter for every service whose
-    Backstage catalog carries that tag, or <code>product:&lt;name&gt;</code> for the members of a
-    <a href="../start/glossary.html#product">Product</a>.
+    <code>catalog-info.yaml</code> (its entry for the Backstage developer portal, which its build
+    sends to Sanshain) carries that <span data-no-term>tag</span>, or
+    <code>product:&lt;name&gt;</code> for the members of a
+    <a href="../start/glossary.html#product">Product</a>, a named group of services such as the
+    ones one Helm chart installs.
   </li>
   <li>
     <strong>Filter</strong>: show or hide the OpenAPI, AsyncAPI and Proto arrows, the databases,
@@ -925,10 +936,12 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   <li>
     <strong>Highlight</strong> has three switches that colour arrows in the graph by their pin. A
     pin is the exact API version a Consumer, a service that uses another service's API, builds
-    against; each arrow stands for one. The switches mark <strong>Outdated</strong> pins below the
-    highest GA (a released version whose content never changes) of the same major version,
-    <strong>Major behind</strong> pins a whole major behind it, and
-    <strong>Snapshot-pinned</strong> pins on a snapshot, whose content may still change.
+    against; each arrow stands for one. The first two compare the pin with the highest GA (a
+    released version whose content never changes) of that API, across all major versions:
+    <strong>Outdated</strong> marks pins below it in the same major version (<code>2.3.0</code>
+    when it is <code>2.5.0</code>), <strong>Major behind</strong> pins with a lower major version
+    (<code>1.8.0</code> when it is <code>2.5.0</code>). <strong>Snapshot-pinned</strong> marks pins
+    on a snapshot, whose content may still change.
   </li>
 </ul>
 <p>
@@ -1160,7 +1173,9 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   View button beside the graph, to draw its graph. A sanshain-branch is not a git branch: it is a
   release's own dependency graph, kept in Sanshain under a name. It starts as a copy of the main
   graph (which service uses which, as the builds of each repository's default branch recorded it)
-  at one moment, and after that only builds that name it as their tag change it.
+  at one moment, and after that only builds that name it as their tag change it. A build names it
+  by passing the release's name as its tag: the <code>SANSHAIN_TAG</code> variable or the tag
+  option of the Sanshain build tool it uses.
 </p>
 <p>
   The main view (the dependency graph that default-branch builds recorded) and the view of a
@@ -1285,14 +1300,17 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   APIs it provides with their latest versions, the APIs it uses and the services that use it.
 </p>
 <p>
-  The Landscape tab has two tables of who uses whom. Both show every dependency that builds of
-  any git branch recorded within the last 30 days (unless the operator set another limit), the
-  set the graph page calls the dev view, and both sort by any column:
+  The Landscape tab has two tables of who uses whom; both sort by any column. Both show every
+  dependency that a build of any git branch recorded in the last 30 days (an operator can set
+  another limit), the same set the dependency graph page draws by default. A dependency that no build has recorded for
+  that long has dropped out, so a Consumer whose builds have not fetched a spec since is missing
+  from both:
 </p>
 <ul>
   <li>
     <strong>Producer isolation</strong>: which service talks to which, and over which protocol,
-    so for each Producer you see the Consumers a change to it would reach.
+    so for each Producer (a service that publishes an API spec) you see the Consumers (the services
+    using that API) a change to it would reach.
     AsyncAPI traffic is shown as going through <code>KAFKA</code>.
   </li>
   <li>
@@ -1325,7 +1343,7 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   a spec, a side-by-side diff shows the change.
 </p>
 <p>
-  You filter the timeline by date, by kind (read, write, admin, rejected), by Producer (the service
+  You filter the <span data-no-term>timeline</span> by date, by kind (read, write, admin, rejected), by Producer (the service
   that published the spec) and version (<code>%</code> is a wildcard), and by
   <a href="../start/glossary.html#stream">stream</a>, the kind of build a call came from:
   <code>trunk</code> for builds of the default branch, or, for a release build, the release name
