@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Operator chapter's start page says what Sanshain is for someone who runs it, lists all eleven chapters and says what each is for and who needs it ([san-1112](https://github.com/paxel/sanshain-service/issues/259)).
 - The operator recipes are rewritten for operators and checked against the code: a password change ends only the session it was made in and the other sessions stay valid until they expire, the audit export holds the newest 1000 entries, `/metrics` is always open, OIDC has its own form, and a redelivery keeps the attempt count ([san-1123](https://github.com/paxel/sanshain-service/issues/270)).
 - The administration page is rewritten for operators and checked against the code: the admin page needs an admin permission or a Producer to maintain, Webhooks and Provide a Spec are hidden without their permissions, nuke database keeps the settings, the groups and the audit log, and the audit action list is complete ([san-1117](https://github.com/paxel/sanshain-service/issues/264)).
+- The observability page is rewritten for operators and checked against the code: an incoming `traceparent` is not continued, the trace exporter has no TLS, the Requests and Failures figures of the observability page always read 0, debug lines reach the log buffer only while their switch is on, and the rejection reasons list `snapshot_on_ga`, `message_contract_conflict` and `system_retired` ([san-1120](https://github.com/paxel/sanshain-service/issues/267)).
 
 ---
 

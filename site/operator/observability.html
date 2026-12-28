@@ -1,23 +1,58 @@
 <!-- page: title="Observability" track="operator" order=8 summary="The Prometheus exposition with every sanshain_* metric, traces over OTLP, the two log filters and the in-memory buffer, the observability page with its debug flags, and the health, readiness and version routes." -->
 <p class="lede">
-  Four things to watch: the metrics at <code>/metrics</code>, traces over OTLP when enabled, the log
-  on stdout and in the in-memory buffer, and the probes. This chapter names every metric the code
-  emits and what each flag does.
+  Sanshain is the registry where your teams' builds publish their API specifications and fetch the
+  parts of other teams' specifications they call.
+</p>
+<p>
+  You can watch it in four ways: Prometheus metrics at <code>/metrics</code>, traces sent over
+  OTLP (off by default), the log on stdout and on the observability page
+  (<code>/observability.html</code>, a page of the service's own web interface), and the
+  probes <code>/health</code>, <code>/ready</code> and <code>/version</code>. The page you are
+  reading names every metric, variable and route of each.
 </p>
 
 <h2>Prometheus metrics</h2>
 <p>
-  <code>GET /metrics</code> answers the text exposition (<code>text/plain; version=0.0.4</code>).
-  The route is unauthenticated; restrict it at the ingress if the instance is reachable from
-  outside. The HTTP layer (<code>axum-prometheus</code>) records every request with
-  <code>method</code>, <code>endpoint</code> and <code>status</code> labels:
+  <code>GET /metrics</code> answers every metric in the Prometheus text format
+  (<code>text/plain; version=0.0.4; charset=utf-8</code>). Scrape it on port 3000 of the pod.
+</p>
+<p>
+  <code>/metrics</code> needs no sign-in: anyone who reaches the port can read it.
+</p>
+<p>
+  If the instance is reachable from outside your cluster, block <code>/metrics</code> at the
+  ingress.
+</p>
+<p data-no-term>
+  The Helm chart ships no ServiceMonitor and no scrape annotations. Put the annotations your scraper
+  reads into the chart's <code>podAnnotations</code> value. For a Prometheus that discovers pods by
+  annotation these are <code>prometheus.io/scrape: "true"</code>,
+  <code>prometheus.io/port: "3000"</code> and <code>prometheus.io/path: /metrics</code>.
+</p>
+<p>
+  Every HTTP request is counted in three series. Their labels are <code>method</code>,
+  <code>endpoint</code> (the route pattern, such as <code>/admin/consumers/{name}/moves</code>, not
+  the URL called; a path that matches no route is counted under the path itself) and
+  <code>status</code> (the numeric code, such as <code>503</code>):
 </p>
 <ul>
-  <li><code>axum_http_requests_total</code></li>
-  <li><code>axum_http_requests_duration_seconds</code> (a histogram)</li>
-  <li><code>axum_http_requests_pending</code></li>
+  <li>
+    <code>axum_http_requests_total</code>: a counter of requests, labelled <code>method</code>,
+    <code>endpoint</code>, <code>status</code>.
+  </li>
+  <li>
+    <code>axum_http_requests_duration_seconds</code>: a histogram of request durations, labelled
+    <code>method</code>, <code>endpoint</code>, <code>status</code>.
+  </li>
+  <li>
+    <code>axum_http_requests_pending</code>: a gauge of requests in flight, labelled
+    <code>method</code>, <code>endpoint</code> only.
+  </li>
 </ul>
-<p>The service's own metrics, as the code names them:</p>
+<p>
+  The table lists the service's own metrics. A Producer is a team's service that publishes its API
+  specification to Sanshain; a provide is the call its build makes to publish one version.
+</p>
 <table>
   <thead>
     <tr>
@@ -31,40 +66,50 @@
       <td><code>sanshain_version_rejected_total</code></td>
       <td>counter; <code>reason</code>, <code>producer</code></td>
       <td>
-        Provides refused by a version rule (<code>immutable_ga</code>,
-        <code>snapshot_owned</code>, <code>breaking_without_major</code>,
-        <code>ga_requires_releaser</code>, …).
+        Provides refused by a version rule, by reason: <code>immutable_ga</code>,
+        <code>snapshot_on_ga</code>, <code>snapshot_owned</code>,
+        <code>breaking_without_major</code>, <code>ga_requires_releaser</code>,
+        <code>message_contract_conflict</code>, <code>system_retired</code>. Only Producers
+        Sanshain already knows are counted; dry runs are not.
       </td>
     </tr>
     <tr>
       <td><code>sanshain_background_job_failures_total</code></td>
       <td>counter; <code>job</code></td>
       <td>
-        Failed runs of a periodic job: <code>snapshot_cleanup</code>,
-        <code>dependency_cleanup</code>, <code>trunk_cleanup</code>,
-        <code>credential_cleanup</code>, <code>webhook_cleanup</code>,
-        <code>webhook_delivery</code>. Each failure also logs a WARN line; a counter that keeps
-        rising is a job failing every run. Alert on
-        <code>increase(sanshain_background_job_failures_total[2h]) &gt; 0</code>.
+        Failed runs of a periodic job: <code>snapshot_cleanup</code> (deletes unused snapshots),
+        <code>dependency_cleanup</code> (prunes stale dependency records),
+        <code>trunk_cleanup</code> (closes stale pins of the default-branch builds),
+        <code>credential_cleanup</code> (removes expired sessions and API tokens),
+        <code>webhook_cleanup</code> (removes settled deliveries), each once per
+        <code>CLEANUP_INTERVAL_SECS</code> (default 3600), and <code>webhook_delivery</code> (each
+        worker pass). Each failure also writes a WARN line to the log.
       </td>
     </tr>
     <tr>
       <td><code>sanshain_catalog_pushes_total</code></td>
       <td>counter</td>
-      <td>Catalog pushes handled.</td>
+      <td>
+        Catalog pushes Sanshain recorded (a build sending its Backstage
+        <code>catalog-info.yaml</code>). A file it cannot read and a retired system's push are not
+        counted.
+      </td>
     </tr>
     <tr>
       <td><code>sanshain_branch_updates_total</code></td>
       <td>counter; <code>branch</code></td>
       <td>
-        Tagged provides and requires recorded against a
-        <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>.
+        Spec publishes (provides) and endpoint fetches (requires) that a build marked for a
+        <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>, by branch name.
       </td>
     </tr>
     <tr>
       <td><code>sanshain_branches</code></td>
       <td>gauge</td>
-      <td>Sanshain-branches that exist, refreshed on create and delete.</td>
+      <td>
+        Sanshain-branches that exist. Set when one is created or deleted, so it is absent after a
+        restart until the next of either.
+      </td>
     </tr>
     <tr>
       <td><code>sanshain_webhook_deliveries_total</code></td>
@@ -72,65 +117,178 @@
         counter; <code>outcome</code> = <code>delivered</code>, <code>failed</code>,
         <code>dead</code>
       </td>
-      <td>Webhook attempts by outcome.</td>
+      <td>
+        Webhook delivery attempts by outcome. <code>failed</code> is retried later;
+        <code>dead</code> is given up, also when the 24-hour cutoff passed.
+      </td>
     </tr>
     <tr>
       <td><code>sanshain_webhook_outbox_pending</code></td>
       <td>gauge</td>
-      <td>Deliveries waiting in the outbox, refreshed after every worker pass.</td>
+      <td>
+        Deliveries waiting in the outbox, the queue of webhook deliveries not yet sent, set after
+        every worker pass.
+      </td>
     </tr>
     <tr>
       <td><code>sanshain_mcp_tool_calls_total</code></td>
-      <td>counter; <code>tool</code>, <code>outcome</code></td>
-      <td>MCP tool calls.</td>
+      <td>
+        counter; <code>tool</code>, <code>outcome</code> = <code>ok</code>,
+        <code>over_budget</code>, <code>rate_limited</code>, <code>error</code>
+      </td>
+      <td>Calls of the AI assistant endpoint's tools, by tool and outcome.</td>
     </tr>
     <tr>
       <td><code>sanshain_mcp_result_bytes_total</code></td>
       <td>counter; <code>tool</code></td>
-      <td>Bytes answered by MCP tools.</td>
+      <td>Bytes the MCP tools answered, by tool.</td>
     </tr>
   </tbody>
 </table>
 <p>
-  Counters appear once they have been incremented, so a fresh instance does not expose
-  <code>sanshain_webhook_deliveries_total</code> until the first attempt. The observability page's
-  request and failure counters (<a href="#the-observability-page">below</a>) are separate in-process
-  numbers, not Prometheus series.
+  A <code>sanshain_*</code> series appears only once it has a value. A fresh instance shows no
+  <code>sanshain_webhook_deliveries_total</code> until the first delivery attempt.
 </p>
 
 <h2>Traces over OTLP</h2>
 <p>
-  <code>OTEL_ENABLED=true</code> exports spans over OTLP/gRPC to
-  <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> (<code>http://localhost:4317</code>), batched, with the
-  resource attributes <code>service.name=sanshain_service</code> and
-  <code>service.version=2.6.0</code>, the always-on sampler and W3C trace-context propagation, so a
-  <code>traceparent</code> header from a client continues its trace. Spans come from the
-  instrumented handlers and services (the HTTP layer, provide, require, webhook passes, LDAP calls).
-  An exporter that cannot be built stops the start with
-  <code>ERROR: Failed to initialize OpenTelemetry tracing: …</code>; a collector that is merely
-  unreachable at runtime is logged by the exporter and does not affect requests; a failed send is
-  retried up to 3 times with backoff before the batch is dropped. The exporter's TLS
-  does not use <code>EXTRA_CA_CERTS_DIR</code>. Spans are flushed on shutdown.
+  With <code>OTEL_ENABLED=true</code>, Sanshain sends its traces over OTLP/gRPC to the collector at
+  <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> (default <code>http://localhost:4317</code>).
+</p>
+<p>
+  The exporter has no TLS. Write the endpoint with <code>http://</code>: an
+  <code>https://</code> endpoint stops the start.
+</p>
+<p>
+  An endpoint without a scheme, such as <code>collector:4317</code>, is read as
+  <code>https://</code>, which the exporter cannot speak, and also stops the start, unless
+  <code>OTEL_EXPORTER_OTLP_INSECURE=true</code>. Write <code>http://collector:4317</code>.
+</p>
+<p>
+  When the exporter cannot be built, the start stops with a line on stderr that begins
+  <code>ERROR: Failed to initialize OpenTelemetry tracing:</code> and names the cause after the
+  colon.
+</p>
+<p>
+  The exporter reads some standard OpenTelemetry variables itself:
+  <code>OTEL_EXPORTER_OTLP_HEADERS</code> (comma-separated <code>key=value</code> pairs, for example
+  a token for the collector) and <code>OTEL_EXPORTER_OTLP_TIMEOUT</code> (milliseconds per batch,
+  default 10000) apply.
+</p>
+<p>Three kinds of standard variables have no effect:</p>
+<ul>
+  <li>
+    <code>OTEL_EXPORTER_OTLP_PROTOCOL</code> and <code>OTEL_EXPORTER_OTLP_TRACES_PROTOCOL</code>:
+    the service always builds a gRPC exporter.
+  </li>
+  <li>
+    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code>: the service passes
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> to the exporter itself.
+  </li>
+  <li>
+    <code>OTEL_EXPORTER_OTLP_COMPRESSION</code> and
+    <code>OTEL_EXPORTER_OTLP_TRACES_COMPRESSION</code>: the exporter is built without compression.
+  </li>
+</ul>
+<p>
+  Every span carries the resource attributes <code>service.name=sanshain_service</code> and
+  <code>service.version</code>, the running version (for example <code>2.25.3</code>).
+</p>
+<p>Every span is sampled and exported.</p>
+<p>
+  Each HTTP request is one span. Inside it are the spans of the instrumented steps, among them the
+  provide, the catalog push, sign-in and LDAP calls.
+</p>
+<p>
+  Each pass of the webhook worker, which sends the webhooks in the background, is a trace of its
+  own, outside any request.
+</p>
+<p>
+  Each request starts a new trace. A <code>traceparent</code> header sent by the caller is not
+  continued, and no setting changes that.
+</p>
+<p>
+  A collector that is down does not slow or fail requests: the exporter sends spans in batches in
+  the background.
+</p>
+<p>
+  The exporter retries a failed send up to 3 times with backoff, then drops the batch. No variable
+  changes the number of retries, no metric counts the dropped spans, and with the default log
+  filters no log line reports them either: a long collector outage leaves a gap in the traces.
+</p>
+<p>
+  On SIGTERM the service finishes its open requests, then sends the spans still waiting. It waits
+  at most 5 seconds for that, and spans not sent by then are lost. The Helm chart keeps the
+  Kubernetes default grace period of 30 seconds, which leaves room for it: nothing needs setting.
 </p>
 
 <h2>Logs</h2>
 <p>
-  stdout is filtered by <code>RUST_LOG</code> (<code>sanshain_service=info,tower_http=warn</code>),
-  as text or, with <code>LOG_FORMAT=json</code>, one JSON object per line. Independently, an
-  in-memory buffer keeps the last <code>LOG_BUFFER_SIZE</code> (100) lines per level that pass
-  <code>CAPTURE_LOG_FILTER</code> (<code>sanshain_service=debug,tower_http=debug</code>), so debug
-  lines are available on the observability page without restarting or flooding stdout. Lines carry
-  the <code>service</code> and <code>version</code> fields when the code logged them, which the
-  viewer shows. Secrets, tokens and passwords are never logged; startup prints
-  <code>SECURITY WARNING</code> lines for developer mode and for binding all interfaces, and the
-  initial admin password once.
+  The log goes to two places, each with its own filter: stdout, and an in-memory buffer that the
+  <a href="#the-observability-page">observability page</a> shows.
+</p>
+<p>
+  stdout is filtered by <code>RUST_LOG</code> (default
+  <code>sanshain_service=info,tower_http=warn</code>: Sanshain's own lines from info up, and the
+  lines of <code>tower_http</code>, the HTTP layer that logs each request, from warn up).
+</p>
+<p>
+  The Helm chart sets <code>RUST_LOG</code> to <code>info,sanshain_service=debug</code>, in its
+  <code>config.rustLog</code> value.
+</p>
+<p>
+  stdout is plain text. With <code>LOG_FORMAT=json</code> it is one JSON object per line, for a log
+  collector.
+</p>
+<p>
+  The buffer keeps the last <code>LOG_BUFFER_SIZE</code> lines (default 100) of each level: error,
+  warn, info and debug.
+</p>
+<p>The buffer lives in memory only: a restart empties it.</p>
+<p>
+  Lines reach the buffer, the in-memory store the observability page shows, through the
+  environment variable <code>CAPTURE_LOG_FILTER</code>, read at start. It takes
+  <code>module=level</code> pairs, as <code>RUST_LOG</code> does. The default
+  <code>sanshain_service=debug,tower_http=debug</code> lets in Sanshain's own lines and those of
+  <code>tower_http</code>, the library that logs each HTTP request, from debug up.
+</p>
+<p>
+  Debug lines reach the buffer only while the matching debug switch on the observability page is
+  on.
+</p>
+<p>Both debug switches are off after every start.</p>
+<p>
+  A log line Sanshain writes about a Producer carries the Producer's name and the version of its
+  specification, for example a line of a provide. The observability page shows them as
+  <code>[name@version]</code> before the message.
+</p>
+<p>Secrets, tokens and passwords are never logged.</p>
+<p>
+  At start, stdout and stderr carry a <code>SECURITY WARNING</code> line in two cases: when
+  developer mode is on, and when the service binds all interfaces (<code>0.0.0.0:3000</code>, the
+  default of <code>BIND_ADDRESS</code>).
+</p>
+<p>
+  On the first start, stderr carries <code>[INITIAL SETUP]</code> lines with the first
+  administrator's name and where the password is: in <code>INITIAL_ADMIN_PASSWORD</code>, or in the
+  file <code>initial-admin-password</code> beside the database (<code>/data</code> in the
+  image). The password itself is never printed. The file is deleted when that administrator
+  changes the password.
 </p>
 
 <h2>The observability page</h2>
 <p>
-  <code>/observability.html</code> (<strong>System Observability</strong>) needs a signed-in
-  session; everything on it but the debug toggles and the audit tab is open to any signed-in user
-  (the <code>view_observability</code> permission exists but no route checks it in 2.6.0).
+  <code>/observability.html</code> (<span data-no-term><strong>System Observability</strong></span>)
+  shows the instance's state, its log buffer and the newest audit entries.
+</p>
+<p>The stats, the log and the audit entries on the page refresh every five seconds.</p>
+<p>Any signed-in user can open the page.</p>
+<p>
+  Two parts need a permission: changing the debug switches needs <code>manage_settings</code>, and
+  the audit section needs <code>view_audit</code>.
+</p>
+<p>
+  The <code>view_observability</code> permission exists, but no route checks it.
 </p>
 <table>
   <thead>
@@ -142,21 +300,11 @@
   </thead>
   <tbody>
     <tr>
-      <td>System stats</td>
+      <td>Stats tiles</td>
       <td><code>GET /admin/observability/stats</code></td>
       <td>
-        <code>cpu_usage</code>, <code>memory_used</code>, <code>memory_total</code>,
-        <code>system_uptime</code>, <code>process_uptime</code>, <code>requests_total</code>,
-        <code>failures_total</code> (failed requests), counted since the process started.
-      </td>
-    </tr>
-    <tr>
-      <td>Log viewer</td>
-      <td><code>GET /admin/observability/logs</code></td>
-      <td>
-        The in-memory buffer by level, with copy and download. Each line shows the date and time in
-        the reader's time zone; the Rust module that wrote it appears on hover. Copied and
-        downloaded lines carry the exact UTC instant and the module, as stdout does.
+        CPU use and memory of the host, and the process uptime. The Requests and Failures tiles
+        always read 0: no code counts them. Use <code>axum_http_requests_total</code> instead.
       </td>
     </tr>
     <tr>
@@ -166,26 +314,42 @@
         <code>POST /admin/observability/debug-config-update</code> (<code>manage_settings</code>)
       </td>
       <td>
-        Two runtime flags: detailed logs for the service layer and OpenAPI processing (business
-        logic), and for the presentation and auth layer (admin and user activity). Not persisted.
+        Two switches that let debug lines into the buffer. <strong>Business Logic</strong>: the
+        lines of the application, domain and infrastructure modules. <strong>Admin &amp; User
+        Activity</strong>: every other debug line, among them the HTTP handlers, the request lines
+        and the spec parsing. Not stored: a restart turns both off. Each change is written to the
+        audit log, which <code>view_audit</code> shows here and on <code>/audit.html</code>.
       </td>
     </tr>
     <tr>
-      <td>Audit logs</td>
+      <td>Live Log Buffer</td>
+      <td><code>GET /admin/observability/logs</code></td>
+      <td>
+        The buffer, filtered by level, with Copy and Download. Each line shows the date and time in
+        the reader's time zone; the Rust module that wrote it appears on hover. Copied and
+        downloaded lines carry the exact UTC instant and the module, as stdout does.
+      </td>
+    </tr>
+    <tr>
+      <td>Database Audit Log</td>
       <td>
         <code>GET /admin/observability/audit-logs</code>,
         <code>GET /admin/observability/audit-logs/export</code> (<code>view_audit</code>)
       </td>
-      <td>The newest audit entries, and <strong>Export CSV</strong> of the newest 1000.</td>
+      <td>
+        The newest 30 of the last 100 audit entries, with a box that hides refused provides.
+        <strong>Export CSV</strong> downloads the newest 1000.
+      </td>
     </tr>
   </tbody>
 </table>
 <p>
-  The <a href="administration.html#the-audit-log">audit log</a> itself, with filters and the diff
+  The full <a href="administration.html#the-audit-log">audit log</a>, with filters and the diff
   viewer, is <code>/audit.html</code>.
 </p>
 
 <h2>Health, readiness and version</h2>
+<p>The three routes need no sign-in.</p>
 <table>
   <thead>
     <tr>
@@ -196,28 +360,54 @@
   <tbody>
     <tr>
       <td><code>GET /health</code></td>
-      <td><code>200</code> <code>OK</code>, without the database. Liveness.</td>
+      <td><code>200</code> <code>OK</code>, without touching the database. For liveness.</td>
     </tr>
     <tr>
       <td><code>GET /ready</code></td>
       <td>
-        <code>200 {"status":"ready"}</code> when a trivial query succeeds,
-        <code>503 {"status":"unavailable"}</code> otherwise. Readiness.
+        <code>200 {"status":"ready"}</code> when the database answers <code>SELECT 1</code>,
+        <code>503 {"status":"unavailable"}</code> otherwise. For readiness.
       </td>
     </tr>
     <tr>
       <td><code>GET /version</code></td>
-      <td><code>{"version":"2.6.0","instance_id":"…"}</code>.</td>
+      <td>
+        <code>{"version":"2.25.3","instance_id":"…"}</code>: the running version and the
+        instance's id.
+      </td>
     </tr>
   </tbody>
 </table>
 <p>
-  What to alert on: <code>/ready</code> answering <code>503</code>;
-  <code>axum_http_requests_total</code> with <code>status</code> <code>5xx</code> rising;
-  <code>sanshain_webhook_outbox_pending</code> climbing while
-  <code>sanshain_webhook_deliveries_total{outcome="failed"}</code> climbs (a receiver down or a host
-  removed from the allow-list); and <code>sanshain_version_rejected_total</code> by
-  <code>reason</code>, which is the pipelines' health rather than the service's.
+  The manifests in <code>deploy/kubernetes/</code> probe <code>/health</code> for liveness and
+  <code>/ready</code> for readiness.
+</p>
+<p>
+  The Helm chart probes <code>/health</code> for readiness too: a pod of the chart stays ready
+  while the database is unreachable.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<h2>What to alert on</h2>
+<ul>
+  <li><code>/ready</code> answering <code>503</code>: the database cannot be reached.</li>
+  <li>
+    <code>axum_http_requests_total{status=~"5.."}</code> rising: the service is failing requests.
+    This counter counts every HTTP request; its <code>status</code> label holds the numeric code, so
+    the regular-expression match <code>=~"5.."</code> takes every 5xx answer.
+  </li>
+  <li>
+    <code>increase(sanshain_background_job_failures_total[2h]) &gt; 0</code>: a cleanup or the
+    webhook worker failed; the WARN line in the log says why.
+  </li>
+  <li>
+    <code>sanshain_webhook_outbox_pending</code> climbing while
+    <code>sanshain_webhook_deliveries_total{outcome="failed"}</code> climbs: a receiver is down, or
+    its host was removed from the allow-list.
+  </li>
+  <li>
+    <code>sanshain_version_rejected_total</code> by <code>reason</code>: the teams' builds being
+    refused, a sign of their pipelines' health, not the service's.
+  </li>
+</ul>
+
+<p class="checked">Checked against v2.25.3.</p>
