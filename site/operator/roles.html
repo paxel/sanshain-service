@@ -1,14 +1,18 @@
 <!-- page: title="Roles and permissions" track="operator" order=4 summary="The eleven permissions and the six roles that bundle them, how routes are guarded, the admin-guarded roles, maintainers as a scope over Producers, Product Maintainers over a Product's member list, groups mirrored from the directory, and what token scopes mean to an operator." -->
 <p class="lede">
-  Authorisation is expressed in <a href="../start/glossary.html#permission">permissions</a>, the
-  unit every check tests. <a href="../start/glossary.html#role">Roles</a> are fixed bundles of
-  permissions defined in the service, not composed by an operator, so what a role confers cannot
-  drift from what the code enforces. This chapter is the complete table of both, and the two things
-  that sit beside them: <a href="../start/glossary.html#root">root</a> and
-  <a href="../start/glossary.html#maintainer">maintainers</a>.
+  This page says who may do what in Sanshain, the server where your teams' builds publish their API
+  specs and download the parts of other teams' specs they call. It lists the eleven
+  <a href="../start/glossary.html#permission">permissions</a>, the six roles that combine them, and
+  the assignments that limit a person's rights to some services or to one Product.
+</p>
+<p>
+  Every check in the service tests one permission. A <a href="../start/glossary.html#role">role</a>
+  is a named, fixed set of permissions that you grant to a user or a group. The roles are defined in
+  the code, and you cannot compose your own, so what a role grants is always what the code checks.
 </p>
 
 <h2>Permissions</h2>
+<p>Each row is one permission: what it allows and which roles hold it.</p>
 <table id="permissions">
   <thead>
     <tr>
@@ -21,72 +25,83 @@
     <tr>
       <td><code>manage_users</code></td>
       <td>
-        List, approve and delete user accounts; create service accounts and issue, see and revoke
-        their API tokens.
+        List, approve and delete user accounts, and set their display names. Create service
+        accounts, and issue, see and revoke their API tokens.
       </td>
       <td><code>admin</code>, <code>user_manager</code></td>
     </tr>
     <tr>
       <td><code>manage_roles</code></td>
       <td>
-        Grant and revoke roles, manage groups and their roles and members, assign maintainers.
+        Read the role catalogue; grant and revoke roles; create, edit and delete groups; assign
+        Producer maintainers and Product Maintainers.
       </td>
       <td><code>admin</code>, <code>user_manager</code></td>
     </tr>
     <tr>
       <td><code>manage_producers</code></td>
       <td>
-        Administer Producers and their version lines: delete a version (the escape hatch from GA
-        immutability), delete a Producer, edit its metadata, manage its webhooks, rename and delete
-        sanshain-branches.
+        Delete a version (the only way to remove a GA version), delete a Producer, retire a system
+        and undo it, clear a system's catalog information, manage Producer and Consumer webhooks.
+        Within a Product: its members, chart imports and pushes, and edits of its releases. Only
+        globally: upload a spec on the admin page, edit Producer metadata, set the external flag,
+        rename and delete sanshain-branches, create and delete Products.
       </td>
-      <td><code>admin</code>; <code>maintainer</code> within its Producers</td>
+      <td>
+        <code>admin</code>; <code>maintainer</code>, all of it on its own Producers; Product
+        Maintainer, only the "Within a Product" items, on its own Product
+      </td>
     </tr>
     <tr>
       <td><code>manage_consumers</code></td>
-      <td>Delete a Consumer and its recorded dependencies.</td>
+      <td>Delete a Consumer with its recorded dependencies, or only its dependencies on one Producer.</td>
       <td><code>admin</code></td>
     </tr>
     <tr>
       <td><code>view_audit</code></td>
-      <td>Read the audit log and timeline, export it as CSV.</td>
+      <td>Read the audit log and export it as CSV.</td>
       <td><code>admin</code>, <code>viewer</code></td>
     </tr>
     <tr>
       <td><code>manage_settings</code></td>
       <td>
-        Cleanup ages, the cache, registration and auto-approve, the webhook allow-list and global
-        webhooks, the debug flags.
+        The runtime settings: cleanup ages and a manual cleanup run, the cache, the database info,
+        registration, auto-approve, Gravatar, patch lines, the week start, the ticket URL template,
+        the branch rules, the webhook allow-list and global webhooks, the debug flags.
       </td>
       <td><code>admin</code></td>
     </tr>
     <tr>
       <td><code>manage_auth_config</code></td>
       <td>
-        Read and change the authentication mode and the LDAP and OIDC configuration. The only
-        accounts that sign in while the mode is Off or Dev.
+        Read and change the authentication mode, the LDAP and OIDC configuration and the detailed
+        sign-in errors switch; read the secret key's state and rotate it. Only holders sign in while
+        the mode is
+        <a href="../start/glossary.html#maintenance">Off</a> (maintenance) or developer mode.
       </td>
       <td><code>admin</code></td>
     </tr>
     <tr>
       <td><code>view_observability</code></td>
       <td>
-        Read logs, stats and the debug configuration. Defined and reported in a user's effective
-        permissions; in 2.6.0 no route checks it, the observability routes admit every signed-in
-        user.
+        Read logs, stats and the debug configuration. Shown in a user's permissions, but no route
+        checks it: those routes admit every signed-in user.
       </td>
       <td><code>admin</code>, <code>viewer</code></td>
     </tr>
     <tr>
       <td><code>run_destructive_operations</code></td>
-      <td>The bulk deletions of the Danger Zone and the whole-database snapshot download.</td>
+      <td>
+        The Danger Zone of the admin page (delete all Producers, all Consumers, all users or the
+        whole database), and the SQLite backup download.
+      </td>
       <td><code>admin</code></td>
     </tr>
     <tr>
       <td><code>release_ga</code></td>
       <td>
-        Publish with <code>stability: ga</code> (a fresh GA, a promotion, an idempotent GA
-        re-provide), cut a sanshain-branch.
+        Publish a spec as GA, the final version that never changes (a new GA, a promotion, an
+        identical GA re-publish); retire an API type; cut a sanshain-branch.
       </td>
       <td><code>admin</code>, <code>releaser</code></td>
     </tr>
@@ -101,12 +116,30 @@
   </tbody>
 </table>
 <p>
-  Root holds all eleven and any permission a later release adds. <code>GET /admin/roles</code> returns
-  this catalogue; <code>GET /auth/me</code> returns the caller's effective permissions, which is
-  what the web UI gates on.
+  A <a href="../start/glossary.html#root">root</a> account holds all eleven permissions, and every
+  permission a later release adds.
+</p>
+<p>
+  Root accounts are named in the configuration, so nobody can revoke them from inside Sanshain.
+  <code>SANSHAIN_ROOT_USERS</code> names them, comma-separated. When it is unset, the initial admin
+  (<code>INITIAL_ADMIN_USERNAME</code>, default <code>root</code>) is the root account.
+</p>
+<p>
+  <code>GET /admin/roles</code> answers this catalogue: every role with its permissions, and the
+  list of all permissions.
+</p>
+<p>
+  <code>GET /auth/me</code> answers the caller's effective permissions. The web UI shows or hides its
+  controls by this list.
 </p>
 
 <h2>Roles</h2>
+<p>
+  A role is granted to a user or a group for the whole instance, with the <strong>Grant</strong>
+  button by each user on the admin page's <strong>Users</strong> tab or with
+  <code>POST /admin/users/{id}/roles</code>. The exception is <code>maintainer</code>, which is
+  assigned per Producer.
+</p>
 <table>
   <thead>
     <tr>
@@ -119,7 +152,7 @@
     <tr>
       <td><code>admin</code></td>
       <td>Every permission.</td>
-      <td>Instance-wide; admin-guarded.</td>
+      <td>Instance-wide; only an admin or a root account may grant it (admin-guarded).</td>
     </tr>
     <tr>
       <td><code>user_manager</code></td>
@@ -145,7 +178,7 @@
     <tr>
       <td><code>releaser</code></td>
       <td><code>release_ga</code>.</td>
-      <td>Instance-wide; admin-guarded.</td>
+      <td>Instance-wide; only an admin or a root account may grant it (admin-guarded).</td>
     </tr>
     <tr>
       <td><code>report_viewer</code></td>
@@ -156,51 +189,95 @@
 </table>
 <p>
   <code>admin</code> and <a href="../start/glossary.html#releaser"><code>releaser</code></a> are
-  <strong>admin-guarded</strong>: only an admin or root may grant or revoke them, or put them on or
-  take them off a group; a <code>user_manager</code> who tries gets a bare <code>403</code>. For
-  <code>admin</code> that closes self-escalation; for <code>releaser</code> it keeps
-  <code>manage_roles</code> from being a side door to release rights.
+  <strong>admin-guarded</strong>: only an admin or a root account may change who holds them. Anyone
+  else, a <code>user_manager</code> included, gets a bare <code>403</code>.
 </p>
 <p>
-  Publishing GA without the permission answers <code>403</code> with the remedy (<code
+  Only an admin or a root account may make any of these four changes to who holds
+  <code>admin</code> or <code>releaser</code>:
+</p>
+<ul>
+  <li>granting or revoking the role to a user;</li>
+  <li>adding the role to a group or removing it;</li>
+  <li>adding a member to a group that carries the role, or removing one;</li>
+  <li>deleting a user who holds the role, or a root account.</li>
+</ul>
+<p>
+  The admin guard, the rule that only an admin or a root account may change who holds
+  <code>admin</code> or <code>releaser</code>, exists because <code>manage_roles</code>, which a
+  <code>user_manager</code> also holds, would otherwise be enough to make oneself an admin, or to grant <code>releaser</code>, the
+  right to publish final (GA) versions.
+</p>
+<p>
+  A build publishes its spec with a <a href="../start/glossary.html#provide">provide</a> request, as
+  a snapshot (a draft that may still change) or as GA (the final release, whose content never
+  changes again).
+</p>
+<p>Only holders of <code>release_ga</code> may publish GA.</p>
+<p>
+  A GA provide without the permission answers <code>403</code> with the remedy:
+  <code
     >publishing GA for 'orders' requires the 'releaser' role — publish as a snapshot, or ask an
     administrator to grant the role</code
-  >) and writes a <code>VERSION_REJECTED</code> audit entry with reason
-  <code>ga_requires_releaser</code>. Grant <code>releaser</code> to whatever performs releases,
-  typically the CI user whose token sets the ga switch. Holders also get a
-  <strong>Promote to GA</strong> button on snapshot entries; the promoting account is named in the
-  <code>VERSION_PROMOTED</code> entry while the original provider stays credited.
+  >.
+</p>
+<p>
+  Each such refusal is audited as <code>VERSION_REJECTED</code> with the reason
+  <code>ga_requires_releaser</code>.
+</p>
+<p>
+  Grant <code>releaser</code> to the account your release pipelines use, typically a service
+  account whose API token the pipeline sends when it publishes GA.
+</p>
+<p>
+  Holders of <code>release_ga</code> also see a <strong>Promote to GA</strong> button on each
+  snapshot version, which makes that snapshot GA under the same number.
+</p>
+<p>
+  A promotion is audited as <code>VERSION_PROMOTED</code>, naming the account that promoted. The
+  version itself still credits the account that published it.
 </p>
 
 <h2>How routes are guarded</h2>
 <p>
-  Every <code>/admin/*</code> route declares one of three guards, and a build-time test keeps the
-  router and <code>maintenance.yaml</code> in step (the generated
-  <a href="../reference/maintenance.html">Maintenance API</a> shows the guard of every route):
+  Every <code>/admin/*</code> route declares one of four guards, the check that decides who may call
+  it (listed below). A build-time test keeps the router and <code>maintenance.yaml</code> in step,
+  and the <a href="../reference/maintenance.html">Maintenance API</a> page of this site's Reference
+  section, generated from that file, shows the guard of every route.
 </p>
 <ul>
   <li>
-    <strong>Any signed-in caller</strong>: the read-only listings the dashboard needs before it
-    knows who is looking.
+    <strong>Any signed-in caller</strong>: reading Producers, Consumers, versions, the graph,
+    sanshain-branches and Products, and the observability pages.
   </li>
   <li>
     <strong>A global permission</strong>: the caller must hold it; otherwise a bare
     <code>403</code>.
   </li>
   <li>
-    <strong>A Producer-scoped permission</strong>: the caller holds it globally, or maintains the
-    Producer named in the path.
+    <strong>A Producer-scoped permission</strong>: the caller holds it globally, or is assigned as
+    maintainer of the Producer (the service publishing its spec) named in the path.
   </li>
   <li>
     <strong>A Product-scoped permission</strong>: the caller holds it globally, or is a
     <a href="../start/glossary.html#product-maintainer">Product Maintainer</a> of the Product named
-    in the path. Only a Product's membership routes carry it.
+    in the path. It guards a Product's members, its chart import and push, and the edits of its
+    releases.
   </li>
 </ul>
 <p>
-  Admin routes take a session token only. An API token answers <code>401</code>, a
-  <code>read_only</code> one on the backup route (the only admin route that admits API tokens)
-  answers <code>403</code> with
+  The Promote route, which turns a snapshot into GA, is guarded only by a sign-in. It checks the
+  <code>release_ga</code> permission itself, so that a refusal names the <code>releaser</code> role
+  to ask an administrator for.
+</p>
+<p>
+  <code>/admin/*</code> routes take a session, the token a person gets by signing in. An API token
+  there answers <code>401</code>.
+</p>
+<p>
+  The one exception is the SQLite backup download, <code>GET /admin/backup/sqlite</code>, which also
+  takes a <code>full</code> API token, for the backup CronJob. A <code>read_only</code> token there
+  answers <code>403</code>
   <code
     >this API token has scope 'read_only' and may not call administrative routes; use a token with
     scope 'full' of an account holding the permission</code
@@ -209,35 +286,63 @@
 
 <h2>Maintainers</h2>
 <p>
-  A maintainer is responsible for a set of Producers. It is an assignment, not a role, because it
-  means nothing without the Producers it is over. A user or a group can be assigned; group
-  assignment is what scales, so responsibility follows membership. A Producer-scoped action admits
-  either the global permission or maintainership of that Producer, so an administrator acts on any
-  Producer and a maintainer on theirs, and is refused on everybody else's.
+  A maintainer is a user or group assigned to a Producer, a service that publishes its API spec to
+  Sanshain. It holds <code>manage_producers</code> over each Producer it is assigned to, and over no
+  other.
 </p>
 <p>
-  In the <strong>Maintainers</strong> section of the admin page, pick a Producer, then tick the
-  users and groups responsible for it; each tick or untick is saved at once. The same kind of picker
-  ticks members into a Sanshain group, picks the Focus of the graph, and picks the account a token
-  is issued <strong>For</strong>: type to narrow the list, no accept button.
+  Assign a group rather than single users: responsibility then follows group membership, with no
+  change in Sanshain when someone joins or leaves the team.
 </p>
-<p>What maintaining a Producer covers in 2.6.0:</p>
+<p>
+  An action on one Producer, such as deleting one of its versions, admits two kinds of caller: an
+  administrator acts on any Producer (any
+  service that publishes its spec), a maintainer only on the Producers it is assigned to. A
+  maintainer is refused with <code>403</code> on every other Producer.
+</p>
+<p>
+  To assign maintainers, open the admin page's <strong>Users</strong> tab, pick a Producer under
+  <strong>Maintainers</strong>, then tick the users and groups responsible for it. Each tick or
+  untick is saved at once; there is no save button. Type in a picker to narrow its list.
+</p>
+<p>What maintaining a Producer (a service that publishes its API spec to Sanshain) covers:</p>
 <ul>
   <li>Deleting one of its versions, and the Producer itself.</li>
-  <li>Reading its maintainers.</li>
   <li>
-    Managing its <a href="webhooks.html">webhooks</a>, and the webhooks of the Consumer of the same
-    name (the "same system" rule).
+    <span data-no-term>Retiring its system</span>, so that Sanshain refuses every change to it and
+    hides it from the graph and the lists, and undoing that.
   </li>
   <li>
-    Retiring one of its API families, which otherwise needs <code>releaser</code>: a refusal reads
-    <code
-      >retiring an API family of 'orders' requires the 'releaser' role or a maintainer grant on that
-      Producer — ask an administrator for either</code
-    >.
+    Clearing the catalog information its builds pushed from its Backstage
+    <code>catalog-info.yaml</code> (owner, description, links, dependencies): Sanshain forgets it,
+    the file in the repository stays as it is, and the next catalog push records it again.
+  </li>
+  <li>
+    Reading who maintains it in Sanshain, the users and groups assigned to it
+    (<code>GET /admin/producers/{name}/maintainers</code>).
+  </li>
+  <li>
+    Managing its <a href="webhooks.html">webhooks</a>, and those of the Consumer with the same name:
+    a service that both publishes and fetches specs is listed once as a Producer and once as a
+    Consumer. The two keep separate lists of webhooks.
+  </li>
+  <li>
+    Retiring one of its API types (it stops publishing its OpenAPI, AsyncAPI or gRPC spec), which
+    otherwise needs the <code>releaser</code> role, the role that may publish final (GA) versions.
   </li>
 </ul>
-<p>Maintainers do not release: a GA provide stays the pipeline's job.</p>
+<p>
+  Retiring an API type without either answers <code>403</code>
+  <code
+    >retiring an API family of 'orders' requires the 'releaser' role or a maintainer grant on that
+    Producer — ask an administrator for either</code
+  >.
+</p>
+<p>
+  Maintaining a Producer does not include publishing GA (final) versions; that needs the
+  <code>releaser</code> role, which only an admin or a root account may grant.
+</p>
+<p>The routes that list and assign Producer maintainers:</p>
 <table>
   <thead>
     <tr>
@@ -280,17 +385,48 @@
 
 <h2>Product Maintainers</h2>
 <p>
-  A <a href="../start/glossary.html#product">Product</a> is an envelope of systems (ADR-0011). Its
-  Product Maintainers keep its member list: they add a known system by hand, remove a member, and
-  import the Product's Helm umbrella <code>Chart.yaml</code>, on that Product only. From 2.18.0
-  they also push it from the Helm pipeline with a full API token
-  (<code>PUT /products/{name}/chart</code>, a read-only token is refused) and set a release's
-  sales name and scope. Being one gives
-  no power over the member systems, and none over other Products; creating and deleting Products
-  needs <code>manage_producers</code>, assigning Product Maintainers needs
-  <code>manage_roles</code>. A user or a group (native or directory) can be assigned, on the
-  Product's page. The Producer maintainers above and the global <code>releaser</code> role stay as
-  they are.
+  A <a href="../start/glossary.html#product">Product</a> is a named group of systems, often read from
+  a Helm umbrella chart.
+</p>
+<p>
+  Its Product Maintainers keep its member list, on that Product only: they add a known system by
+  hand, remove a member, and import the umbrella <code>Chart.yaml</code>.
+</p>
+<p>
+  A <span data-no-term>Product Maintainer</span> of that Product, or a holder of the global
+  <code>manage_producers</code> permission, may also push the chart from the Helm pipeline, with
+  <code>PUT /products/{name}/chart</code> and a <code>full</code> API token of their own. Any other
+  caller is refused. An API token has one of two scopes: <code>full</code> may change things,
+  <code>read_only</code> may only read, so a <code>read_only</code> token is refused here too.
+</p>
+<p>
+  Each chart version pushed is kept as one release of the Product, listed under
+  <strong>Releases</strong> on the Product's page. A <span data-no-term>Product Maintainer</span> may
+  set a release's sales name (the name it is sold under, up to 100 characters), its scope (the
+  dependency map its API versions are read from: <code>main</code> or a sanshain-branch, at a point
+  in time) and its version.
+</p>
+<p>
+  Being a <span data-no-term>Product Maintainer</span> gives no power over the systems in the
+  Product (it cannot delete their versions or change their settings), and none over other
+  Products.
+</p>
+<p>
+  Creating and deleting Products needs the global <code>manage_producers</code> permission, which
+  admins hold; being a <span data-no-term>Product Maintainer</span> is not enough.
+</p>
+<p>
+  Assigning <span data-no-term>Product Maintainers</span> needs <code>manage_roles</code>, and is
+  done on the Product's page.
+</p>
+<p>
+  A <span data-no-term>Product Maintainer</span> can be a user or a group: a native group,
+  created and filled in <span data-no-term>Sanshain</span> itself, or a directory (LDAP) group, whose
+  members come from the directory.
+</p>
+<p>
+  The Product routes, with the guard of each. Product-scoped means the caller holds the permission
+  globally or is a <span data-no-term>Product Maintainer</span> of the Product named in the path:
 </p>
 <table>
   <thead>
@@ -304,7 +440,10 @@
     <tr>
       <td><code>GET /admin/products</code>, <code>GET /admin/products/{name}</code></td>
       <td>any signed-in caller</td>
-      <td>The Products; one Product's members, their roles and origin, and its maintainers.</td>
+      <td>
+        The Products; one Product's members, their roles and <code>origin</code>, and its
+        <span data-no-term>maintainers</span>.
+      </td>
     </tr>
     <tr>
       <td><code>POST /admin/products</code>, <code>DELETE /admin/products/{name}</code></td>
@@ -323,6 +462,24 @@
       </td>
     </tr>
     <tr>
+      <td><code>PUT /products/{name}/chart</code></td>
+      <td><code>manage_producers</code>, Product-scoped; session or <code>full</code> API token</td>
+      <td>The Helm pipeline's chart push.</td>
+    </tr>
+    <tr>
+      <td>
+        <code>GET /admin/products/{name}/snapshots</code>, <code>…/snapshots/compare</code>,
+        <code>…/snapshots/{version}</code>
+      </td>
+      <td>any signed-in caller</td>
+      <td>The Product's releases, a comparison of two, one release's sheet.</td>
+    </tr>
+    <tr>
+      <td><code>PUT /admin/products/{name}/snapshots/{version}</code></td>
+      <td><code>manage_producers</code>, Product-scoped</td>
+      <td>Set a release's sales name, scope or version.</td>
+    </tr>
+    <tr>
       <td>
         <code>POST /admin/products/{name}/maintainers</code>,
         <code>DELETE …/maintainers/users/{user_id}</code>, <code>…/groups/{group_id}</code>
@@ -335,48 +492,69 @@
 <p>
   Audited: <code>CREATE_PRODUCT</code>, <code>DELETE_PRODUCT</code>,
   <code>ADD_PRODUCT_MEMBER</code>, <code>REMOVE_PRODUCT_MEMBER</code>,
-  <code>IMPORT_PRODUCT_CHART</code> (with what it added, removed and skipped),
-  <code>ASSIGN_PRODUCT_MAINTAINER</code>, <code>UNASSIGN_PRODUCT_MAINTAINER</code>.
+  <code>IMPORT_PRODUCT_CHART</code> (a chart import or push, with what it added, removed and
+  skipped), <code>EDIT_PRODUCT_SNAPSHOT</code> (an edit of a release), <code>ASSIGN_PRODUCT_MAINTAINER</code>,
+  <code>UNASSIGN_PRODUCT_MAINTAINER</code>. They appear in the audit log, which a holder of
+  <code>view_audit</code> reads on the audit page.
 </p>
 
 <h2>Groups</h2>
-<p>A group is a set of users that roles attach to. Groups carry a source:</p>
+<p>
+  A group is a set of users that roles and maintainer assignments attach to. Each group has one of
+  two sources:
+</p>
 <ul>
   <li>
-    <strong>native</strong>: Sanshain's own. Membership is yours to edit (<code>POST</code>/<code
+    <strong>native</strong>: a group created in <span data-no-term>Sanshain</span> itself, on the
+    <strong>Groups</strong> section of the admin page's <strong>Users</strong> tab. You add and
+    remove its members there or with the API (<code>POST</code>/<code
       >DELETE /admin/groups/{id}/members…</code
     >).
   </li>
   <li>
-    <strong>ldap</strong>: mirrors a directory group by name. Membership belongs to the directory
-    and is not stored; only the roles you attach are. It is re-read through the service account on
-    every check and cached (<a href="configuration.html#directory-group-caching"
-      >Directory group caching</a
-    >), so a change in the directory takes effect without a new login. Renaming one or editing its
-    members answers <code>400</code> (<code
-      >Only Sanshain's own groups can be renamed; a directory group's name is the directory's.</code
-    >,
-    <code>Group '…' comes from the directory, so its membership is the directory's to change.</code
-    >).
+    <strong>ldap</strong>: a directory group, stored under its DN. Sanshain stores only the roles
+    you attach to it; its members stay in the directory.
   </li>
 </ul>
 <p>
-  A directory group is added by searching for it: type a part of its name under
-  <strong>Add a directory group</strong> in the Groups section, or in the Maintainers picker, and
-  Sanshain searches the directory through the service account (<code>group</code>,
-  <code>groupOfNames</code>, <code>groupOfUniqueNames</code> or <code>posixGroup</code> entries whose
-  <code>cn</code> contains the text, at most 20). Picking a hit stores the group under its DN, the
-  form <code>memberOf</code> answers. So a team <code>cn=carla,ou=teams,…</code> becomes the
-  maintainer of <em>penguin</em> with one tick, and whoever joins or leaves the team in the directory
-  gains or loses that without a change in Sanshain.
+  The members of a directory group are read from the directory, through the LDAP bind account
+  (the account Sanshain searches the directory with), on every check, and cached for a short time (<a href="configuration.html#directory-group-caching"
+    >Directory group caching</a
+  >). A change in the directory takes effect without a new sign-in.
 </p>
 <p>
-  A native and a directory group may share a name; the UI shows the origin. The LDAP form's
-  <strong>Bootstrap Admin Group</strong> is the usual first directory group: saving it creates the
-  group with <code>admin</code> attached. OIDC groups are not mapped here; only the OIDC
-  <code>admin_group</code> grants a role, see
+  A directory group cannot be renamed and its members cannot be edited in Sanshain; both answer
+  <code>400</code> (<code
+    >Only Sanshain's own groups can be renamed; a directory group's name is the directory's.</code
+  >,
+  <code>Group '…' comes from the directory, so its membership is the directory's to change.</code>).
+</p>
+<p>
+  To add a directory group, type part of its name under <strong>Add a directory group</strong> in
+  the Groups section of the admin page's <strong>Users</strong> tab, or in the Maintainers picker,
+  then pick a hit.
+</p>
+<p>
+  The search runs through the LDAP bind account. It finds <code>group</code>,
+  <code>groupOfNames</code>, <code>groupOfUniqueNames</code> and <code>posixGroup</code> entries
+  whose <code>cn</code> contains the text, at most 20.
+</p>
+<p>
+  A picked group is stored under its DN, the form <code>memberOf</code> answers. So ticking the team
+  <code>cn=carla,ou=teams,…</code> as maintainer of <em>penguin</em> means: whoever joins or leaves
+  the team in the directory gains or loses that, with no change in Sanshain.
+</p>
+<p>A native and a directory group may share a name; the UI shows the source of each.</p>
+<p>
+  The LDAP form's <strong>Bootstrap Admin Group</strong> is the usual first directory group: saving
+  the form creates that group with <code>admin</code> attached.
+</p>
+<p>
+  OIDC groups are not mapped to roles. Only the OIDC <code>admin_group</code> grants one: a user in
+  it gets <code>admin</code> at sign-in, see
   <a href="authentication.html#openid-connect">Authentication</a>.
 </p>
+<p>The role and group routes:</p>
 <table>
   <thead>
     <tr>
@@ -399,7 +577,7 @@
     <tr>
       <td><code>GET</code>/<code>POST /admin/groups</code></td>
       <td>
-        All groups with origin, roles and members; create a native one with
+        All groups with source, roles and members; create a native one with
         <code>{"name": "…"}</code>.
       </td>
     </tr>
@@ -425,25 +603,51 @@
   </tbody>
 </table>
 <p>
-  All of them need <code>manage_roles</code> and are audited (<code>GRANT_ROLE</code>,
-  <code>REVOKE_ROLE</code>, <code>CREATE_GROUP</code>, <code>UPDATE_GROUP</code>,
-  <code>DELETE_GROUP</code>, <code>ASSIGN_MAINTAINER</code>, <code>UNASSIGN_MAINTAINER</code>).
+  Every one of these role and group routes needs <code>manage_roles</code>, the permission that
+  <code>admin</code> and <code>user_manager</code> hold.
+</p>
+<p>
+  Every change through them is audited: <code>GRANT_ROLE</code>,
+  <code>REVOKE_ROLE</code>, <code>CREATE_GROUP</code>, <code>ADD_DIRECTORY_GROUP</code>,
+  <code>UPDATE_GROUP</code>, <code>DELETE_GROUP</code>, <code>ADD_GROUP_MEMBER</code>,
+  <code>REMOVE_GROUP_MEMBER</code>, <code>ASSIGN_MAINTAINER</code>,
+  <code>UNASSIGN_MAINTAINER</code>.
 </p>
 
 <h2>Token scopes, from the operator's side</h2>
 <p>
-  Users mint their own API tokens on <code>/account.html</code>; an operator cannot mint one for
-  someone else. A token's <a href="../start/glossary.html#scope">scope</a> is fixed at creation:
-  <code>full</code> does everything its owner may, <code>read_only</code> reads reports, versions,
-  the update streams and the MCP endpoint and is refused on every route that changes the catalog
-  with <code>403</code>
+  Users create their own <a href="../start/glossary.html#api-token">API tokens</a> on
+  <code>/account.html</code>. Nobody can create a token for another person.
+</p>
+<p>
+  Holders of <code>manage_users</code> also issue tokens for service accounts on the same page: the
+  token form then shows a <strong>For</strong> field, where they pick the service account. They see
+  and revoke those tokens there too.
+</p>
+<p>No page shows the tokens of other people.</p>
+<p>
+  A token's <a href="../start/glossary.html#scope">scope</a> is chosen when the token is created and
+  cannot change. There are two: <code>full</code> may do everything its owner may;
+  <code>read_only</code> may only read.
+</p>
+<p>
+  A <code>read_only</code> token reads reports, versions, the web UI's live <span data-no-term>update stream</span> and the
+  MCP endpoint. It is refused with <code>403</code> on publishing a spec, fetching endpoints and
+  pushing a catalog file:
   <code
     >this API token has scope 'read_only' and may not change the catalog; create a token with scope
     'full' for provide, require and catalog pushes</code
-  >. A token never exceeds its owner: a <code>full</code> token of a user without
-  <code>releaser</code> cannot publish GA. Expired tokens stop validating at once and are removed by
-  the cleanup pass. Deleting a user revokes their tokens. The 2.6.0 UI has no administrative view of
-  other users' tokens.
+  >.
 </p>
+<p>
+  A token never exceeds its owner: a <code>full</code> token of a user without
+  <code>releaser</code> cannot publish GA.
+</p>
+<p>
+  An expired token stops working at once. Its record is deleted later by the background cleanup,
+  which runs every hour by default (<code>CLEANUP_INTERVAL_SECS</code>, see
+  <a href="configuration.html">Configuration</a>).
+</p>
+<p>Deleting a user deletes their tokens.</p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>
