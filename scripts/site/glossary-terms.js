@@ -198,6 +198,23 @@ function markText(text, terms, used, href) {
 }
 
 /**
+ * A link the author wrote to a glossary entry counts as the term's first use in
+ * its section, and gets the entry's first sentence as its title unless it has one.
+ * @param {string} token an opening `<a …>` tag
+ * @param {Map<string, GlossaryTerm>} byId
+ * @param {Set<string>} used
+ * @returns {string}
+ */
+function authoredLink(token, byId, used) {
+  const target = /\shref="[^"#]*glossary\.html#([^"]+)"/.exec(token);
+  const term = target ? byId.get(/** @type {string} */ (target[1])) : undefined;
+  if (!term) return token;
+  used.add(term.id);
+  if (/\stitle=/.test(token)) return token;
+  return token.replace(/>$/, ` title="${escapeHtml(term.hover)}">`);
+}
+
+/**
  * Marks the first use of each glossary term in every h2 section of a page
  * body (the part before the first h2 counts as a section of its own).
  * @param {string} body the page's HTML fragment
@@ -209,6 +226,7 @@ export function markTerms(body, terms, href) {
   if (terms.length === 0) return body;
   /** @type {Set<string>} */
   let used = new Set();
+  const byId = new Map(terms.map((t) => [t.id, t]));
   /** @type {string[]} */
   const skipping = [];
   let out = "";
@@ -220,11 +238,13 @@ export function markTerms(body, terms, href) {
       out += skipping.length > 0 ? token : markText(token, terms, used, href);
       continue;
     }
-    out += token;
-    if (token.startsWith("<!--")) continue;
-    const tag = /^<\/?([a-zA-Z][\w-]*)/.exec(token);
-    if (!tag) continue;
+    const tag = token.startsWith("<!--") ? null : /^<\/?([a-zA-Z][\w-]*)/.exec(token);
+    if (!tag) {
+      out += token;
+      continue;
+    }
     const name = /** @type {string} */ (tag[1]).toLowerCase();
+    out += name === "a" && !token.startsWith("</") ? authoredLink(token, byId, used) : token;
     if (token.startsWith("</")) {
       if (skipping.length > 0 && skipping[skipping.length - 1] === name) skipping.pop();
       continue;

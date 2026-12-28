@@ -142,3 +142,18 @@ void test("the built pages mark terms and link the glossary; the glossary itself
   const page = pages.find((p) => p.url === "developer/clients/go.html");
   assert.match(page?.body ?? "", /<a class="term" href="\.\.\/\.\.\/start\/glossary\.html#/);
 });
+
+void test("an authored glossary link counts as the first use and gets the hover as title", () => {
+  const body =
+    '<p><a href="glossary.html#snapshot">snapshot</a>, then snapshot</p>' +
+    '<p><a href="glossary.html#tag" title="own">tag</a> <a href="other.html#tag">tag</a></p>' +
+    '<p><a href="glossary.html#unknown-id">x</a></p>';
+  const out = markTerms(body, TERMS, HREF);
+  assert.deepEqual(marked(out), []);
+  assert.match(
+    out,
+    /<a href="glossary\.html#snapshot" title="A version that may still change\.">snapshot<\/a>, then snapshot/,
+  );
+  assert.match(out, /<a href="glossary\.html#tag" title="own">tag<\/a>/);
+  assert.match(out, /<a href="glossary\.html#unknown-id">x<\/a>/);
+});
