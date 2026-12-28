@@ -1,14 +1,29 @@
-<!-- page: title="Configuration" track="operator" order=2 summary="Every environment variable the service reads, with its default and effect; what an invalid value does; root users, directory group caching, the data cache, additional CA certificates, logging, and the settings that live in the database instead." -->
+<!-- page: title="Configuration" track="operator" order=2 summary="Every environment variable the service reads, with its default and effect; what an invalid value does; root users, the secret key, directory group caching, the data cache, additional CA certificates, logging, and the settings that live in the database instead." -->
 <p class="lede">
-  Everything the service takes from its environment is in one table below, one row per variable.
-  What an administrator changes at runtime (cleanup ages, the cache size, the authentication mode,
-  the webhook allow-list) lives in the database instead and is listed at the end.
+  Sanshain is a registry for API specifications: the builds of development teams publish their
+  specs to it and download the parts of other teams' specs they call. This page is for the person
+  who runs it. It lists every environment variable the service reads, what the service does with a
+  value it cannot use, and the settings an administrator changes at runtime, which live in the
+  database.
 </p>
 
 <h2>Environment variables</h2>
 <p>
-  A variable that is unset takes its default. A variable set to something the service cannot use
-  stops the start (<a href="#invalid-values">below</a>); the service never falls back silently.
+  The service takes its configuration from environment variables, one row per variable in the table
+  below. A variable that is unset takes the default in the table.
+</p>
+<p>
+  With the Helm chart, the common variables are keys of the chart's <code>values.yaml</code>, which
+  lists them all. A key is the variable's name in camelCase. Under <code>config</code> stand plain
+  settings (<code>config.bindAddress</code> sets <code>BIND_ADDRESS</code>); under
+  <code>secrets</code> stand <code>databaseUrl</code> and <code>initialAdminPassword</code>, which
+  the chart writes into a Kubernetes Secret. Every other variable goes into <code>extraEnv</code>,
+  as Kubernetes <code>env</code> entries: <code>name</code>/<code>value</code>, or
+  <code>name</code>/<code>valueFrom</code> to read the value from a Secret or ConfigMap.
+</p>
+<p>
+  A value the service cannot use stops the start. The few variables that fall back to their default
+  instead are listed under <a href="#invalid-values">Invalid values</a>.
 </p>
 <table id="env-vars">
   <thead>
@@ -32,48 +47,49 @@
       <td><code>BIND_ADDRESS</code></td>
       <td><code>0.0.0.0:3000</code></td>
       <td>
-        Address and port to listen on. Binding all interfaces logs
-        <code>SECURITY WARNING: binding to all interfaces</code>; <code>127.0.0.1:3000</code>
-        restricts to localhost.
+        Address and port to listen on. Binding all interfaces (<code>0.0.0.0</code> or
+        <code>[::]</code>) logs <code>SECURITY WARNING: binding to all interfaces</code>;
+        <code>127.0.0.1:3000</code> listens on localhost only.
       </td>
     </tr>
     <tr>
       <td><code>MAX_POSTGRES_CONNECTIONS</code></td>
       <td><code>20</code></td>
-      <td>Pool size on PostgreSQL.</td>
+      <td>Connection pool size on PostgreSQL.</td>
     </tr>
     <tr>
       <td><code>MAX_SQLITE_CONNECTIONS</code></td>
       <td><code>5</code></td>
-      <td>Pool size on SQLite (WAL mode: readers beside one writer).</td>
+      <td>Connection pool size on SQLite (WAL mode: several readers beside one writer).</td>
     </tr>
     <tr>
       <td><code>SQLITE_BUSY_TIMEOUT_MS</code></td>
       <td><code>5000</code></td>
-      <td>How long a SQLite writer waits for the lock before failing.</td>
+      <td>How long a SQLite writer waits for the lock before it fails, in milliseconds.</td>
     </tr>
     <tr>
       <td><code>CACHE_MEMORY_MB</code></td>
       <td><code>256</code></td>
       <td>
-        Memory bound of the in-memory data cache; <code>0</code> disables it. The admin page can
-        change it at runtime (<a href="#the-data-cache">below</a>).
+        Memory limit of the in-memory data cache; <code>0</code> turns it off. The admin page can
+        change it at runtime (<a href="#the-data-cache">The data cache</a>).
       </td>
     </tr>
     <tr>
       <td><code>CLEANUP_INTERVAL_SECS</code></td>
       <td><code>3600</code></td>
       <td>
-        Period of the background pass that expires snapshots, prunes stale dependencies, closes
-        stale trunk data, removes expired sessions and tokens, settled webhook deliveries and old
-        CSRF tokens. See <a href="administration.html#retention-and-cleanup">Administration</a>.
-        Must be at least 1; <code>0</code> is refused at startup.
+        Seconds between two runs of the background cleanup. It deletes unused snapshots, prunes old
+        dependency records, closes stale trunk entries, and removes expired sessions and API
+        tokens, settled webhook deliveries and old CSRF tokens. See
+        <a href="administration.html#retention-and-cleanup">Administration</a>. Must be at least
+        1.
       </td>
     </tr>
     <tr>
       <td><code>CSRF_MAX_AGE_HOURS</code></td>
       <td><code>24</code></td>
-      <td>Age after which an unused CSRF token is pruned by that pass.</td>
+      <td>Age in hours after which the cleanup removes an unused CSRF token.</td>
     </tr>
     <tr>
       <td><code>LOG_BUFFER_SIZE</code></td>
@@ -87,30 +103,30 @@
       <td><code>SPEC_UPDATED_CHANNEL_SIZE</code></td>
       <td><code>100</code></td>
       <td>
-        Capacity of the broadcast channel behind the SSE and WebSocket update streams; a slow
-        subscriber lags past it.
+        Capacity of the in-process channel behind the web UI's live updates (server-sent events and
+        WebSocket). A browser that falls further behind skips the updates it missed.
       </td>
     </tr>
     <tr>
       <td><code>MAX_SPEC_BODY_BYTES</code></td>
       <td><code>4194304</code></td>
       <td>
-        Largest request body (4 MiB); a larger one is refused with <code>413</code> before parsing.
-        <code>0</code> is refused at startup.
+        Largest request body (4 MiB). A larger one is refused with <code>413</code> before it is
+        parsed. Must be at least 1.
       </td>
     </tr>
     <tr>
       <td><code>RUST_LOG</code></td>
       <td><code>sanshain_service=info,tower_http=warn</code></td>
       <td>
-        The filter for the log written to stdout, in
-        <code>tracing_subscriber::EnvFilter</code> syntax.
+        The filter of the log written to stdout, in <code>tracing_subscriber::EnvFilter</code>
+        syntax. The Helm chart sets <code>info,sanshain_service=debug</code>.
       </td>
     </tr>
     <tr>
       <td><code>CAPTURE_LOG_FILTER</code></td>
       <td><code>sanshain_service=debug,tower_http=debug</code></td>
-      <td>The filter for the in-memory buffer, independent of stdout.</td>
+      <td>The filter of the in-memory log buffer, independent of stdout.</td>
     </tr>
     <tr>
       <td><code>LOG_FORMAT</code></td>
@@ -121,14 +137,19 @@
       <td><code>OTEL_ENABLED</code></td>
       <td><code>false</code></td>
       <td>
-        <code>true</code> exports traces over OTLP/gRPC; a failure to build the exporter stops the
+        <code>true</code> exports traces over OTLP/gRPC. A failure to build the exporter stops the
         start. See <a href="observability.html#traces-over-otlp">Observability</a>.
       </td>
     </tr>
     <tr>
       <td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td>
       <td><code>http://localhost:4317</code></td>
-      <td>The collector the traces go to.</td>
+      <td>
+        The collector the traces go to, over plain gRPC. This build of the exporter has no TLS: an
+        <code>https://</code> endpoint, or one without a scheme (taken as <code>https</code> unless
+        <code>OTEL_EXPORTER_OTLP_INSECURE=true</code>), stops the start while
+        <code>OTEL_ENABLED=true</code>.
+      </td>
     </tr>
     <tr>
       <td><code>OTEL_EXPORTER_OTLP_HEADERS</code></td>
@@ -142,8 +163,9 @@
       <td><code>OTEL_EXPORTER_OTLP_COMPRESSION</code></td>
       <td>unset</td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. <code>gzip</code> or
-        <code>zstd</code> compresses the export.
+        Read by the OpenTelemetry SDK, not by the service. No effect: this build of the exporter has
+        no compression, so with <code>gzip</code> or <code>zstd</code> it logs a warning and sends
+        the traces uncompressed.
       </td>
     </tr>
     <tr>
@@ -155,23 +177,23 @@
       <td><code>OTEL_EXPORTER_OTLP_PROTOCOL</code></td>
       <td><code>grpc</code></td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. The exporter is built for gRPC; another
-        value is ignored by this build.
+        Read by the OpenTelemetry SDK, not by the service. No effect: the service builds the
+        exporter for gRPC.
       </td>
     </tr>
     <tr>
       <td><code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code></td>
       <td>unset</td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. Trace-specific endpoint, overrides
-        <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>.
+        Read by the OpenTelemetry SDK, not by the service. No effect: the service hands the exporter
+        <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> (or its default) itself, and that wins.
       </td>
     </tr>
     <tr>
       <td><code>OTEL_EXPORTER_OTLP_TRACES_HEADERS</code></td>
       <td>unset</td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. Trace-specific headers, override
+        Read by the OpenTelemetry SDK, not by the service. Headers for traces only; override
         <code>OTEL_EXPORTER_OTLP_HEADERS</code>.
       </td>
     </tr>
@@ -179,15 +201,15 @@
       <td><code>OTEL_EXPORTER_OTLP_TRACES_COMPRESSION</code></td>
       <td>unset</td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. Trace-specific compression, overrides
-        <code>OTEL_EXPORTER_OTLP_COMPRESSION</code>.
+        Read by the OpenTelemetry SDK, not by the service. Compression for traces only, overrides
+        <code>OTEL_EXPORTER_OTLP_COMPRESSION</code>. No effect, for the same reason.
       </td>
     </tr>
     <tr>
       <td><code>OTEL_EXPORTER_OTLP_TRACES_TIMEOUT</code></td>
       <td>unset</td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. Trace-specific timeout, overrides
+        Read by the OpenTelemetry SDK, not by the service. Timeout for traces only; overrides
         <code>OTEL_EXPORTER_OTLP_TIMEOUT</code>.
       </td>
     </tr>
@@ -195,53 +217,58 @@
       <td><code>OTEL_EXPORTER_OTLP_TRACES_PROTOCOL</code></td>
       <td>unset</td>
       <td>
-        Read by the OpenTelemetry SDK, not by the service. Trace-specific protocol, overrides
-        <code>OTEL_EXPORTER_OTLP_PROTOCOL</code>.
+        Read by the OpenTelemetry SDK, not by the service. No effect: the service builds the
+        exporter for gRPC.
       </td>
     </tr>
     <tr>
       <td><code>STATIC_DIR</code></td>
       <td><code>static</code></td>
-      <td>Directory of the web UI's files, served as the fallback route.</td>
+      <td>Directory of the web UI's files. The image keeps them in <code>/app/static</code>.</td>
     </tr>
     <tr>
       <td><code>INSTANCE_ID</code></td>
       <td>a random UUID</td>
-      <td>Identifies this process in the log and in <code>GET /version</code>.</td>
+      <td>
+        Names this process in the log and in the <code>instance_id</code> field of
+        <code>GET /version</code>.
+      </td>
     </tr>
     <tr>
       <td><code>INITIAL_ADMIN_USERNAME</code></td>
       <td><code>root</code></td>
       <td>
-        Name of the account created on the first start, when no user exists. Also the fallback for
-        <code>SANSHAIN_ROOT_USERS</code>.
+        Name of the administrator account the first start creates, when no user exists yet. Also
+        the fallback for <code>SANSHAIN_ROOT_USERS</code>.
       </td>
     </tr>
     <tr>
       <td><code>INITIAL_ADMIN_PASSWORD</code></td>
       <td>random, in <code>initial-admin-password</code></td>
       <td>
-        Password of that account, read on the first start only and never printed. Unset, or set but
-        empty, a random password is written to <code>initial-admin-password</code> next to the
-        SQLite database (<code>/data</code> with PostgreSQL), readable by the service user only and
-        deleted after the first password change.
+        Password of that account, read on the first start only and never printed. Unset or empty,
+        the start writes a random password to the file <code>initial-admin-password</code>: next to
+        the SQLite database, or in <code>/data</code> with PostgreSQL. Only the service user can
+        read the file. It is deleted when that password is changed.
       </td>
     </tr>
     <tr>
       <td><code>INITIAL_AUTH_MODE</code></td>
-      <td>Off</td>
+      <td><code>off</code></td>
       <td>
-        The auth mode of the first start, when no user exists: <code>off</code>, <code>dev</code>,
-        <code>local</code>, <code>ldap</code> or <code>oidc</code>. Unset, a fresh instance starts
-        in Off, where only the admin signs in and picks the mode. <code>dev</code> needs
-        <code>ALLOW_INSECURE_DEV_MODE=true</code>. See <a href="authentication.html#off">Off</a>.
+        The sign-in mode of the first start, when no user exists yet: <code>off</code>,
+        <code>dev</code>, <code>local</code>, <code>ldap</code> or <code>oidc</code>. Off is a
+        maintenance mode: the API answers <code>503</code>, only administrators sign in, and they
+        pick the mode on the admin page. <code>dev</code> needs
+        <code>ALLOW_INSECURE_DEV_MODE=true</code>. See
+        <a href="authentication.html#off">Off: maintenance</a>.
       </td>
     </tr>
     <tr>
       <td><code>SANSHAIN_ROOT_USERS</code></td>
       <td><code>INITIAL_ADMIN_USERNAME</code>, else <code>root</code></td>
       <td>
-        Comma-separated usernames that hold every permission by configuration. See
+        Comma-separated usernames that hold every permission because the configuration says so. See
         <a href="#root-users">Root users</a>.
       </td>
     </tr>
@@ -250,55 +277,58 @@
       <td>unset</td>
       <td>
         The key the stored secrets are sealed with (LDAP bind password, OIDC client secret,
-        webhook secrets): 32 bytes as 64 hex characters or in base64. Unset, they are stored in
-        clear text. See <a href="#secret-key">The secret key</a>.
+        webhook secrets): 32 bytes, as 64 hex characters or in base64. Unset, those secrets are
+        stored in clear text. See <a href="#secret-key">The secret key</a>.
       </td>
     </tr>
     <tr>
       <td><code>SANSHAIN_SECRET_KEY_FILE</code></td>
       <td>unset</td>
       <td>
-        A file holding <code>SANSHAIN_SECRET_KEY</code>, for a mounted secret; not both.
+        A file holding <code>SANSHAIN_SECRET_KEY</code>, for a mounted secret. Set one of the two,
+        not both.
       </td>
     </tr>
     <tr>
       <td><code>SANSHAIN_SECRET_KEY_OLD</code></td>
       <td>unset</td>
       <td>
-        The previous key, beside the new one in <code>SANSHAIN_SECRET_KEY</code>: the start
-        reseals every stored secret from it to the new key. Set without a new key, the key is
-        reported wrong. See <a href="#secret-key-restart">Changing the key by restart</a>.
+        The previous key, set beside the new one in <code>SANSHAIN_SECRET_KEY</code>: the start
+        seals every stored secret again from it to the new key. Set without a new key, the key is
+        reported as wrong. See <a href="#secret-key-restart">Changing the key by restart</a>.
       </td>
     </tr>
     <tr>
       <td><code>SANSHAIN_SECRET_KEY_OLD_FILE</code></td>
       <td>unset</td>
       <td>
-        A file holding <code>SANSHAIN_SECRET_KEY_OLD</code>, for a mounted secret; not both.
+        A file holding <code>SANSHAIN_SECRET_KEY_OLD</code>, for a mounted secret. Set one of the
+        two, not both.
       </td>
     </tr>
     <tr>
       <td><code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code></td>
       <td><code>300</code></td>
       <td>
-        How long a user's directory group membership is cached; <code>0</code> re-reads it on every
-        check. See <a href="#directory-group-caching">Directory group caching</a>.
+        Seconds a user's LDAP group membership is cached; <code>0</code> reads the directory on
+        every check. See <a href="#directory-group-caching">Directory group caching</a>.
       </td>
     </tr>
     <tr>
       <td><code>SANSHAIN_DEV_MODE</code></td>
       <td>unset</td>
       <td>
-        Ignored since 2.10; startup logs a warning while it is set.
-        <a href="../start/glossary.html#dev-mode">Developer mode</a> is the Dev auth mode.
+        Ignored since 2.10; the start logs a warning while it is set.
+        <a href="../start/glossary.html#dev-mode">Developer mode</a> is now the Dev sign-in mode.
       </td>
     </tr>
     <tr>
       <td><code>ALLOW_INSECURE_DEV_MODE</code></td>
       <td><code>false</code></td>
       <td>
-        The safety gate: developer mode only takes effect when this is <code>true</code>; without it
-        a requested dev mode is refused and logged. Never set in production.
+        The safety gate of developer mode. Only with <code>true</code> can an administrator pick
+        the Dev mode. Without it, a stored Dev mode is switched to Local at the start and the log
+        says so. Never set it in production.
       </td>
     </tr>
     <tr>
@@ -314,170 +344,282 @@
       <td><code>LDAP_OPERATION_TIMEOUT_SECS</code></td>
       <td><code>10</code></td>
       <td>
-        How long one LDAP exchange (TLS or StartTLS handshake, bind, search, unbind) may take once
-        the TCP connection is up. A value that is not a positive whole number is ignored and the
-        default used.
+        Seconds one LDAP exchange (TLS or StartTLS handshake, bind, search, unbind) may take once
+        the TCP connection is up.
       </td>
     </tr>
     <tr>
       <td><code>MCP_ENABLED</code></td>
       <td><code>true</code></td>
       <td>
-        Mounts the <a href="../developer/mcp.html">MCP endpoint</a> at <code>/mcp</code>;
-        <code>false</code> leaves it unmounted (<code>404</code>).
+        Serves the <a href="../developer/mcp.html">MCP endpoint</a> at <code>/mcp</code>.
+        <code>false</code> leaves it out, and <code>/mcp</code> answers <code>404</code>.
       </td>
     </tr>
     <tr>
       <td><code>MCP_CALLS_PER_MINUTE</code></td>
       <td><code>60</code></td>
       <td>
-        Tool calls one API token may make per minute: a token bucket of that size, refilled
-        continuously, so a burst of 60 is allowed. <code>0</code> is refused at startup.
+        Tool calls one API token may make per minute. The allowance refills continuously, and a
+        burst of the full number is allowed. Must be at least 1.
       </td>
     </tr>
     <tr>
       <td><code>MCP_MAX_RESULT_BYTES</code></td>
       <td><code>65536</code></td>
       <td>
-        A tool answer above this size is replaced by a summary. <code>0</code> is refused at
-        startup.
+        A tool answer above this size is replaced by a summary. Must be at least 1.
       </td>
     </tr>
     <tr>
       <td><code>WEBHOOKS_ENABLED</code></td>
       <td><code>true</code></td>
       <td>
-        Writes webhook events to the outbox and runs the delivery worker. <code>false</code> writes
-        and sends nothing; hooks can still be managed, and a test event is refused with
+        Records webhook events and runs the worker that delivers them. <code>false</code> records
+        and sends nothing. Hooks can still be managed; a test event is refused with
         <code>409</code>.
       </td>
     </tr>
     <tr>
       <td><code>WEBHOOK_WORKER_INTERVAL_SECS</code></td>
       <td><code>5</code></td>
-      <td>How often the webhook worker looks for due deliveries. Must be greater than 0.</td>
+      <td>
+        Seconds between two looks of the webhook worker for due deliveries. Must be at least 1.
+      </td>
     </tr>
     <tr>
       <td><code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code></td>
       <td><code>10</code></td>
       <td>
-        How long one webhook <code>POST</code> may take before it counts as a failed attempt. Must
-        be greater than 0.
+        Seconds one webhook <code>POST</code> may take before it counts as a failed attempt. Must
+        be at least 1.
       </td>
     </tr>
     <tr>
       <td><code>PUBLIC_BASE_URL</code></td>
       <td>unset</td>
       <td>
-        The URL people open Sanshain at (<code>https://sanshain.corp</code>), for the deep links in
-        webhook messages, for the admin page named in the first-start message and for the instance
-        address the MCP setup tools answer; a trailing slash is dropped and it must start with
-        <code>http://</code> or <code>https://</code>. Unset, the deep links use the origin of the
-        OIDC redirect URL (with neither, they are omitted), the first-start message names the bind
-        address, and the MCP setup tools answer the address the request reached, marked derived.
+        The URL people open Sanshain at, such as <code>https://sanshain.corp</code>; must start with
+        <code>http://</code> or <code>https://</code>, a trailing slash is dropped. Used for the
+        links in webhook messages, the admin page address in the first-start message, and the
+        instance address the MCP setup tools answer. Unset, webhook links use the
+        <span data-no-term>origin</span> of the OIDC redirect URL (no OIDC: no links), the
+        first-start message names the bind address, and the MCP setup tools answer the address the
+        request reached, marked as derived.
       </td>
     </tr>
   </tbody>
 </table>
 <p>
-  There is no variable for the metrics path or the session length: metrics are always at
-  <code>/metrics</code>, a session always lasts 7 days.
+  The metrics path and the session length have no variable: metrics are always at
+  <code>/metrics</code>, and a session always lasts 7 days.
 </p>
 
 <h2>Invalid values</h2>
 <p>
-  A numeric variable that is not a number, or a fixed-vocabulary variable (<code>LOG_FORMAT</code>,
-  <code>OTEL_ENABLED</code>, <code>MCP_ENABLED</code>, <code>WEBHOOKS_ENABLED</code>) with an
-  unrecognised value, makes the service exit before it binds, with the variable named on stderr:
+  The service exits before it opens its port when a number variable holds no number, or when one
+  of <code>LOG_FORMAT</code>, <code>OTEL_ENABLED</code>, <code>MCP_ENABLED</code> and
+  <code>WEBHOOKS_ENABLED</code> holds a value outside its list. Case and surrounding spaces do not
+  matter for those four. Stderr names the variable:
 </p>
 <pre><code>CONFIGURATION ERROR: LOG_BUFFER_SIZE="1OO" is not a valid number. Correct it or unset it to use the default (100).
 CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, text. Unset it to use the default (text).</code></pre>
 <p>
-  The same for values that would make the service useless: <code>MAX_SPEC_BODY_BYTES=0</code>,
-  <code>MCP_CALLS_PER_MINUTE=0</code>, <code>MCP_MAX_RESULT_BYTES=0</code>,
-  <code>WEBHOOK_WORKER_INTERVAL_SECS=0</code>, <code>WEBHOOK_DELIVERY_TIMEOUT_SECS=0</code>,
-  <code>CLEANUP_INTERVAL_SECS=0</code>, a <code>PUBLIC_BASE_URL</code> without a scheme, and an
-  unparsable <code>BIND_ADDRESS</code> or <code>DATABASE_URL</code>. Two variables are the exception
-  and fall back quietly: <code>LDAP_OPERATION_TIMEOUT_SECS</code> and
-  <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code> use their default when the value is not a whole
-  number (and, for the LDAP timeout, when it is zero). Boolean-like variables read with a plain
-  comparison (<code>ALLOW_INSECURE_DEV_MODE</code>) are true only
-  for the exact string <code>true</code>.
+  Values that would make the service useless stop the start too: <code>0</code> in
+  <code>MAX_SPEC_BODY_BYTES</code>, <code>MCP_CALLS_PER_MINUTE</code>,
+  <code>MCP_MAX_RESULT_BYTES</code>, <code>WEBHOOK_WORKER_INTERVAL_SECS</code>,
+  <code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code> or <code>CLEANUP_INTERVAL_SECS</code>; a
+  <code>PUBLIC_BASE_URL</code> without <code>http://</code> or <code>https://</code>; a
+  <code>BIND_ADDRESS</code> that is not an address and port; a <code>DATABASE_URL</code> the
+  service cannot open.
+</p>
+<p>
+  A secret key the service cannot use stops the start as well. The key is given either in the
+  variable itself (<code>SANSHAIN_SECRET_KEY</code>) or in a file whose path stands in the variable
+  of the same name ending in <code>_FILE</code>. The start stops on a key that is not 32 bytes
+  (written as 64 hex characters or in base64), on a <code>_FILE</code> path that cannot be read,
+  and when both the variable and its <code>_FILE</code> variable are set.
+</p>
+<p>These variables fall back instead of stopping the start:</p>
+<ul>
+  <li>
+    <code>LDAP_OPERATION_TIMEOUT_SECS</code>: a value that is not a whole number above 0 gives the
+    default, 10.
+  </li>
+  <li>
+    <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code>: a value that is not a whole number gives the
+    default, 300.
+  </li>
+  <li><code>RUST_LOG</code>: a filter that does not parse gives the default filter.</li>
+  <li>
+    <code>CAPTURE_LOG_FILTER</code>: parts that do not parse are dropped; with none left, the
+    buffer keeps errors only.
+  </li>
+  <li>
+    <code>INITIAL_AUTH_MODE</code>: an unknown mode, or <code>dev</code> without
+    <code>ALLOW_INSECURE_DEV_MODE=true</code>, starts in Off with one line on stderr that says why.
+  </li>
+  <li>
+    <code>OTEL_EXPORTER_OTLP_TIMEOUT</code> and <code>OTEL_EXPORTER_OTLP_TRACES_TIMEOUT</code>: a
+    value that is not a whole number is ignored by the OpenTelemetry SDK.
+  </li>
+</ul>
+<p>
+  <code>ALLOW_INSECURE_DEV_MODE</code> is on only for the exact string <code>true</code>. Any other
+  value, <code>TRUE</code> included, leaves it off.
 </p>
 
 <h2>Root users</h2>
 <p>
-  <code>SANSHAIN_ROOT_USERS</code> names the accounts that hold every
-  <a href="../start/glossary.html#permission">permission</a>, including ones a later release adds.
-  <a href="../start/glossary.html#root">Root</a> is deliberately not stored: its authority comes
-  from configuration, so no UI action, role change, migration or SQL update can revoke it. That
-  makes it the recovery path when an administrator locks themselves out.
+  A root user holds every permission, including ones a later release adds, because
+  <code>SANSHAIN_ROOT_USERS</code> names it.
 </p>
 <p>
-  The list is read once at startup; changing it means a restart. Unset or empty, it falls back to
-  <code>INITIAL_ADMIN_USERNAME</code>, then to <code>root</code>, so an existing deployment keeps a
-  root account without being reconfigured. The resolved set is logged:
+  Root is not stored in the database. No UI action, role change, migration or SQL update can take
+  it away.
+</p>
+<p>
+  That makes a root account the way back in when the administrators have locked themselves out.
+</p>
+<p>The list is read once at startup. A change takes effect at the next restart.</p>
+<p>
+  When <code>SANSHAIN_ROOT_USERS</code> (a comma-separated list of usernames) is unset or empty,
+  the one root user is the name in <code>INITIAL_ADMIN_USERNAME</code>, or <code>root</code> when
+  that is unset too. An existing deployment keeps its root account this way without new
+  configuration.
+</p>
+<p>
+  The start logs the resulting list:
   <code>Root users (configuration-held, cannot be revoked in-app): root</code>.
 </p>
 <p>
-  Naming an account grants full authority whether or not it exists, is approved or holds a role, so
-  keep the list short. Because the grant is a pure username match, an unclaimed root name would be a
-  standing invitation: startup therefore creates a placeholder account for every configured name
-  that has none, and registration refuses reserved names with <code>409</code>
-  <code>This username is reserved</code>. The placeholder has no usable local password; the first
+  A listed name has full authority whether or not the account exists, is approved, or holds a role
+  (a role is a named bundle of permissions, such as admin).
+</p>
+<p>Keep the list short: every name on it has full authority.
+</p>
+<p>
+  So that nobody else can take a listed name, the start creates a placeholder account for every
+  listed name that has no account yet.
+</p>
+<p>
+  Registering under a listed name is refused with <code>409</code>
+  <code>This username is reserved</code>.
+</p>
+<p>
+  The placeholder has no password that works. The first
   <a href="authentication.html#ldap-and-active-directory">LDAP</a> or
-  <a href="authentication.html#openid-connect">OIDC</a> login under that name signs in as it, and it
-  becomes that directory user's shadow account. The log says so:
+  <a href="authentication.html#openid-connect">OIDC</a> login under that name signs in as it. From
+  then on the account belongs to that directory user.
+</p>
+<p>
+  The start logs each placeholder it creates:
   <code>Claimed root username 'breakglass' with a placeholder account: …</code>.
 </p>
 <pre><code>SANSHAIN_ROOT_USERS=root,breakglass</code></pre>
 
 <h2 id="secret-key">The secret key</h2>
 <p>
-  The service has to send three secrets on, so it cannot hash them like passwords and tokens: the
-  LDAP bind password, the OIDC client secret and each webhook's signing secret. Without
-  <code>SANSHAIN_SECRET_KEY</code> they are stored in clear text, as before 2.24.0, and a database
-  dump or the SQLite backup contains them.
+  Sanshain stores three secrets it must send on to other servers, so it cannot hash them as it
+  hashes passwords: the LDAP bind password, the OIDC client secret, and each webhook's signing
+  secret.
 </p>
 <p>
-  Set the key (from a Kubernetes secret, <code>SANSHAIN_SECRET_KEY_FILE</code> for a mounted one)
-  and restart: the start seals every stored secret with AES-256-GCM and stores a check value
-  sealed with the same key. From then on the key is required. Generate one with
-  <code>openssl rand -hex 32</code>, and keep it apart from the database volume.
+  Without <code>SANSHAIN_SECRET_KEY</code> those secrets are stored in clear text. A database dump
+  or the SQLite backup then contains them.
+</p>
+<p>To seal these three secrets, that is, store them encrypted in the database:</p>
+<ol>
+  <li>Generate a key: <code>openssl rand -hex 32</code>.</li>
+  <li>Keep it in a Kubernetes Secret, apart from the database volume.</li>
+  <li>
+    Pass it as <code>SANSHAIN_SECRET_KEY</code>, or mount it and name the file in
+    <code>SANSHAIN_SECRET_KEY_FILE</code>.
+  </li>
+  <li>Restart the service.</li>
+</ol>
+<p>
+  At that start the service seals every stored secret with AES-256-GCM. It also stores a check
+  value sealed with the same key, by which later starts recognise the key.
+</p>
+<p>Once the secrets are sealed, every later start needs that same key to open them.</p>
+<p>
+  When the key is missing or wrong, the service still starts, and builds keep publishing and
+  downloading specs.
 </p>
 <p>
-  When the key is missing or is not the one the secrets were sealed with, the service still
-  starts and serves Producers and Consumers. What needs a secret stops: directory and OIDC
-  sign-in (local accounts still sign in), and webhook deliveries, which fail with the reason in
-  their log. The admin page shows a red banner naming the cause. Put the right key back and
-  restart, or enter the LDAP and OIDC secrets again and rotate each webhook's secret: what is
-  entered again is sealed with the key that is set now. The banner stays until the last of them
-  is entered again; a start with a key that does not open every stored secret reports the key as
-  wrong, also when no check value is stored.
+  When the key is missing or wrong, what needs one of the three stored secrets stops: LDAP and
+  OIDC sign-in, and webhook deliveries.
+</p>
+<p>
+  Local accounts still sign in while the key is missing or wrong: their password is stored and
+  checked by the service itself, not by LDAP or OIDC.
+</p>
+<p>
+  Each webhook delivery that fails for want of its signing secret shows that reason in the
+  webhook's delivery log.
+</p>
+<p>
+  The admin page shows a red banner that says which it is: the key is not set, or it is not the key
+  the secrets were sealed with.
+</p>
+<p>To recover, put the right key back and restart.</p>
+<p>
+  If the right key is lost, enter the three kinds of secret again instead: the LDAP bind password,
+  the OIDC client secret, and a new signing secret for each webhook. Each one entered is sealed
+  (encrypted) with the key that is set now, so the lost key is no longer needed.
+</p>
+<p>
+  The red banner stays until the last of these secrets, every webhook's included, has been entered
+  again.
+</p>
+<p>
+  A start with a key that does not open every stored secret reports the key as wrong, also when no
+  check value is stored.
 </p>
 
 <h3 id="secret-key-rotation">Changing the key</h3>
+<ol>
+  <li>Put the new key into the Kubernetes Secret.</li>
+  <li>
+    An administrator with the <code>manage_auth_config</code> permission enters the old and the new
+    key under <strong>Admin → Sign-in → Secret Key</strong>.
+  </li>
+</ol>
 <p>
-  Put the new key into the secret first. Then an administrator with
-  <code>manage_auth_config</code> enters the old and the new key under
-  <strong>Admin → Sign-in → Secret Key</strong>. The old key is checked against the check value;
-  then every stored secret is sealed again with the new key while the service runs, so sign-in and
-  deliveries go on. The next restart reads the new key from the secret. The change is audited as
-  <code>ROTATE_SECRET_KEY</code>. If the key entered on the page is not the one in the secret, the
-  next restart shows the wrong-key banner.
+  The service checks the old key against the check value. Then it seals every stored secret again
+  with the new key while it runs, so sign-in and deliveries go on.
+</p>
+<p>
+  The next restart reads the new key from the Kubernetes Secret. If the key entered on the page is
+  not the one in the Secret, that restart shows the wrong-key banner.
+</p>
+<p>
+  The change is recorded in the audit log as <code>ROTATE_SECRET_KEY</code>.
+</p>
+<p>
+  On an instance whose secrets are not sealed yet, the page refuses the change with
+  <code>409</code>. Set the key and restart instead.
 </p>
 
 <h3 id="secret-key-restart">Changing the key by restart</h3>
+<ol>
+  <li>Put the new key into <code>SANSHAIN_SECRET_KEY</code>.</li>
+  <li>
+    Put the old key into <code>SANSHAIN_SECRET_KEY_OLD</code> (or
+    <code>SANSHAIN_SECRET_KEY_OLD_FILE</code>).
+  </li>
+  <li>Restart the service.</li>
+  <li>Remove the old key. While it stays set, each start logs that it can be removed.</li>
+</ol>
 <p>
-  Without the admin page: put the new key into <code>SANSHAIN_SECRET_KEY</code> and the old one into
-  <code>SANSHAIN_SECRET_KEY_OLD</code> (or <code>SANSHAIN_SECRET_KEY_OLD_FILE</code>), then restart
-  the service. The start checks the old key against the check value and seals every stored secret
-  again with the new key. Remove the old key afterwards; while it stays set, each start logs that it
-  can be removed.
+  The start checks the old key against the check value, then seals every stored secret again with
+  the new key. Three cases differ:
 </p>
 <ul>
   <li>
-    When neither key opens the check value, the start reports the key as wrong and reseals nothing.
+    When neither key opens the check value, the start reports the key as wrong and seals nothing
+    again.
   </li>
   <li>
     The old key without a new one is always reported as wrong, even when it fits: it is there to
@@ -491,86 +633,152 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
 
 <h2>Directory group caching</h2>
 <p>
-  With <a href="authentication.html#ldap-and-active-directory">LDAP</a>, a user's group membership
-  is read from the directory through the configured service account on every authorisation check and
-  cached for <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code>. Sanshain stores which
-  <a href="../start/glossary.html#role">roles</a> a directory group confers, never who is in it. The
-  TTL is the dial between load on the directory and how long a revocation takes to bite;
-  <code>0</code> disables caching, so every check reads the directory.
+  With <a href="authentication.html#ldap-and-active-directory">LDAP</a> sign-in, Sanshain reads a
+  user's groups from the directory (<code>memberOf</code>, through the configured bind account) when
+  it checks what the user may do. It caches the answer per user for
+  <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code>, 300 seconds by default.
 </p>
 <p>
-  <strong>When the directory is unreachable, directory-derived roles are omitted</strong>, and the
-  empty answer is cached for the TTL too, so an outage does not cost a directory timeout per
-  request. Directory roles are purely additive, so leaving them out can only remove privilege. An
-  outage degrades a directory-backed administrator to whatever Sanshain itself granted them;
-  <code>SANSHAIN_ROOT_USERS</code>, held in configuration, still works. The alternative, a stale
-  answer for the duration of the outage, would keep a revoked administrator in exactly that long.
+  Sanshain stores which roles each directory group grants, never who is in a group.
+</p>
+<p>A role is a named bundle of permissions, such as admin or releaser.
+</p>
+<p>
+  The cache time decides how soon a removal from a group takes effect, against how often Sanshain
+  queries the directory. <code>0</code> turns the cache off, and every check reads the directory.
+</p>
+<p>
+  <strong>When the directory is unreachable, the roles that come from directory groups are left
+  out.</strong>
+</p>
+<p>
+  That empty answer is cached for the same time, so an outage does not add a directory timeout to
+  every request.
+</p>
+<p>
+  During an outage, an administrator who is admin only through a directory group keeps only the
+  roles granted inside Sanshain.
+</p>
+<p>Root users, named in the configuration, keep every permission during an outage.
+</p>
+<p>
+  Leaving the directory roles out can only remove access, never grant it. Serving the last answer
+  instead would keep a revoked administrator in for as long as the outage lasts.
 </p>
 
 <h2>The data cache</h2>
 <p>
-  Every data cache (resolved endpoints, endpoint lists per version, spec content, reports, Producer
-  and Consumer lists, version metadata) holds an entry for at most 10 seconds. The value is fixed. A
-  write invalidates the caches at once, and Sanshain runs as one instance, so the limit is never
-  noticed; it is also why a second instance would serve stale data. See
-  <a href="deployment.html#scaling">Scaling</a>.
+  Sanshain keeps data it has read in memory: resolved endpoints, endpoint lists per version, spec
+  content, reports, the lists of Producers and Consumers, and version metadata. An entry lives at
+  most 10 seconds; no variable changes that.
 </p>
 <p>
-  <code>CACHE_MEMORY_MB</code> is the initial memory bound. The admin page's
-  <strong>In-Memory Cache</strong> section shows hit rate, entries and memory used, changes the
-  bound at runtime (<code>POST /admin/settings/cache</code>, which rebuilds the caches) and clears
-  them (<code>POST /admin/cache/clear</code>). The runtime value is not persisted; a restart returns
-  to the variable.
+  Every write empties the caches at once. Sanshain runs as exactly one instance, so nobody sees old
+  data.
+</p>
+<p>
+  A second instance would answer from its own cache for up to 10 seconds. This is one reason the
+  service runs as one instance; see <a href="deployment.html#scaling">Scaling</a>.
+</p>
+<p>
+  <code>CACHE_MEMORY_MB</code> sets the memory limit at the start.
+</p>
+<p>
+  The <strong>In-Memory Cache</strong> section on the General tab of the admin page shows the hit
+  rate, the entries and the memory used.
+</p>
+<p>
+  The same section changes the limit at runtime (<code>POST /admin/settings/cache</code>, which
+  rebuilds the caches).
+</p>
+<p>It also clears the caches (<code>POST /admin/cache/clear</code>).</p>
+<p>Both routes need the <code>manage_settings</code> permission.
+</p>
+<p>
+  A limit changed at runtime is not stored. A restart goes back to <code>CACHE_MEMORY_MB</code>.
 </p>
 
 <h2>Additional CA certificates</h2>
 <p>
   Set <code>EXTRA_CA_CERTS_DIR</code> to a directory of PEM files when Sanshain must trust a private
-  or corporate certificate authority, typically for LDAPS against an internal directory, a
-  webhook receiver or an OIDC provider behind an internal CA. Every
-  <code>*.pem</code>, <code>*.crt</code> and <code>*.cer</code> file in the directory is read at
-  startup and <strong>added</strong> to the platform trust store, never substituted for it. A file
-  may hold one certificate or a chain; <code>.crt</code> is accepted because a Kubernetes Secret is
-  conventionally keyed <code>ca.crt</code>. Files with any other name are ignored, so the entries a
-  projected volume creates (<code>..data</code> and friends) do not interfere.
+  or corporate certificate authority. It covers three kinds of connection: LDAPS to an internal
+  directory, webhook deliveries, and the OIDC login.
 </p>
-<p>Startup fails rather than continuing with an incomplete store when:</p>
+<p>
+  The certificates are <strong>added</strong> to the platform trust store, never put in its place,
+  so public authorities keep working.
+</p>
+<p>
+  Sanshain reads every file ending in <code>.pem</code>, <code>.crt</code> or <code>.cer</code>,
+  in any case. A file may hold one certificate or a chain. <code>.crt</code> is accepted because a
+  Kubernetes Secret is usually keyed <code>ca.crt</code>.
+</p>
+<p>
+  Files with any other name are ignored, so the entries a projected volume creates
+  (<code>..data</code> and the like) do no harm.
+</p>
+<p>
+  With the Helm chart, mount the certificates with <code>extraVolumes</code> and
+  <code>extraVolumeMounts</code>, and set <code>config.extraCaCertsDir</code> to the mount path.
+</p>
+<p>Startup fails rather than continuing with an incomplete trust store when:</p>
 <ul>
   <li><code>CA certificate directory '…' does not exist</code></li>
   <li><code>Could not read CA certificate directory '…': …</code></li>
   <li>
     <code>Could not read CA certificate file '…': …</code>: the file cannot be parsed, or holds no
-    certificate at all, which means something other than a bundle was mounted.
+    certificate, which means something other than a CA bundle was mounted.
   </li>
 </ul>
 <p>
-  On success the log says <code>Trusting N additional CA certificate(s) from M file(s) in …</code>;
-  certificate contents are never logged. Certificates are read once, so rotating them means a
-  restart. Unset, nothing changes: the platform bundle, which the image ships, is used.
+  On success the log says <code>Trusting N additional CA certificate(s) from M file(s) in …</code>.
+  The certificates themselves are never logged.
+</p>
+<p>Certificates are read once, at startup. New ones take effect at the next restart.</p>
+<p>
+  Unset or empty, Sanshain trusts the platform CA bundle the image ships (Alpine's
+  <code>ca-certificates</code>).
 </p>
 <p>
-  This applies to LDAP connections. The database and the OTLP exporter have their own TLS
-  configuration and do not consult this directory. Sanshain builds the LDAP trust store itself in
-  every case, configured or not: left to its own, the LDAP library substitutes an empty root store
-  when reading the platform certificates fails, which rejects every certificate and reports nothing.
+  The database connection and the OTLP trace exporter have their own TLS configuration and do not
+  read this directory.
+</p>
+<p>
+  Sanshain builds the trust store for LDAP, webhooks and OIDC itself, also when nothing is
+  configured. Left alone, the LDAP library falls back to an empty trust store when the platform
+  certificates fail to load: it then rejects every server and reports nothing.
 </p>
 
 <h2>Logging</h2>
 <p>
-  Two filters, two sinks. <code>RUST_LOG</code> governs stdout (<code>LOG_FORMAT=json</code> for
-  machine-readable lines); <code>CAPTURE_LOG_FILTER</code> governs the in-memory buffer of
-  <code>LOG_BUFFER_SIZE</code> lines per level that the
-  <a href="observability.html#the-observability-page">observability page</a> shows, so the buffer
-  can hold debug lines while stdout stays at info. Two debug flags (business logic, admin/user
-  activity) widen the buffer further at runtime without a restart. Secrets, tokens and passwords are
-  never logged.
+  The log goes to two places: stdout, filtered by <code>RUST_LOG</code>, and an in-memory buffer,
+  filtered by <code>CAPTURE_LOG_FILTER</code>, that the
+  <a href="observability.html#the-observability-page">observability page</a> shows.
 </p>
+<p>
+  <code>LOG_FORMAT=json</code> writes stdout as one JSON object per line, for a log collector.
+</p>
+<p>
+  The buffer keeps the last <code>LOG_BUFFER_SIZE</code> lines per level.
+</p>
+<p>
+  Because the two filters are separate, the in-memory log buffer that the observability page shows
+  can hold debug lines while stdout stays at info.
+</p>
+<p>
+  Two debug switches on the observability page (business logic, admin and user activity) add debug
+  lines to that in-memory log buffer at runtime, without a restart; stdout is not changed.
+</p>
+<p>Secrets, tokens and passwords are never logged.</p>
 
 <h2>Settings in the database</h2>
 <p>
-  These are changed on the admin page or through <code>/admin/settings/*</code> and survive a
-  restart. Each route needs a signed-in session; API tokens are not accepted on administrative
-  routes.
+  What an administrator changes at runtime is stored in the database and survives a restart. It is
+  changed on the admin page or through the routes in the table.
+</p>
+<p>
+  These routes take a signed-in session only. An API token is refused on every
+  <code>/admin/*</code> route.
 </p>
 <table>
   <thead>
@@ -585,20 +793,32 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
       <td><code>auth_mode</code></td>
       <td>Off on the first start, or <code>INITIAL_AUTH_MODE</code></td>
       <td>
-        <code>GET</code>/<code>PUT /admin/auth-config</code>, <code>manage_auth_config</code>. With
-        the LDAP and OIDC configurations. See <a href="authentication.html">Authentication</a>.
+        <code>GET</code>/<code>PUT /admin/auth-config</code>, <code>manage_auth_config</code>. The
+        sign-in mode, with the LDAP and OIDC configurations. See
+        <a href="authentication.html">Authentication</a>.
       </td>
-    </tr>
-    <tr>
-      <td><code>dev_mode</code></td>
-      <td>off</td>
-      <td>Follows the <strong>Dev</strong> mode of the same form; gated by the environment.</td>
     </tr>
     <tr>
       <td><code>auth_mode_before_off</code></td>
       <td>none</td>
       <td>
-        Written when the mode becomes Off: the sign-in source Off keeps for administrators. Not set
+        Written when the mode becomes Off: the sign-in source administrators keep in Off. Not set
+        directly.
+      </td>
+    </tr>
+    <tr>
+      <td><code>detailed_sign_in_errors_until</code></td>
+      <td>off</td>
+      <td>
+        <code>GET</code>/<code>POST /admin/auth-config/detailed-errors</code>,
+        <code>manage_auth_config</code>. Detailed sign-in errors, on for 15 minutes at a time.
+      </td>
+    </tr>
+    <tr>
+      <td><code>secret_key_check</code></td>
+      <td>none</td>
+      <td>
+        The check value of the <a href="#secret-key">secret key</a>, written by the service. Not set
         directly.
       </td>
     </tr>
@@ -606,8 +826,9 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
       <td><code>registration_enabled</code></td>
       <td><code>false</code></td>
       <td>
-        <code>POST /admin/settings/registration</code>, <code>manage_settings</code>. Applies in
-        Local mode only.
+        <code>POST /admin/settings/registration</code>, <code>manage_settings</code>. Lets people
+        create their own account; applies only in Local mode, where accounts have a password stored in
+        Sanshain.
       </td>
     </tr>
     <tr>
@@ -615,7 +836,15 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
       <td><code>false</code></td>
       <td>
         <code>GET</code>/<code>POST /admin/settings/auto-approve</code>,
-        <code>manage_settings</code>.
+        <code>manage_settings</code>. Approves a self-registered account without an administrator.
+      </td>
+    </tr>
+    <tr>
+      <td><code>gravatar_enabled</code></td>
+      <td><code>false</code></td>
+      <td>
+        <code>GET</code>/<code>POST /admin/settings/gravatar</code>, <code>manage_settings</code>.
+        Loads each person's picture from gravatar.com.
       </td>
     </tr>
     <tr>
@@ -623,7 +852,8 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
       <td><code>30</code></td>
       <td>
         <code>GET</code>/<code>POST /admin/settings/snapshot-max-age</code>,
-        <code>manage_settings</code>. <code>0</code> disables.
+        <code>manage_settings</code>. Days a snapshot may go unused before the cleanup deletes it;
+        <code>0</code> turns this off.
       </td>
     </tr>
     <tr>
@@ -631,7 +861,8 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
       <td><code>30</code></td>
       <td>
         <code>GET</code>/<code>POST /admin/settings/dependency-max-age</code>,
-        <code>manage_settings</code>. Must be greater than 0.
+        <code>manage_settings</code>. Days after which the cleanup prunes a recorded dependency
+        that was not seen again. Must be at least 1.
       </td>
     </tr>
     <tr>
@@ -639,7 +870,44 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
       <td><code>90</code></td>
       <td>
         <code>GET</code>/<code>POST /admin/settings/trunk-max-age</code>,
-        <code>manage_settings</code>. <code>0</code> disables.
+        <code>manage_settings</code>. Days after which the cleanup closes a trunk entry that was not
+        refreshed; <code>0</code> turns this off.
+      </td>
+    </tr>
+    <tr>
+      <td><code>patch_lines</code></td>
+      <td>off</td>
+      <td>
+        <code>GET</code>/<code>POST /admin/settings/patch-lines</code>,
+        <code>manage_settings</code>. See
+        <a href="administration.html#patch-lines">Patch Versions</a>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>statistics_week_start</code></td>
+      <td><code>monday</code></td>
+      <td>
+        <code>GET</code>/<code>POST /admin/settings/week-start</code>,
+        <code>manage_settings</code>. The first day of the week on the statistics page. See
+        <a href="administration.html#week-start">First Day of the Week</a>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>ticket_url_template</code></td>
+      <td>none</td>
+      <td>
+        <code>POST /admin/settings/ticket-url-template</code>, <code>manage_settings</code>; read by
+        anyone signed in at <code>GET /admin/ticket-url-template</code>. An <code>http(s)</code> URL
+        with <code>{id}</code> that turns ticket ids into links.
+      </td>
+    </tr>
+    <tr>
+      <td><code>branch_rules</code></td>
+      <td>none</td>
+      <td>
+        <code>GET</code>/<code>POST /admin/settings/branch-rules</code> and
+        <code>POST /admin/settings/branch-rules/test</code>, <code>manage_settings</code>. See
+        <a href="administration.html#branch-names">Branch Names</a>.
       </td>
     </tr>
     <tr>
@@ -653,8 +921,8 @@ CONFIGURATION ERROR: LOG_FORMAT="yaml" is not recognised. Valid values: json, te
   </tbody>
 </table>
 <p>
-  Every <code>*_max_age_days</code> accepts at most <code>36500</code> days; a larger value answers
-  <code>400</code> <code>days must be at most 36500</code>.
+  The three <code>*_max_age_days</code> settings accept at most <code>36500</code> days. A larger
+  value is refused with <code>400</code> <code>days must be at most 36500</code>.
 </p>
 
-<p class="checked">Checked against v2.6.1.</p>
+<p class="checked">Checked against v2.25.3.</p>
