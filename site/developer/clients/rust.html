@@ -1,46 +1,147 @@
-<!-- page: title="Rust client" track="developer" order=3.2 summary="The cargo-sanshain subcommand and the sanshain library: install, commands, every flag, variable and sanshain.yaml field with its default and the version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the library API for build scripts, and CI recipes." -->
+<!-- page: title="Rust client" track="developer" order=3.2 summary="The Rust client of Sanshain: the cargo sanshain subcommand and the sanshain library. Install, the service version each feature needs, commands, every option with its default and the client version it arrived in, precedence, stability and streams, origin, annotations, caching, strict mode and best effort, failure modes, the library API for build scripts, and CI recipes." -->
 <p class="lede">
-  <code>cargo-sanshain</code> is the <code>cargo sanshain</code> subcommand, and
-  <code>sanshain</code> is the Rust library behind it. Both are at 4.4.0 and live in
-  <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>. The two crates always share
-  one version number. Version 4.x speaks Sanshain Service 2.x. Under Options, the Since line of each
-  option gives the client version it arrived in, as the repository's changelog names it.
+  Sanshain is a service that stores the API specifications of your services (OpenAPI, AsyncAPI and
+  gRPC/proto) and hands each service only the endpoints it calls. This page covers its Rust client:
+  <code>cargo sanshain</code>, a cargo subcommand your build runs instead of writing
+  <code>curl</code> calls, and <code>sanshain</code>, the Rust library behind it, for build scripts.
+</p>
+<p>
+  The client does two main jobs. A provide publishes the complete spec of a Producer, a service that
+  offers an API. A require downloads only the endpoints that a Consumer, a service that calls the
+  API, uses, each at the exact version the project names. Both read what to do from one file in the
+  project root, <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a>.
+</p>
+<p>
+  Both crates are at version 4.4.0 and always share one version number. They live in
+  <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>. Version 4.x works with
+  Sanshain Service 2.x, the server.
 </p>
 
 <h2 id="install">Install</h2>
 <pre><code>cargo install cargo-sanshain</code></pre>
 <p>
-  Both crates need Rust 1.89 or later (edition 2024). CI builds and tests with 1.89. They are
-  published on crates.io only; there are no prebuilt binaries. The subcommand runs as
-  <code>cargo sanshain</code> and has five commands: <code>provide</code>, <code>require</code>,
-  <code>catalog</code>, <code>upgrade</code> and <code>compatibility</code>.
+  Both crates need Rust 1.89 or later (edition 2024). The client's own CI builds with a newer,
+  pinned Rust and tests Rust 1.89 in a job of its own.
 </p>
-<p>A build that embeds the client, for example in <code>build.rs</code>, depends on the library instead:</p>
+<p>
+  The crates are published on crates.io. There are no prebuilt binaries, so
+  <code>cargo install</code> compiles the subcommand on your machine.
+</p>
+<p>
+  A build that calls the client from Rust code, for example from <code>build.rs</code>, depends on
+  the library instead:
+</p>
 <p class="example-caption"><code>Cargo.toml</code></p>
 <pre><code>[build-dependencies]
 sanshain = "4"</code></pre>
+
+<h2 id="service-versions">Which service version each feature needs</h2>
 <p>
-  Which service version each part needs:
+  Most of the client works with any Sanshain Service 2.x. The features below need a newer service.
+  The table names the version and what the client does when the service is older.
 </p>
-<ul>
-  <li>The catalog push and <code>format: openapi</code> need Sanshain Service 2.4.0 or later.</li>
-  <li>
-    The origin of a provide needs 2.9.0, annotations need 2.13.0, and the git branches of a provide
-    and the require-set hash need 2.18.0. An older service refuses those fields; the client then
-    repeats the call without them and warns.
-  </li>
-  <li>
-    The tag of a catalog push, the upgrade proposal of a require and <code>upgrade</code> need
-    2.20.0. An older service gets the catalog push again without the tag and warns, sends no
-    proposal, and leaves <code>upgrade</code> without a plan.
-  </li>
-  <li>
-    <code>compatibility</code> and the report after a refused provide need 2.22.0. An older service
-    leaves <code>compatibility</code> without a report, with a warning, and a refused provide without
-    one.
-  </li>
-  <li>Everything else works with any 2.x service.</li>
-</ul>
+<table>
+  <thead>
+    <tr>
+      <th>Feature</th>
+      <th>Needs</th>
+      <th>On an older service</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>The catalog push (<code>catalog</code>)</td>
+      <td>2.4.0</td>
+      <td>
+        Fails: <code>sanshain catalog needs Sanshain Service 2.4.0 or later (server is &lt;version&gt;)</code>.
+        Exit 1.
+      </td>
+    </tr>
+    <tr>
+      <td><code>format: openapi</code> on a require</td>
+      <td>2.4.0</td>
+      <td>
+        Nothing is written:
+        <code>format: openapi needs Sanshain Service 2.4.0 or later (server is &lt;version&gt;)</code>.
+        Exit 1, or a warning under best effort.
+      </td>
+    </tr>
+    <tr>
+      <td>The origin of a provide</td>
+      <td>2.9.0</td>
+      <td>
+        Provided again without it, with
+        <code>warning: Sanshain Service before 2.9.0 does not take the build's origin; providing without it</code>
+        for each spec.
+      </td>
+    </tr>
+    <tr>
+      <td>Annotations</td>
+      <td>2.13.0</td>
+      <td>
+        Sent again without them, and none for the rest of the run, with
+        <code>warning: Sanshain Service before 2.13.0 does not take annotations; sending without them</code>
+        once.
+      </td>
+    </tr>
+    <tr>
+      <td>The git branch of a provide</td>
+      <td>2.18.0</td>
+      <td>
+        Provided again without the two branch fields, the rest of the origin kept, with
+        <code>warning: Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>
+        for each spec.
+      </td>
+    </tr>
+    <tr>
+      <td>The require-set hash</td>
+      <td>2.18.0</td>
+      <td>
+        Required again without it, and none for the rest of the run, with
+        <code>warning: Sanshain Service before 2.18.0 does not take the require-set hash; requiring without it</code>
+        once.
+      </td>
+    </tr>
+    <tr>
+      <td>The tag of a catalog push</td>
+      <td>2.20.0</td>
+      <td>
+        Pushed again without it, with
+        <code>warning: Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>.
+      </td>
+    </tr>
+    <tr>
+      <td>The upgrade proposal after a require</td>
+      <td>2.20.0</td>
+      <td>No proposal is shown.</td>
+    </tr>
+    <tr>
+      <td><code>upgrade</code></td>
+      <td>2.20.0</td>
+      <td>
+        <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>.
+        Exit 0.
+      </td>
+    </tr>
+    <tr>
+      <td><code>compatibility</code></td>
+      <td>2.22.0</td>
+      <td>
+        <code>warning: Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, once;
+        no further spec is sent. Exit 0.
+      </td>
+    </tr>
+    <tr>
+      <td>The report after a refused provide</td>
+      <td>2.22.0</td>
+      <td>The refusal is shown without a report, after the same no-report warning.</td>
+    </tr>
+  </tbody>
+</table>
+<p>
+  None of these warnings fails a strict build: the client writes them itself, and strict mode fails
+  only on warnings that Sanshain sends.
+</p>
 
 <h2 id="commands">Commands</h2>
 <pre><code>cargo sanshain provide                  # snapshot (the default)
@@ -55,131 +156,227 @@ cargo sanshain --best-effort require    # --best-effort may also follow the comm
 cargo sanshain upgrade                  # moves the pins in sanshain.yaml (4.2.0)
 cargo sanshain compatibility --ga       # what would break, without providing (4.4.0)</code></pre>
 <p>
-  <code>--best-effort</code> is the only global flag: it may come before or after the command.
-  Every other flag belongs to its command and goes after it. <code>--trunk</code> and
-  <code>--tag</code> exist on <code>provide</code>, <code>require</code>, <code>catalog</code> and
-  <code>compatibility</code>; <code>--set</code> on <code>provide</code>, <code>require</code> and
-  <code>catalog</code>; <code>upgrade</code> takes no flag of its own. <code>--ga</code> exists on
-  <code>provide</code> and <code>compatibility</code>, the origin flags on <code>provide</code>
-  only. There are no short forms, apart from
-  <code>-h</code>/<code>--help</code> and <code>-V</code>/<code>--version</code>.
+  <code>--best-effort</code> is the only flag that may stand before or after the command. Every
+  other flag belongs to its command and goes after it.
 </p>
 <p>
-  The subcommand always reads <code>sanshain.yaml</code> from the working directory. There is no
-  option that names another file, so run it from the directory that holds the file. Relative paths
-  in the file resolve against that directory.
+  Which command takes which flag: <code>--trunk</code> and <code>--tag</code> work on
+  <code>provide</code>, <code>require</code>, <code>catalog</code> and <code>compatibility</code>.
+  <code>--set</code> works on <code>provide</code>, <code>require</code> and <code>catalog</code>.
+  <code>--ga</code> works on <code>provide</code> and <code>compatibility</code>. The origin flags
+  (<code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code>, <code>--note</code>,
+  <code>--branch</code>) work on <code>provide</code> only. <code>upgrade</code> takes none.
 </p>
-<ul>
-  <li>
-    <strong><code>provide</code></strong> publishes every <code>provides</code> entry under the
-    version declared in the spec file. It normalizes line endings to LF first. An entry marked
-    <code>retired: true</code> retires that API family instead; its file does not have to exist.
-    The command prints <code>Providing &lt;file&gt; as '&lt;serviceName&gt;' (&lt;stability&gt;)...</code>
-    and then <code>Stored version &lt;v&gt; (&lt;stability&gt;): N inserts, N updates, N deletes [&lt;hash&gt;]</code>.
-    AsyncAPI provides also list the
-    <a href="../../start/glossary.html#harvested-subscription">harvested subscriptions</a>; one with
-    drift or without a publisher yet is printed as a warning. The command never sends
-    <code>dry_run</code>: a pull-request check calls the route with <code>curl</code>, as in
-    <a href="../ci-integration.html#dry-runs-for-pull-requests">Dry runs for pull requests</a>.
-  </li>
-  <li>
-    <strong><code>require</code></strong> downloads every <code>requires</code> entry. An entry
-    with one endpoint uses <code>GET /require</code>, <code>/require/asyncapi</code> or
-    <code>/require/grpc</code>. Two or more endpoints arrive as one merged document through
-    <code>POST /require-bundle</code>. The file is written to
-    <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;.yaml</code>, or <code>.proto</code> for
-    <code>apiType: proto</code> (or <code>grpc</code>), for a single require and a bundle alike, and
-    the directories are created. Since 4.3.0 the entry's <code>outputFile</code> names the file
-    instead: the complete name, extension included, used as written inside
-    <code>outputDirectory</code>. Two entries that would write the same file, with or without
-    <code>outputFile</code>, are refused when <code>sanshain.yaml</code> is read, naming both; before
-    4.3.0 the later one overwrote the earlier. The client never deletes a file, so after a rename
-    the old file stays. Every require and bundle sends <code>requires_hash</code>, the hash of the
-    <code>requires</code> section, from which Sanshain Service 2.18.0 numbers the Consumer's
-    <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>; a
-    <code>requires</code> section without endpoints sends none. A service before 2.18.0 refuses
-    it: the call is repeated without it, the hash is left out for the rest of the run, and the
-    command prints once
-    <code>warning: Sanshain Service before 2.18.0 does not take the require-set hash; requiring without it</code>.
-    Since 4.2.0, a require that Sanshain Service 2.20.0 answers with
-    <code>X-Sanshain-Upgrade</code> names a newer version none of its endpoints breaks in. After the
-    last entry the command prints the alert cat once and one line per proposal:
-    <pre><code> /\_/\   !
+<p>
+  There are no short flags, except <code>-h</code> for <code>--help</code> and <code>-V</code> for
+  <code>--version</code>.
+</p>
+<p>
+  The subcommand reads <code>sanshain.yaml</code> from the directory it runs in. No option names
+  another file, so run it from the directory that holds the file.
+</p>
+<p>
+  Relative paths inside <code>sanshain.yaml</code> resolve against the directory that holds the
+  file.
+</p>
+
+<h3><code>provide</code></h3>
+<p>
+  <code>provide</code> uploads the spec file of every <code>provides</code> entry to Sanshain. The
+  version is the one written in the spec file: <code>info.version</code>, or for proto the
+  <code>// sanshain-version:</code> comment.
+</p>
+<p>
+  Before the upload it turns Windows line endings (CRLF) into LF. A Windows and a Linux build of the
+  same file then store the same content.
+</p>
+<p>
+  An entry marked <code>retired: true</code> is not uploaded. Its <code>provide</code> retires that
+  API type instead: it tells Sanshain that the Producer no longer offers it, and the stored versions
+  stay. The entry's file does not have to exist.
+</p>
+<p>
+  For each spec the command prints
+  <code>Providing &lt;file&gt; as '&lt;serviceName&gt;' (&lt;stability&gt;)...</code>, then
+  <code>Stored version &lt;v&gt; (&lt;stability&gt;): N inserts, N updates, N deletes [&lt;hash&gt;]</code>.
+  The three counts are the endpoints added, changed and removed compared with what that version held
+  before.
+</p>
+<p>
+  For an AsyncAPI spec the command also lists its
+  <a href="../../start/glossary.html#harvested-subscription">harvested subscriptions</a>: the
+  channels the spec subscribes to, which Sanshain records as this service consuming them. A
+  subscription that expects a field the publisher's contract does not guarantee (drift), or that has
+  no publisher yet, prints as a warning.
+</p>
+<p>
+  <code>provide</code> never asks for a dry run, a check that stores nothing. A pull-request check
+  runs <a href="#compatibility"><code>compatibility</code></a>, or calls the route with
+  <code>curl</code> as in
+  <a href="../ci-integration.html#dry-runs-for-pull-requests">Dry runs for pull requests</a>.
+</p>
+
+<h3><code>require</code></h3>
+<p>
+  <code>require</code> downloads every <code>requires</code> entry: the named endpoints of another
+  service, at the exact version the entry pins.
+</p>
+<p>
+  An entry with one endpoint is fetched with <code>GET /require</code>, or
+  <code>/require/asyncapi</code> and <code>/require/grpc</code> for the other API types. An entry
+  with two or more endpoints arrives as one merged document through
+  <code>POST /require-bundle</code>.
+</p>
+<p>
+  The file is written to <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;.yaml</code>, or
+  <code>.proto</code> for <code>apiType: proto</code>, and missing directories are created. Since
+  4.3.0 the entry's <code>outputFile</code> names the file instead.
+</p>
+<p>
+  Two entries that would write the same file are refused when <code>sanshain.yaml</code> is read, and
+  the error names both.
+</p>
+<p>
+  The client never deletes a file. After you rename an output file, the old one stays until you
+  remove it.
+</p>
+<p>
+  Every require also sends <code>requires_hash</code>, a hash of the whole <code>requires</code>
+  section. Sanshain Service 2.18.0 and later uses it to number the versions of this Consumer's set
+  of requires; see
+  <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>.
+</p>
+<p>
+  Since 4.2.0, Sanshain Service 2.20.0 may answer a require with a newer version of the Producer in
+  which none of your endpoints break, in the <code>X-Sanshain-Upgrade</code> header. After the last
+  entry the command prints this alert once, with one line per proposal:
+</p>
+<pre><code> /\_/\   !
 ( o.o )  !  upgrade available
  &gt; ^ &lt;   !
 Sanshain: &lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt; breaks none of your endpoints. Run 'cargo sanshain upgrade' to move sanshain.yaml.</code></pre>
-    This is information, not a warning: a strict build does not fail on it.
-  </li>
-  <li>
-    <strong><code>catalog</code></strong> pushes the file named by <code>catalogInfo</code> with
-    <code>PUT /catalog/&lt;serviceName&gt;</code>. It prints
-    <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>(dev)</code> off
-    trunk), followed by one line per resource. See
-    <a href="../sanshain-yaml.html#the-catalog-phase">The catalog phase</a> for what Sanshain reads.
-    Since 4.2.0 the push carries the build's tag, which Sanshain Service 2.20.0 keeps in that
-    sanshain-branch. A service before 2.20.0 refuses it: the push goes again without it, and the
-    command prints
-    <code>warning: Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>.
-  </li>
-  <li>
-    <strong><code>upgrade</code></strong> (since 4.2.0, needs Sanshain Service 2.20.0) sends every
-    <code>requires</code> entry to <code>POST /upgrade-plan</code> and moves
-    <code>sanshain.yaml</code>: the <code>version</code> of every require to the newest one none of
-    its endpoints breaks in, and a deprecated endpoint's <code>method</code> and
-    <code>path</code> to its named replacement. Only those values change; comments, order and
-    formatting stay. It never commits: it prints the alert cat, one line
-    <code>&lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt;</code> per moved require with one
-    indented line <code>&lt;method&gt; &lt;path&gt; -&gt; &lt;method&gt; &lt;path&gt;</code> per moved
-    endpoint, and
-    <code>Sanshain: sanshain.yaml changed; review the diff and commit it.</code> When nothing moves
-    it prints <code>Sanshain: every require is on its newest compatible version.</code>, and without
-    requires <code>Sanshain: sanshain.yaml has no requires to move.</code>, also in strict mode. A
-    service before 2.20.0 has no upgrade plan: the command prints
-    <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code> and
-    exits 0, also in strict mode. Best effort does not soften a failed plan call.
-  </li>
-  <li>
-    <strong><code>compatibility</code></strong> (since 4.4.0, needs Sanshain Service 2.22.0) sends
-    every <code>provides</code> entry to <code>POST /compatibility-report</code>, one call per spec
-    file, and provides nothing. Entries marked <code>retired: true</code> are skipped. The spec is
-    checked as the stability a provide would have: <code>--ga</code>, then
-    <code>SANSHAIN_GA</code>, then <code>autoGa: true</code> on a build that declares a stream, then
-    snapshot (see <a href="#precedence">Precedence</a>). <code>--trunk</code> and
-    <code>--tag</code> (or their variables) only declare that stream for <code>autoGa</code>; the
-    call carries no stream, origin or annotations. For each spec the report goes to stdout:
-    <pre><code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;) from &lt;file&gt;: accepted
+<p>
+  The upgrade proposal is information, not a warning: a strict build does not fail on it.
+</p>
+
+<h3><code>catalog</code></h3>
+<p>
+  <code>catalog</code> pushes the Backstage <code>catalog-info.yaml</code> that
+  <code>catalogInfo</code> names, with <code>PUT /catalog/&lt;serviceName&gt;</code>. Backstage is a
+  developer portal. From its file Sanshain reads the databases, queues and other resources the
+  system depends on, and shows them in its dependency graph; see
+  <a href="../sanshain-yaml.html#the-catalog-phase">The catalog phase</a>.
+</p>
+<p>
+  The command prints <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code>, then
+  one line per resource. <code>main+dev</code> means a trunk build updated both graphs: the main
+  graph of default-branch builds and the dev graph of all builds. Any other build prints
+  <code>(dev)</code>.
+</p>
+<p>
+  Since 4.2.0 the push carries the build's tag (<code>--tag</code>). Sanshain Service 2.20.0 then
+  records it in that <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>, a
+  named copy of the graph for a release.
+</p>
+
+<h3><code>upgrade</code></h3>
+<p>
+  <code>upgrade</code> (since 4.2.0, needs Sanshain Service 2.20.0) moves the pins in
+  <code>sanshain.yaml</code> forward. It asks <code>POST /upgrade-plan</code> and sets each
+  require's <code>version</code> to the newest version in which none of its endpoints break.
+</p>
+<p>
+  A deprecated endpoint whose Producer named a replacement moves too: its <code>method</code> and
+  <code>path</code> change to the replacement's.
+</p>
+<p>
+  Only those values change in the file; comments, order and formatting stay. The command never
+  commits.
+</p>
+<p>
+  It prints the alert cat, one line <code>&lt;producer&gt; &lt;version&gt; -&gt; &lt;newer&gt;</code>
+  per moved require, one indented line
+  <code>&lt;method&gt; &lt;path&gt; -&gt; &lt;method&gt; &lt;path&gt;</code> per moved endpoint,
+  and <code>Sanshain: sanshain.yaml changed; review the diff and commit it.</code>
+</p>
+<p>
+  When nothing moves it prints
+  <code>Sanshain: every require is on its newest compatible version.</code> Without requires it
+  prints <code>Sanshain: sanshain.yaml has no requires to move.</code> Both exit 0, also in strict
+  mode.
+</p>
+<p>
+  <code>--best-effort</code> does not soften <code>upgrade</code>: a failed plan call fails the
+  command.
+</p>
+
+<h3><code>compatibility</code></h3>
+<p>
+  <code>compatibility</code> (since 4.4.0, needs Sanshain Service 2.22.0) shows what a provide would
+  break, without providing. It sends each spec file of <code>provides</code> to
+  <code>POST /compatibility-report</code>, one call per file, and Sanshain stores nothing. Entries
+  marked <code>retired: true</code> are skipped.
+</p>
+<p>
+  Each spec is checked as the stability its provide would have, a snapshot or a GA. It is decided
+  as for <code>provide</code>: <code>--ga</code>, then <code>SANSHAIN_GA</code>, then
+  <code>autoGa: true</code> on a build that declares a stream, else snapshot (see
+  <a href="#precedence">Precedence</a>).
+</p>
+<p>
+  Here <code>--trunk</code> and <code>--tag</code> only serve <code>autoGa</code>. The report call
+  carries no stream, no origin and no annotations.
+</p>
+<p>For each spec the report goes to standard output in this form:</p>
+<pre><code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;api_type&gt;, &lt;stability&gt;) from &lt;file&gt;: accepted
 Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
 &lt;explanation&gt;
 &lt;kind&gt; &lt;location&gt;: &lt;message&gt;
 &lt;proposal text&gt;
 &lt;proposal yaml&gt;</code></pre>
-    The verdict is <code>accepted</code>, <code>refused (&lt;rule&gt;)</code> or
-    <code>refused</code>. The <code>Compared with</code> line appears only when the line has a GA to
-    compare with, and <code>, impact &lt;impact&gt;</code> only when the report names one. One line
-    follows per break, then the text and YAML of each proposal (OpenAPI only). What the report holds
-    is in <a href="../compatibility.html#report">The report</a>. When a provide would be refused for
-    any spec, the command fails after the last report with
-    <code>compatibility: the provide would be refused for &lt;file&gt;, &lt;file&gt;</code> (exit
-    1); otherwise it exits 0. Best effort turns that failure, and a failed report call, into a
-    warning followed by <code>Continuing (best effort)</code> and exit 0; a failed call then ends
-    the run without the remaining specs. A missing spec file fails the command with
-    <code>Spec file not found: &lt;path&gt;</code>, or under best effort is printed and skipped. A
-    service before 2.22.0 has no report: the command prints
-    <code>warning: Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code> once,
-    asks for no further spec and exits 0, also in strict mode. Without <code>serviceName</code> or
-    <code>provides</code> entries it skips with
-    <code>No provide/provides entries in sanshain.yaml - skipping compatibility. Set strict: true to fail in this case.</code>
-    (likewise for <code>serviceName</code>).
-  </li>
-</ul>
 <p>
-  Every call goes straight to the server. Proxy variables in the environment
-  (<code>HTTP_PROXY</code>, <code>http_proxy</code>, <code>ALL_PROXY</code>, …) are ignored. A
-  connection attempt times out after 30 seconds, and at most 5 redirects are followed. There is no
-  option for a custom CA and none for skipping certificate checks.
+  The verdict at the end of the first line is <code>accepted</code>,
+  <code>refused (&lt;rule&gt;)</code> or <code>refused</code>. The <code>Compared with</code> line
+  appears only when there is an earlier GA to compare with, and <code>, impact &lt;impact&gt;</code>
+  only when the report names one.
+</p>
+<p>
+  After the explanation comes one line per breaking change. For OpenAPI, the text and YAML of each
+  proposal follow: how to keep the old endpoint and put the change on a new one. Details:
+  <a href="../compatibility.html#report">The report</a>.
+</p>
+<p>
+  When a provide would be refused for any spec, the command fails after the last report with
+  <code>compatibility: the provide would be refused for &lt;file&gt;, &lt;file&gt;</code> (exit 1).
+  Otherwise it exits 0.
+</p>
+<p>
+  Under best effort that failure, or a failed report call, prints <code>Continuing (best effort)</code>
+  and exits 0. A failed report call ends the run, so the remaining specs get no report.
+</p>
+<p>
+  A missing spec file fails the command with <code>Spec file not found: &lt;path&gt;</code>. Under
+  best effort that message is printed and the file is skipped.
+</p>
+
+<h3>Network</h3>
+<p>
+  Every call goes straight to the server: proxy variables such as <code>HTTP_PROXY</code>,
+  <code>http_proxy</code> and <code>ALL_PROXY</code> are ignored.
+</p>
+<p>
+  A connection attempt times out after 30 seconds. At most 5 redirects are followed.
+</p>
+<p>
+  There is no option for a custom CA certificate, and none for skipping certificate checks.
 </p>
 
 <h2 id="options">Options</h2>
+<p>
+  Every setting of the client, one block each. A block names the flag, the environment variable,
+  the <code>sanshain.yaml</code> key, the default, and Since: the client version the setting arrived
+  in. A dash means there is none.
+</p>
 <div class="options">
   <div class="option">
     <p class="option-name">—</p>
@@ -193,7 +390,9 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Base URL of the instance; a trailing <code>/</code> is dropped.</p>
+    <p class="option-meaning">
+      Base URL of the Sanshain Service; a trailing <code>/</code> is dropped.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -207,7 +406,9 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">API token, sent as <code>Authorization: Bearer</code> on every request.</p>
+    <p class="option-meaning">
+      API token, sent as <code>Authorization: Bearer</code> on every request.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -221,7 +422,11 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">The system's name on provide, require and catalog. Without it, every command warns and skips.</p>
+    <p class="option-meaning">
+      The name this system provides and requires under. Without it, <code>provide</code>,
+      <code>require</code>, <code>catalog</code> and <code>compatibility</code> warn and skip;
+      <code>upgrade</code> does not need it.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -235,7 +440,11 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">A single mapping or a list of spec entries; both may appear, and the single one counts first. <a href="../sanshain-yaml.html#provides">The provides section</a>.</p>
+    <p class="option-meaning">
+      The specs this system publishes: one mapping (<code>provide</code>) or a list
+      (<code>provides</code>). Both may appear; the single one counts first.
+      <a href="../sanshain-yaml.html#provides">The provides section</a>.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -249,7 +458,7 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">The spec file; its version is read by the server from the file.</p>
+    <p class="option-meaning">The spec file; Sanshain reads its version from the file.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -263,7 +472,7 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">Retire the family instead of publishing.</p>
+    <p class="option-meaning">Retire this API type instead of publishing it.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -277,7 +486,10 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning"><code>openapi</code>, <code>asyncapi</code> or <code>proto</code> (<code>grpc</code> means proto since 4.0.0; before, it was refused).</p>
+    <p class="option-meaning">
+      <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>. <code>grpc</code> means
+      <code>proto</code> since 4.0.0; before, it was refused.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -285,13 +497,20 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Environment</dt>
       <dd>—</dd>
       <dt>sanshain.yaml</dt>
-      <dd><code>requires[]</code>: <code>serviceName</code>, <code>version</code>, <code>outputDirectory</code>, <code>endpoints[].method</code>, <code>endpoints[].path</code></dd>
+      <dd>
+        <code>requires[]</code>: <code>serviceName</code>, <code>version</code>,
+        <code>outputDirectory</code>, <code>endpoints[].method</code>,
+        <code>endpoints[].path</code>
+      </dd>
       <dt>Default</dt>
       <dd>— (all required)</dd>
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">One dependency at an exact pin, with at least one endpoint. <a href="../sanshain-yaml.html#requires">The requires section</a>.</p>
+    <p class="option-meaning">
+      One dependency: another service's endpoints at one exact version, with at least one endpoint.
+      <a href="../sanshain-yaml.html#requires">The requires section</a>.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -305,7 +524,10 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>3.0.0</dd>
     </dl>
-    <p class="option-meaning">Only <code>openapi</code>, and only with <code>apiType: asyncapi</code>.</p>
+    <p class="option-meaning">
+      Only <code>openapi</code>, and only with <code>apiType: asyncapi</code>: the AsyncAPI
+      snippet arrives as an OpenAPI document.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -339,7 +561,9 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>3.0.0</dd>
     </dl>
-    <p class="option-meaning">The Backstage <code>catalog-info.yaml</code> that <code>catalog</code> pushes.</p>
+    <p class="option-meaning">
+      The Backstage <code>catalog-info.yaml</code> that <code>catalog</code> pushes.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -353,7 +577,7 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>4.0.0</dd>
     </dl>
-    <p class="option-meaning">GA whenever the build declares trunk or a tag.</p>
+    <p class="option-meaning">Provide GA whenever the build declares trunk or a tag.</p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -367,7 +591,10 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>4.0.0</dd>
     </dl>
-    <p class="option-meaning">Entries of <code>scope</code>, <code>name</code> and <code>value</code>, all strings; see <a href="#annotations">Annotations</a>.</p>
+    <p class="option-meaning">
+      Entries of <code>scope</code>, <code>name</code> and <code>value</code>, all strings; see
+      <a href="#annotations">Annotations</a>.
+    </p>
   </div>
   <div class="option">
     <p class="option-name"><code>--ga</code> (provide, compatibility)</p>
@@ -382,8 +609,8 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dd>2.0.0</dd>
     </dl>
     <p class="option-meaning">
-      Publish as immutable GA. On <code>compatibility</code> (since 4.4.0), ask for the report as a
-      GA.
+      Publish as GA, a final version that never changes. On <code>compatibility</code> (since
+      4.4.0), ask for the report as for a GA.
     </p>
   </div>
   <div class="option">
@@ -398,7 +625,9 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">This build is trunk's and maintains the main graph.</p>
+    <p class="option-meaning">
+      This build is the default branch's (trunk); its calls maintain the main graph.
+    </p>
   </div>
   <div class="option">
     <p class="option-name"><code>--tag &lt;BRANCH&gt;</code></p>
@@ -412,7 +641,9 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>2.0.0</dd>
     </dl>
-    <p class="option-meaning">This build belongs to a sanshain-branch (release or hotfix).</p>
+    <p class="option-meaning">
+      This build belongs to the named sanshain-branch, a release or hotfix line.
+    </p>
   </div>
   <div class="option">
     <p class="option-name"><code>--best-effort</code> (global)</p>
@@ -426,7 +657,10 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>3.0.0</dd>
     </dl>
-    <p class="option-meaning">Failed calls, and a missing or broken <code>sanshain.yaml</code>, become warnings, and the command exits 0.</p>
+    <p class="option-meaning">
+      Failed calls, and a missing or broken <code>sanshain.yaml</code>, become warnings, and the
+      command exits 0.
+    </p>
   </div>
   <div class="option">
     <p class="option-name">—</p>
@@ -440,7 +674,9 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Since</dt>
       <dd>3.0.0</dd>
     </dl>
-    <p class="option-meaning">Missing configuration and every Sanshain warning fail the command.</p>
+    <p class="option-meaning">
+      Missing configuration and every warning Sanshain sends fail the command.
+    </p>
   </div>
   <div class="option">
     <p class="option-name"><code>--build-url &lt;URL&gt;</code> (provide)</p>
@@ -511,9 +747,8 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dd>4.1.0</dd>
     </dl>
     <p class="option-meaning">
-      The git branch this build was built from, sent as <code>git_branch</code>. The flag beats the
-      variable, which beats the runner's variables; the repository's <code>HEAD</code> file is the
-      last resort (see <a href="#origin">Origin</a>).
+      The git branch this build was built from, sent as <code>git_branch</code> (see
+      <a href="#origin">Origin</a>).
     </p>
   </div>
   <div class="option">
@@ -536,50 +771,59 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <dt>Environment</dt>
       <dd>—</dd>
       <dt>sanshain.yaml</dt>
-      <dd><code>compression</code>, <code>clientName</code>, <code>force</code>, <code>insecure</code>, <code>combine</code>; in a provides entry <code>openApiFile</code>, <code>asyncApiFile</code>, <code>protoFile</code>, <code>combine</code></dd>
+      <dd>
+        <code>compression</code>, <code>clientName</code>, <code>force</code>,
+        <code>insecure</code>, <code>combine</code>; in a provides entry <code>openApiFile</code>,
+        <code>asyncApiFile</code>, <code>protoFile</code>, <code>combine</code>
+      </dd>
       <dt>Default</dt>
       <dd>—</dd>
       <dt>Since</dt>
       <dd>—</dd>
     </dl>
-    <p class="option-meaning">Accepted, ignored. Other clients know these fields; this one does not use them. In particular, it never asks for gzip.</p>
+    <p class="option-meaning">
+      Accepted and ignored: other Sanshain clients use these fields, this one does not. In
+      particular, it never asks for gzip.
+    </p>
   </div>
 </div>
 <p>
-  The changelog begins with 2.0.0, the release that added the library and the subcommand for
-  Sanshain Service 2.x. Options marked 2.0.0 date from that first entry; 1.x is not covered. Where
-  Since is <code>—</code>, the changelog does not name the option.
+  The Since values come from the client's changelog, which begins with 2.0.0, the first release for
+  Sanshain Service 2.x. 2.0.0 marks what that release already had; where Since is <code>—</code>,
+  the changelog does not name the setting.
 </p>
 <p>
-  A field that no Sanshain client knows, such as a typo like <code>catalogInf</code>, is reported
-  once per run and otherwise ignored (see <a href="#failure-modes">Failure modes</a>). The fields
-  of the 1.x clients are refused before any request, each with a hint:
+  A field that no Sanshain client knows, such as the typo <code>catalogInf</code>, is reported once
+  per run and otherwise ignored (see <a href="#failure-modes">Failure modes</a>).
 </p>
-<ul>
-  <li>
-    <code>branch</code>: replace it with an exact <code>version</code> pin.
-  </li>
-  <li><code>timeout</code>: remove it; pins resolve immediately.</li>
-  <li><code>baseVersion</code>/<code>base_version</code>: remove it; the version comes from the spec file.</li>
-  <li>
-    <code>releaseBranches</code>/<code>release_branches</code> and <code>stability</code>:
-    snapshot is the default, and GA is <code>SANSHAIN_GA=true</code> or <code>--ga</code>.
-  </li>
-  <li><code>spec_id</code>: specs are addressed by <code>serviceName</code> and the pinned version.</li>
-  <li><code>api_key</code>: pass the token as <code>SANSHAIN_TOKEN</code>.</li>
-  <li><code>service_url</code>: use <code>sanshainUrl</code> or <code>SANSHAIN_URL</code>.</li>
-</ul>
 <p>
-  The file is read as YAML 1.2. Only <code>true</code> and <code>false</code> are booleans, so
-  <code>yes</code> or <code>on</code> stays text, and a duplicate key is an error. Merge keys
-  (<code>&lt;&lt;: *anchor</code>) work. Write each pin in full, such as <code>version: 2.3.0</code>.
-  A bare number like <code>version: 2</code> is refused.
+  The fields of the 1.x clients are refused before any request, each with a hint:
+  <code>branch</code> (pin an exact <code>version</code> instead), <code>timeout</code> (remove it;
+  pins resolve at once), <code>baseVersion</code>/<code>base_version</code> (remove it; the version
+  comes from the spec file), <code>releaseBranches</code>/<code>release_branches</code> and
+  <code>stability</code> (snapshot is the default; GA is <code>--ga</code> or
+  <code>SANSHAIN_GA=true</code>), <code>spec_id</code> (specs are addressed by
+  <code>serviceName</code> and version), <code>api_key</code> (use <code>SANSHAIN_TOKEN</code>) and
+  <code>service_url</code> (use <code>sanshainUrl</code> or <code>SANSHAIN_URL</code>).
+</p>
+<p>
+  The file is read as YAML 1.2: only <code>true</code> and <code>false</code> are booleans, so
+  <code>yes</code> or <code>on</code> stays text.
+</p>
+<p>A duplicate key in the file is an error. Merge keys (<code>&lt;&lt;: *anchor</code>) work.</p>
+<p>
+  A pin must be text, such as <code>version: 2.3.0</code>. YAML reads <code>version: 2</code> or
+  <code>version: 2.3</code> as a number, and the client refuses it.
 </p>
 
 <h2 id="precedence">Precedence</h2>
 <p>
-  The boolean variables count as on for <code>true</code> or <code>1</code>, in any case and with
-  surrounding whitespace ignored.
+  A setting that can come from several places takes the first one that is set, in the order the
+  table gives.
+</p>
+<p>
+  A boolean variable counts as on for <code>true</code> or <code>1</code>, in any case, with
+  surrounding spaces ignored. Any other value is off.
 </p>
 <table>
   <thead>
@@ -592,9 +836,8 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
     <tr>
       <td>Server URL</td>
       <td>
-        <code>SANSHAIN_URL</code> unless it is empty, then <code>sanshainUrl</code>; neither is an
-        error. Before 4.0.0 an empty <code>SANSHAIN_URL</code> still counted as set and hid
-        <code>sanshainUrl</code>.
+        <code>SANSHAIN_URL</code> unless it is empty or blank, then <code>sanshainUrl</code>; neither
+        is an error.
       </td>
     </tr>
     <tr>
@@ -643,7 +886,7 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
         <code>SANSHAIN_STRICT</code> unless it is empty (any other value decides either way, so
         <code>SANSHAIN_STRICT=false</code> turns off <code>strict: true</code>); then
         <code>strict</code>. There is no flag. For a missing or broken <code>sanshain.yaml</code>
-        under best effort only the variable counts.
+        only the variable counts.
       </td>
     </tr>
     <tr>
@@ -669,155 +912,165 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
 <h2 id="stability-and-streams">Stability and streams</h2>
 <p>
   Every provide is a <a href="../../start/glossary.html#snapshot">snapshot</a> unless the build
-  switches it to <a href="../../start/glossary.html#ga">GA</a>. It can do that with
-  <code>--ga</code>, with <code>SANSHAIN_GA=true</code>, or with <code>autoGa: true</code> in
-  <code>sanshain.yaml</code> on a build that declares a
-  <a href="../../start/glossary.html#stream">stream</a>. The rule is in
-  <a href="../sanshain-yaml.html#how-stability-is-decided">How stability is decided</a>. The client
-  reads git only for the branch name of a provide's origin, as the last resort, from the
-  repository's <code>HEAD</code> file; it never starts a git process. Publishing GA needs the <a href="../../start/glossary.html#releaser">releaser</a>
-  role. A retire never carries a stability, whatever <code>autoGa</code> says.
+  switches it to <a href="../../start/glossary.html#ga">GA</a>. A snapshot is a version its last
+  provider may still overwrite. A GA is final: its content never changes.
+</p>
+<p>
+  Three things switch a provide to GA: <code>--ga</code>, <code>SANSHAIN_GA=true</code>, or
+  <code>autoGa: true</code> in <code>sanshain.yaml</code> on a build that declares a
+  <a href="../../start/glossary.html#stream">stream</a> (trunk or a tag, below). The full rule is in
+  <a href="../sanshain-yaml.html#how-stability-is-decided">How stability is decided</a>.
+</p>
+<p>
+  Publishing a GA needs the <a href="../../start/glossary.html#releaser">releaser</a> role for the
+  token the build uses.
+</p>
+<p>A retire never carries a stability, whatever <code>autoGa</code> says.</p>
+<p>
+  A stream tells Sanshain which dependency graph a build's calls belong to. A build declares one of
+  two, or none:
 </p>
 <ul>
   <li>
-    <strong>Trunk</strong> (<code>--trunk</code>, <code>SANSHAIN_TRUNK</code>) works like this:
-    provides and bundles carry <code>trunk: true</code>, single requires carry
-    <code>trunk=true</code>, and the catalog push carries <code>trunk: true</code>.
+    <strong>Trunk</strong> (<code>--trunk</code>, <code>SANSHAIN_TRUNK</code>) marks the build of
+    the default branch, whose calls maintain the main graph. Provides, bundles and the catalog push
+    carry <code>trunk: true</code>; single requires carry the query parameter
+    <code>trunk=true</code>.
   </li>
   <li>
     <strong>Tag</strong> (<code>--tag</code>, <code>SANSHAIN_TAG</code>) names a
-    <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>, which goes into
-    provides, bundles and requires, and since 4.2.0 into the catalog push, which Sanshain Service
-    2.20.0 keeps in that sanshain-branch (an older service gets the push again without it, with a
-    warning).
+    <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>, a named copy of the
+    graph for a release or hotfix. Provides, bundles and requires carry it, and since 4.2.0 the
+    catalog push.
   </li>
   <li>
     <strong>Both</strong> declared: the build sends neither and prints
     <code>warning: trunk and tag are mutually exclusive - this build is recorded in neither</code>.
-    In strict mode it fails before any request. Under <code>autoGa: true</code> such a build still
-    counts as having declared a stream, so its provides are GA.
+    In strict mode it fails before any request.
+  </li>
+  <li>
+    Under <code>autoGa: true</code>, a build that declared both still counts as having declared a
+    stream, so its provides are GA.
   </li>
 </ul>
 <p>
-  Streams never change what is served; see <a href="../release-graphs.html">Release graphs</a>.
+  Streams never change what Sanshain serves to a require; see
+  <a href="../release-graphs.html">Release graphs</a>.
 </p>
 
 <h2 id="origin">Origin</h2>
 <p>
-  <code>provide</code> sends the <a href="../../start/glossary.html#origin">origin</a> of the build
-  from <code>--build-url</code>, <code>--change-url</code>, <code>--tickets</code> and
-  <code>--note</code>, or from <code>SANSHAIN_BUILD_URL</code>, <code>SANSHAIN_CHANGE_URL</code>,
-  <code>SANSHAIN_TICKETS</code> and <code>SANSHAIN_NOTE</code>. The two URLs fall back to the
-  runner's variables on GitHub Actions, GitLab CI and Jenkins; that table is in
-  <a href="../ci-integration.html#why-the-origin-of-a-build">CI integration</a>. Tickets and the
-  note never come from the runner.
+  The <a href="../../start/glossary.html#origin">origin</a> of a provide records why the version
+  exists: the build that ran, the pull or merge request, the tickets and a note. Sanshain shows it
+  with the version.
 </p>
 <p>
-  Beside the origin, <code>provide</code> sends the git branch of the build as
-  <code>git_branch</code> and the branch its pull or merge request targets as
-  <code>git_target_branch</code>:
+  <code>provide</code> takes the origin from <code>--build-url</code>, <code>--change-url</code>,
+  <code>--tickets</code> and <code>--note</code>, or from <code>SANSHAIN_BUILD_URL</code>,
+  <code>SANSHAIN_CHANGE_URL</code>, <code>SANSHAIN_TICKETS</code> and <code>SANSHAIN_NOTE</code>.
+</p>
+<p>
+  On GitHub Actions, GitLab CI and Jenkins the two URLs fill themselves from the runner's own
+  variables. Which variables:
+  <a href="../ci-integration.html#why-the-origin-of-a-build">CI integration</a>.
+</p>
+<p>Tickets and the note never come from the runner: set them by flag or variable.</p>
+<p>
+  Beside the origin, <code>provide</code> sends the git branch the build was built from, as
+  <code>git_branch</code>, and the branch its pull or merge request targets, as
+  <code>git_target_branch</code>.
 </p>
 <ul>
   <li>
     The branch is the first non-blank value, trimmed, of <code>--branch</code>,
-    <code>SANSHAIN_BRANCH</code>, the runner's variables (GitHub Actions
+    <code>SANSHAIN_BRANCH</code>, then the runner's variables: GitHub Actions
     <code>GITHUB_HEAD_REF</code> on a pull request, else <code>GITHUB_REF_NAME</code>; GitLab CI
     <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>; Jenkins
-    <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>), and as the last resort the
-    repository's git <code>HEAD</code> file. For that, the client walks up from the working
-    directory to <code>.git</code>, follows the <code>gitdir:</code> line of a <code>.git</code>
-    file (a linked work tree, a submodule) and takes the branch from
-    <code>ref: refs/heads/&lt;name&gt;</code>. No git process runs. A detached <code>HEAD</code>, no
-    repository or an unreadable file gives no branch, without a warning.
+    <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>.
+  </li>
+  <li>
+    When none of those is set, the client reads the branch from the repository's git
+    <code>HEAD</code> file. It walks up from the working directory to <code>.git</code>, follows the
+    <code>gitdir:</code> line of a <code>.git</code> file (a linked work tree, a submodule), and
+    takes the name from <code>ref: refs/heads/&lt;name&gt;</code>. No git process runs.
+  </li>
+  <li>
+    A detached <code>HEAD</code>, no repository or an unreadable file gives no branch, without a
+    warning.
   </li>
   <li>
     The target branch comes from the runner only: <code>GITHUB_BASE_REF</code>,
     <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or Jenkins <code>CHANGE_TARGET</code>, else
     none.
   </li>
-  <li>
-    A service before 2.18.0 refuses the two fields. <code>provide</code> then repeats the provide
-    with only those two left out, the rest of the origin kept, and prints
-    <code>warning: Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>
-    for each spec it provides.
-  </li>
 </ul>
-<p>For the origin and the branches alike:</p>
-<ul>
-  <li>
-    The ticket list is split at commas and each id is trimmed. Empty ids and repeats are dropped.
-    The limits on ids, URLs and the note are checked by the service, not by the client.
-  </li>
-  <li>Fields without a value are left out of the call. Requires, retires and the catalog push carry no origin and no branch.</li>
-  <li>
-    A service before 2.9.0 refuses the fields. <code>provide</code> then repeats the provide
-    without them and prints
-    <code>warning: Sanshain Service before 2.9.0 does not take the build's origin; providing without it</code>
-    for each spec it provides.
-  </li>
-</ul>
+<p>
+  For the origin and the branches alike: the ticket list is split at commas, each id is trimmed, and
+  empty ids and repeats are dropped. Sanshain, not the client, checks the limits on ids, URLs and the
+  note. A field without a value is left out of the call.
+</p>
+<p>Requires, retires and the catalog push carry no origin and no branch.</p>
 
 <h2 id="annotations">Annotations</h2>
 <p>
-  The entries and what Sanshain does with them are described in
-  <a href="../sanshain-yaml.html#annotations">sanshain.yaml, Annotations</a>. Each entry needs the
-  strings <code>scope</code> (<code>version</code> or <code>system</code>), <code>name</code> and
-  <code>value</code>. A missing field, another type or another scope fails before any request and
-  names the entry. An extra key is reported as an unknown field.
+  Annotations are name and value pairs that you declare in <code>sanshain.yaml</code>, such as a
+  team name or a link. Sanshain shows them with the version or with the system and never interprets
+  them. Details:
+  <a href="../sanshain-yaml.html#annotations">sanshain.yaml, Annotations</a>.
 </p>
+<p>
+  Each entry needs three strings: <code>scope</code> (<code>version</code> or <code>system</code>),
+  <code>name</code> and <code>value</code>. A missing field, another type or another scope fails
+  before any request, and the error names the entry.
+</p>
+<p>An extra key in an entry is reported as an unknown field.</p>
 <ul>
   <li>
-    A placeholder is <code>{{NAME}}</code>, where NAME is made of letters, digits and
-    <code>_</code>. Anything else between double braces (<code>{{ A }}</code>,
-    <code>{{a-b}}</code>) stays literal text.
+    A value may hold placeholders, filled at build time. A placeholder is <code>{{NAME}}</code>,
+    where NAME is made of letters, digits and <code>_</code>. Anything else between double braces
+    (<code>{{ A }}</code>, <code>{{a-b}}</code>) stays literal text.
   </li>
   <li>
-    <code>--set NAME=value</code> is repeatable and splits at the first <code>=</code>, so the value
-    may contain more. It exists on <code>provide</code>, <code>require</code> and
-    <code>catalog</code>. <code>SANSHAIN_SET_NAME</code> is the
-    fallback (see <a href="#precedence">Precedence</a>).
+    <code>--set NAME=value</code> fills <code>{{NAME}}</code>. It is repeatable and splits at the
+    first <code>=</code>, so the value may contain more. It works on <code>provide</code>,
+    <code>require</code> and <code>catalog</code>.
   </li>
   <li>
-    An entry with an unfilled placeholder is left out, the others are sent, and the command
-    prints, for example,
+    Without a <code>--set</code> for it, the environment variable <code>SANSHAIN_SET_NAME</code>
+    fills <code>{{NAME}}</code>.
+  </li>
+  <li>
+    An entry with an unfilled placeholder is left out and the others are sent. The command prints,
+    for example,
     <code>warning: annotation 'requirements' left out: {{ID}} is not set (--set ID=… or SANSHAIN_SET_ID)</code>.
-    In strict mode the first such entry fails the command before any request, with
-    <code>strict: annotation 'requirements' left out: …</code>, also under best effort.
   </li>
   <li>
-    Which call sends which entries:
-    <ul>
-      <li><code>provide</code> sends every entry.</li>
-      <li>
-        <code>require</code> sends only the <code>scope: system</code> ones: as the
-        <code>annotations</code> query parameter for a single endpoint, in the body for a bundle.
-      </li>
-      <li><code>catalog</code> also sends only the <code>scope: system</code> ones.</li>
-      <li>A retire sends none.</li>
-    </ul>
+    In strict mode the first unfilled placeholder fails the command before any request, with
+    <code>strict: annotation 'requirements' left out: …</code>. Best effort does not soften that.
   </li>
   <li>
-    A service before 2.13.0 refuses the field. The call is repeated once without it, the client
-    sends no annotations for the rest of the run, and it prints once:
-    <code>warning: Sanshain Service before 2.13.0 does not take annotations; sending without them</code>.
-    Strict mode does not fail on this warning.
+    <code>provide</code> sends every entry. <code>require</code> and <code>catalog</code> send only
+    the <code>scope: system</code> ones: a single require as the <code>annotations</code> query
+    parameter, a bundle and a catalog push in the body. A retire sends none.
   </li>
 </ul>
 
 <h2 id="caching">Caching</h2>
 <p>
-  The Rust client keeps no state file and no
-  <a href="../../start/glossary.html#etag">ETag</a>. It sends no <code>If-None-Match</code>, so
-  every <code>require</code> downloads the full snippet and overwrites the file in
-  <code>outputDirectory</code>. Provides always upload the whole spec; re-providing byte-identical
-  content is a server-side <a href="../../start/glossary.html#idempotent-no-op">no-op</a>, so
-  running <code>provide</code> on every build causes no churn.
+  The Rust client keeps no cache and no
+  <a href="../../start/glossary.html#etag">ETag</a>. Every <code>require</code> downloads the full
+  snippet again and overwrites the file in <code>outputDirectory</code>.
+</p>
+<p>
+  Every provide uploads the whole spec. Providing byte-identical content again is a
+  <a href="../../start/glossary.html#idempotent-no-op">no-op</a> on the server, so running
+  <code>provide</code> on every build changes nothing.
 </p>
 
 <h2 id="strict-and-best-effort">Strict mode and best effort</h2>
 <p>
-  <strong>Strict mode</strong> is on with <code>strict: true</code> or
-  <code>SANSHAIN_STRICT=true</code>. It turns these cases into failures:
+  <strong>Strict mode</strong>, on with <code>strict: true</code> or
+  <code>SANSHAIN_STRICT=true</code>, turns these cases into failures:
 </p>
 <ul>
   <li>
@@ -830,51 +1083,62 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
   <li>Trunk and a tag together.</li>
   <li>An unfilled annotation placeholder.</li>
   <li>
-    Any <a href="../../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a>:
-    <code>strict: Sanshain warned: &lt;text&gt;</code>, after the call.
+    Any warning Sanshain sends in the
+    <a href="../../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a> header,
+    such as one for an unknown sanshain-branch: <code>strict: Sanshain warned: &lt;text&gt;</code>,
+    after the call.
+  </li>
+  <li>
+    Under best effort, a <code>provide</code> whose spec files are all missing:
+    <code>No specification files found to provide.</code>
   </li>
 </ul>
 <p>
-  Without strict, missing configuration prints
+  Without strict mode, missing configuration prints
   <code>No &lt;what&gt; in sanshain.yaml - skipping &lt;command&gt;. Set strict: true to fail in this case.</code>
-  (<code>catalog</code> omits the last sentence) and exits 0. Each Sanshain warning prints as
-  <code>warning: &lt;text&gt;</code>, and the build carries on.
+  and exits 0. <code>catalog</code> leaves out the last sentence.
 </p>
 <p>
-  <strong>Best effort</strong> is on with <code>--best-effort</code>,
-  <code>SANSHAIN_BEST_EFFORT=true</code> or <code>bestEffort: true</code>. A failed call (an error
-  status, an unreachable server, a missing URL outside strict mode) is printed, followed by
+  Without strict mode, each Sanshain warning prints as <code>warning: &lt;text&gt;</code> and the
+  build carries on.
+</p>
+<p>
+  <strong>Best effort</strong>, on with <code>--best-effort</code>,
+  <code>SANSHAIN_BEST_EFFORT=true</code> or <code>bestEffort: true</code>, keeps a failed call from
+  failing the build. An error status, an unreachable server or a missing URL is printed, followed by
   <code>Continuing (best effort)</code>, and the command exits 0.
 </p>
 <ul>
   <li>
-    <code>require</code> carries on with the next entry and prints
-    <code>Error requiring &lt;serviceName&gt; &lt;version&gt;: &lt;error&gt;</code>.
+    <code>require</code> prints
+    <code>Error requiring &lt;serviceName&gt; &lt;version&gt;: &lt;error&gt;</code> and carries on
+    with the next entry.
   </li>
   <li>
-    <code>provide</code> carries on with the next entry after a failed call, and skips a missing
-    spec file with <code>Spec file not found: &lt;path&gt;</code>. When every file was missing, it
-    prints
+    <code>provide</code> carries on with the next entry after a failed call. It skips a missing spec
+    file with <code>Spec file not found: &lt;path&gt;</code>.
+  </li>
+  <li>
+    When best effort left <code>provide</code> nothing to provide, it prints
     <code>No specification files found to provide. Skipping. Set strict: true to fail in this case.</code>
   </li>
   <li>
-    <code>compatibility</code> (since 4.4.0) follows the same rules. A provide that would be refused
-    fails it with
-    <code>compatibility: the provide would be refused for &lt;file&gt;, &lt;file&gt;</code>; best
-    effort prints that, then <code>Continuing (best effort)</code>, and exits 0. Strict mode still
-    fails on a <code>Sanshain-Warning</code> and on trunk and a tag together, also under best
-    effort.
+    <code>upgrade</code> is the exception: best effort does not soften its failures.
   </li>
 </ul>
 <p>
-  A <code>sanshain.yaml</code> that is missing, cannot be read or does not validate (invalid YAML,
-  1.x fields, an unsupported <code>apiType</code>) fails the command without best effort. With
-  <code>--best-effort</code> or <code>SANSHAIN_BEST_EFFORT=true</code> the error is printed,
-  followed by <code>Continuing (best effort)</code>, nothing is called, and the command exits 0
-  (since 4.0.0 without the <code>Warning loading config:</code> prefix). Such a file's own
-  <code>bestEffort</code> and <code>strict</code> do not count; <code>SANSHAIN_STRICT=true</code>
-  makes it fail also with best effort (since 4.0.0;
-  <code>strict: configuration error: &lt;cause&gt;</code>).
+  A <code>sanshain.yaml</code> that is missing, unreadable or invalid (bad YAML, 1.x fields, an
+  unsupported <code>apiType</code>) fails the command.
+</p>
+<p>
+  With <code>--best-effort</code> or <code>SANSHAIN_BEST_EFFORT=true</code>, such a file only
+  prints its error, then <code>Continuing (best effort)</code>. Nothing is called and the command
+  exits 0. The broken file's own <code>bestEffort</code> does not count.
+</p>
+<p>
+  <code>SANSHAIN_STRICT=true</code> makes a broken file fail even under best effort, with
+  <code>strict: configuration error: &lt;cause&gt;</code>. The broken file's own
+  <code>strict</code> does not count.
 </p>
 <p>
   Best effort never softens strict mode: every strict failure above still fails, and so does a
@@ -882,6 +1146,7 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
 </p>
 
 <h2 id="failure-modes">Failure modes</h2>
+<p>What the client prints, and how it exits, when something goes wrong:</p>
 <table>
   <thead>
     <tr>
@@ -896,41 +1161,57 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
         <code>provide rejected (409): &lt;message&gt;</code>. When the server proposes a version,
         this follows:
         <code>Publish as &lt;proposed&gt; — update info.version in &lt;file&gt; and provide again.</code>
-        For proto the hint names <code>the // sanshain-version: marker</code>. Since 4.4.0, for the
-        rule <code>breaking_without_major</code> or <code>immutable_ga</code>, the client asks
-        Sanshain Service 2.22.0 for the compatibility report on the same document, and the report
-        follows the error on stderr, in the form shown under <code>compatibility</code> in
-        <a href="#commands">Commands</a>. When that call fails, the client prints
-        <code>warning: No compatibility report: &lt;reason&gt;</code> before the error, which stays
-        the 409; a service before 2.22.0 adds its no-report warning instead. The client never
-        edits the spec file. Exit 1. What counts as breaking: <a href="../compatibility.html">Backward compatibility</a>.
+        For proto the hint names <code>the // sanshain-version: marker</code>. The client never
+        edits the spec file. Exit 1. What counts as breaking:
+        <a href="../compatibility.html">Backward compatibility</a>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>409</code> for a breaking change (since 4.4.0)</td>
+      <td>
+        For the rule <code>breaking_without_major</code> or <code>immutable_ga</code>, the client
+        asks Sanshain Service 2.22.0 for the compatibility report on the same document. The report
+        follows the error on stderr, in the form shown under
+        <a href="#compatibility"><code>compatibility</code></a>. When that call fails, the client
+        prints <code>warning: No compatibility report: &lt;reason&gt;</code> first, and the error
+        stays the 409.
       </td>
     </tr>
     <tr>
       <td><code>403</code></td>
       <td>
         Provide: <code>provide refused (403): &lt;message&gt;</code>. When the service refused for
-        want of the <code>releaser</code> role, a hint follows that a GA provide needs the role or
-        should stay a snapshot (no <code>--ga</code>, no <code>SANSHAIN_GA</code>,
-        <code>autoGa</code> off, or <code>SANSHAIN_GA=false</code>). Retire:
-        <code>retire refused (403): &lt;message&gt;</code>, followed, for the same refusal, by the
-        releaser role or a maintainer grant. Any other <code>403</code>, such as a read-only
-        token's (which needs scope <code>full</code>), shows the service's message alone. Exit 1.
+        want of the <code>releaser</code> role, a hint follows: grant the role, or keep the provide a
+        snapshot (no <code>--ga</code>, no <code>SANSHAIN_GA</code>, <code>autoGa</code> off, or
+        <code>SANSHAIN_GA=false</code>). Retire: <code>retire refused (403): &lt;message&gt;</code>,
+        followed, for the same refusal, by the releaser role or a maintainer grant. Any other
+        <code>403</code>, such as a read-only token's, shows the service's message alone. Exit 1.
+      </td>
+    </tr>
+    <tr>
+      <td>No token, wrong token</td>
+      <td>
+        There is no check before the call. Without <code>SANSHAIN_TOKEN</code> the request goes
+        without <code>Authorization</code>, and Sanshain answers <code>403</code> with an empty
+        body: <code>provide refused (403): (no details from server)</code>
+        (<code>require failed (403)</code>, <code>catalog failed (403)</code>,
+        <code>retire refused (403)</code> likewise). A token Sanshain does not know gets
+        <code>401</code>: <code>provide failed (401): …</code>. Exit 1.
       </td>
     </tr>
     <tr>
       <td><code>404</code> on require</td>
       <td>
-        <code>require failed (404, unknown): &lt;message&gt;</code>, followed by a hint that the pin is a
-        configuration error and that <code>GET &lt;url&gt;/producers/&lt;producer&gt;/versions</code>
-        lists the versions. Exit 1.
+        <code>require failed (404, unknown): &lt;message&gt;</code>, followed by a hint that the pin
+        is a configuration error and that
+        <code>GET &lt;url&gt;/producers/&lt;producer&gt;/versions</code> lists the versions. Exit 1.
       </td>
     </tr>
     <tr>
       <td><code>410</code> on require</td>
       <td>
-        <code>require failed (410, absent): &lt;message&gt;</code>, followed by a hint that the version
-        exists but lacks the endpoint(s). Exit 1.
+        <code>require failed (410, absent): &lt;message&gt;</code>, followed by a hint that the
+        version exists but lacks the endpoint(s). Exit 1.
       </td>
     </tr>
     <tr>
@@ -938,15 +1219,6 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <td>
         <code>provide rejected (400, invalid document): &lt;message&gt;</code> or
         <code>provide rejected (422, wrong request shape): &lt;message&gt;</code>. Exit 1.
-      </td>
-    </tr>
-    <tr>
-      <td>No token, <code>401</code></td>
-      <td>
-        There is no check before the call. Without <code>SANSHAIN_TOKEN</code> the request goes
-        without <code>Authorization</code>, and the answer surfaces as
-        <code>provide failed (401): &lt;message&gt;</code> (<code>require failed</code>,
-        <code>catalog failed</code>, <code>retire failed</code> likewise). Exit 1.
       </td>
     </tr>
     <tr>
@@ -963,64 +1235,14 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
     <tr>
       <td>Pre-2.0 server</td>
       <td>
-        After any failure the client asks <code>GET /version</code> once. A 1.x instance turns the
+        After each failure the client asks <code>GET /version</code>. A 1.x instance turns the
         error into
         <code>Sanshain server at &lt;url&gt; is &lt;version&gt;; this client requires Sanshain 2.x — upgrade the server.</code>
       </td>
     </tr>
     <tr>
-      <td>Service before 2.4.0: catalog</td>
-      <td>
-        <code>sanshain catalog needs Sanshain Service 2.4.0 or later (server is &lt;version&gt;)</code>.
-        Exit 1.
-      </td>
-    </tr>
-    <tr>
-      <td>Service before 2.4.0: <code>format: openapi</code></td>
-      <td>
-        Nothing is written:
-        <code>format: openapi needs Sanshain Service 2.4.0 or later (server is &lt;version&gt;)</code>.
-        Exit 1, or a warning under best effort.
-      </td>
-    </tr>
-    <tr>
-      <td>Service before 2.9.0 / 2.13.0: origin / annotations</td>
-      <td>
-        The call is repeated without the field, with the warning shown in
-        <a href="#origin">Origin</a> or <a href="#annotations">Annotations</a>. Exit 0.
-      </td>
-    </tr>
-    <tr>
-      <td>Service before 2.18.0: git branch / require-set hash</td>
-      <td>
-        The call is repeated without the field, with the warning shown in
-        <a href="#origin">Origin</a> or under <code>require</code> in
-        <a href="#commands">Commands</a>. Exit 0.
-      </td>
-    </tr>
-    <tr>
-      <td>Service before 2.20.0: catalog tag</td>
-      <td>
-        The push goes again without the tag:
-        <code>warning: Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code>.
-        Exit 0; strict mode does not fail on it.
-      </td>
-    </tr>
-    <tr>
-      <td>Service before 2.20.0: <code>upgrade</code></td>
-      <td>
-        <code>sanshain.yaml</code> is not touched:
-        <code>warning: Sanshain has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>.
-        Exit 0; strict mode does not fail on it.
-      </td>
-    </tr>
-    <tr>
-      <td>Service before 2.22.0: <code>compatibility</code></td>
-      <td>
-        No report:
-        <code>warning: Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, once.
-        Exit 0; strict mode does not fail on it.
-      </td>
+      <td>Service older than a feature needs</td>
+      <td>See <a href="#service-versions">Which service version each feature needs</a>.</td>
     </tr>
     <tr>
       <td><code>compatibility</code>: report call refused</td>
@@ -1064,7 +1286,8 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
         <code>configuration error: '&lt;field&gt;' is no longer supported — &lt;hint&gt;</code> (for
         <code>stability</code>, <code>'stability' is not configured in sanshain.yaml — …</code>),
         before any request. Exit 1, or a warning under <code>--best-effort</code> or
-        <code>SANSHAIN_BEST_EFFORT</code> (see <a href="#strict-and-best-effort">Strict mode and best effort</a>).
+        <code>SANSHAIN_BEST_EFFORT</code> (see
+        <a href="#strict-and-best-effort">Strict mode and best effort</a>).
       </td>
     </tr>
     <tr>
@@ -1091,8 +1314,8 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <td>Two requires writing the same file</td>
       <td>
         <code>configuration error: requires[&lt;i&gt;] (&lt;serviceName&gt;): writes the same file &lt;path&gt; as requires[&lt;j&gt;] (&lt;serviceName&gt;) — give one of them its own 'outputFile' or 'outputDirectory'</code>,
-        before any request (since 4.3.0; before, the later entry overwrote the earlier). Exit 1, or
-        a warning under <code>--best-effort</code> or <code>SANSHAIN_BEST_EFFORT</code>.
+        before any request (since 4.3.0). Exit 1, or a warning under <code>--best-effort</code> or
+        <code>SANSHAIN_BEST_EFFORT</code>.
       </td>
     </tr>
     <tr>
@@ -1100,23 +1323,28 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
       <td>
         <code>configuration error: cannot read sanshain.yaml: &lt;cause&gt; — every Sanshain client reads its configuration from sanshain.yaml in the project root</code>;
         <code>configuration error: missing 'sanshainUrl' — set it in sanshain.yaml or via the SANSHAIN_URL environment variable</code>.
-        Exit 1; outside strict mode best effort turns either into a warning.
+        Exit 1. Outside strict mode best effort turns either into a warning, except a missing URL on
+        <code>upgrade</code>.
       </td>
     </tr>
   </tbody>
 </table>
+<p>A failing command prints <code>Error: </code> followed by the message, and exits with 1.</p>
 <p>
-  A failing command prints <code>Error: </code> followed by the message and exits with 1. A
-  malformed flag, such as a <code>--set</code> without <code>=</code>
-  (<code>expected NAME=value, got '&lt;arg&gt;'</code>), is a usage error with exit code 2.
-  Skipped commands and everything softened by best effort exit 0.
+  A malformed flag is a usage error with exit code 2. For example, a <code>--set</code> without
+  <code>=</code> prints <code>expected NAME=value, got '&lt;arg&gt;'</code>.
 </p>
+<p>Skipped commands, and everything that best effort softens, exit 0.</p>
 
 <h2 id="library">The sanshain library</h2>
 <p>
-  The <code>sanshain</code> crate is what the subcommand is built on. A build script or another tool
-  calls it directly. It is blocking (no async runtime), and it does what the subcommand does except
-  decide: strict mode, best effort and printing Sanshain warnings are left to the caller.
+  The <code>sanshain</code> crate is the library the subcommand is built on. A build script or
+  another tool calls it directly.
+</p>
+<p>The library is blocking: it needs no async runtime.</p>
+<p>
+  It does what the subcommand does, except decide. Strict mode, best effort and printing the
+  warnings Sanshain sends are left to the caller.
 </p>
 <p class="example-caption"><code>build.rs</code>: require the pinned snippets before compiling</p>
 <pre><code>use sanshain::{CONFIG_FILE, Client, Config, Stream, fill_annotations};
@@ -1146,153 +1374,203 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
     }
     Ok(())
 }</code></pre>
-<ul>
-  <li>
-    <strong>Configuration.</strong>
-    <ul>
-      <li>
-        <code>Config::from_yaml_file(path)</code> loads and validates a file and resolves its
-        relative paths against the file's directory. <code>Config::from_yaml_str</code> and
-        <code>Config::from_value</code> (a <code>serde_json::Value</code>) skip that resolution.
-      </li>
-      <li>
-        <code>Config::load_yaml_file</code> and <code>load_yaml_str</code> return a
-        <code>LoadedConfig</code> carrying <code>unknown_fields</code>, the file's
-        <code>strict</code> and the validation result separately. <code>puzzled_cat</code> formats
-        the unknown-field message.
-      </li>
-      <li>
-        The public fields of <code>Config</code> are <code>sanshain_url</code>,
-        <code>service_name</code> (an <code>Option</code>), <code>provides</code>,
-        <code>requires</code>, <code>strict</code>, <code>best_effort</code>,
-        <code>catalog_info</code>, <code>auto_ga</code>, <code>annotations</code> and
-        <code>unknown_fields</code>.
-      </li>
-      <li>
-        <code>Config</code> has no <code>Default</code>, so code that builds one lists every field.
-        4.0.0 added <code>auto_ga</code> and <code>annotations</code>, which is why it is a major
-        version.
-      </li>
-    </ul>
-  </li>
-  <li>
-    <strong>Client.</strong>
-    <ul>
-      <li>
-        <code>Client::from_config(&amp;config)</code> takes the URL and token from
-        <code>SANSHAIN_URL</code>/<code>sanshainUrl</code> and <code>SANSHAIN_TOKEN</code>.
-        <code>Client::new(url, token)</code> takes them as arguments.
-      </li>
-      <li>
-        Builders, set once per run: <code>with_stream(Stream)</code>,
-        <code>with_origin(Origin)</code>, <code>with_git_branches(GitBranches)</code>,
-        <code>with_requires_hash(Option&lt;String&gt;)</code> and
-        <code>with_annotations(Vec&lt;Annotation&gt;)</code>. <code>Client::from_config</code> sets
-        the hash from <code>Config::requires_hash()</code>.
-      </li>
-      <li>
-        Calls: <code>provide(name, &amp;entry, Stability)</code> returns a
-        <code>ProvideResponse</code> (version, stability, content hash, changes, harvested
-        subscriptions). <code>retire(name, ApiType)</code> returns a <code>RetiredProtocol</code>.
-        <code>require(name, &amp;entry)</code> writes the file and returns its path; since 4.3.0
+<p>The library's public items, by what a caller does with them:</p>
+<table>
+  <thead>
+    <tr>
+      <th>Item</th>
+      <th>What it does</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>Config::from_yaml_file(path)</code></td>
+      <td>
+        Loads and validates a <code>sanshain.yaml</code>, and resolves its relative paths against
+        the file's directory.
+      </td>
+    </tr>
+    <tr>
+      <td><code>Config::from_yaml_str</code>, <code>Config::from_value</code></td>
+      <td>
+        The same from YAML text or a <code>serde_json::Value</code>, without resolving paths.
+      </td>
+    </tr>
+    <tr>
+      <td><code>Config::load_yaml_file</code>, <code>Config::load_yaml_str</code></td>
+      <td>
+        Return a <code>LoadedConfig</code>: the unknown fields, the file's <code>strict</code> and
+        the validation result, apart.
+      </td>
+    </tr>
+    <tr>
+      <td><code>puzzled_cat(fields, strict)</code></td>
+      <td>Formats the unknown-field message.</td>
+    </tr>
+    <tr>
+      <td><code>Config</code>'s public fields</td>
+      <td>
+        <code>sanshain_url</code>, <code>service_name</code> (an <code>Option</code>),
+        <code>provides</code>, <code>requires</code>, <code>strict</code>,
+        <code>best_effort</code>, <code>catalog_info</code>, <code>auto_ga</code>,
+        <code>annotations</code> and <code>unknown_fields</code>. <code>Config</code> has no
+        <code>Default</code>, so code that builds one lists every field.
+      </td>
+    </tr>
+    <tr>
+      <td><code>Client::from_config(&amp;config)</code></td>
+      <td>
+        A client with the URL from <code>SANSHAIN_URL</code> or <code>sanshainUrl</code>, the token
+        from <code>SANSHAIN_TOKEN</code>, and the require-set hash from
+        <code>Config::requires_hash()</code>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>Client::new(url, token)</code></td>
+      <td>A client with the URL and token given as arguments.</td>
+    </tr>
+    <tr>
+      <td>
+        <code>with_stream(Stream)</code>, <code>with_origin(Origin)</code>,
+        <code>with_git_branches(GitBranches)</code>,
+        <code>with_requires_hash(Option&lt;String&gt;)</code>,
+        <code>with_annotations(Vec&lt;Annotation&gt;)</code>
+      </td>
+      <td>Builders on <code>Client</code>, set once per run.</td>
+    </tr>
+    <tr>
+      <td><code>provide(name, &amp;entry, Stability)</code></td>
+      <td>
+        Provides one spec; returns a <code>ProvideResponse</code> (version, stability, content hash,
+        changes, harvested subscriptions).
+      </td>
+    </tr>
+    <tr>
+      <td><code>retire(name, ApiType)</code></td>
+      <td>Retires one API type; returns a <code>RetiredProtocol</code>.</td>
+    </tr>
+    <tr>
+      <td><code>require(name, &amp;entry)</code></td>
+      <td>
+        Writes the file of one <code>requires</code> entry and returns its path. Since 4.3.0
         <code>RequireEntry</code> has the public field <code>output_file</code>
         (<code>outputFile</code>, an <code>Option&lt;String&gt;</code>) that names it.
-        <code>catalog(name, &amp;path)</code> returns a <code>CatalogResponse</code> with
+      </td>
+    </tr>
+    <tr>
+      <td><code>catalog(name, &amp;path)</code></td>
+      <td>
+        Pushes the catalog file; returns a <code>CatalogResponse</code> with
         <code>recorded</code> and the resources.
-      </li>
-      <li>
-        Since 4.4.0, <code>compatibility_report(name, &amp;entry, Stability)</code> asks Sanshain
-        Service 2.22.0 for the report on one spec file and records nothing. It returns a
+      </td>
+    </tr>
+    <tr>
+      <td><code>compatibility_report(name, &amp;entry, Stability)</code> (since 4.4.0)</td>
+      <td>
+        Asks Sanshain Service 2.22.0 for the report on one spec file and records nothing. Returns a
         <code>CompatibilityReport</code> (<code>accepted</code>, <code>rule</code>,
         <code>baseline</code>, <code>impact</code>, <code>explanation</code>, <code>breaks</code>,
         <code>proposals</code>, …), or <code>None</code> before 2.22.0, after writing the no-report
         warning to stderr. <code>report.header(&amp;file)</code> is the first line or two the
-        subcommand prints, and its <code>Display</code> is the rest. A <code>provide</code> refused
-        by one of the two rules carries the report in its <code>Error::Api</code> message.
-      </li>
-    </ul>
-  </li>
-  <li>
-    <strong>Upgrades</strong> (since 4.2.0).
-    <ul>
-      <li>
-        <code>client.take_upgrades()</code> hands over the <code>X-Sanshain-Upgrade</code>
-        proposals of the requires since its last call, as <code>UpgradeProposal</code>s
-        (<code>producer</code>, <code>version</code>, <code>upgrade</code>); its
-        <code>Display</code> is the line the subcommand prints, and <code>ALERT_CAT</code> is the
-        cat above it.
-      </li>
-      <li>
-        <code>client.upgrade_plan(&amp;config.requires)</code> asks Sanshain Service 2.20.0 and
-        returns per require a <code>PlannedUpgrade</code> (<code>upgrade</code>, the newer version
-        or none, and the <code>replaced</code> endpoints), or <code>None</code> before 2.20.0. It
-        records nothing.
-      </li>
-      <li>
-        <code>yaml_moves(&amp;plan)</code> turns the plan into <code>YamlMove</code>s, and
-        <code>apply_yaml_moves(&amp;text, &amp;moves)</code> returns the text of
-        <code>sanshain.yaml</code> with only those values changed. Writing it is the caller's.
-      </li>
-    </ul>
-  </li>
-  <li>
-    <strong>Deciding.</strong>
-    <ul>
-      <li>
-        <code>Stream::resolve(trunk_flag, tag)</code> returns the stream and, for trunk plus a
-        tag, the warning.
-      </li>
-      <li>
-        <code>Stability::resolve(ga_flag, config.auto_ga, stream_declared)</code> applies the
-        order in <a href="#precedence">Precedence</a> and reads <code>SANSHAIN_GA</code>.
-      </li>
-      <li>
-        <code>Origin::resolve(&amp;OriginFlags)</code> reads the variables and the runner.
-        <code>GitBranches::resolve(flag)</code> does the same for the branches, with the git
-        <code>HEAD</code> of the current directory last.
-      </li>
-      <li>
-        <code>fill_annotations(&amp;config.annotations, &amp;sets)</code> returns the filled entries
-        and one warning per entry left out.
-      </li>
-      <li>
-        <code>resolve_switch_with(flag, env, configured)</code> resolves <code>strict</code> and
-        <code>bestEffort</code> the way the subcommand does.
-      </li>
-      <li>
-        The <code>_with</code> variants take the environment as an argument, for tests.
-      </li>
-    </ul>
-  </li>
-  <li>
-    <strong>Warnings.</strong> <code>client.take_warnings()</code> hands over every
-    <code>Sanshain-Warning</code> line received since its last call, from successes and failures
-    alike; the library never prints or fails on them. Five messages are the exception: the library
-    writes them to stderr itself. They are the origin warning (repeated for each provide on a
-    service before 2.9.0), the annotations warning (once per <code>Client</code>, on a service
-    before 2.13.0), the git branch warning (repeated for each provide on a service before 2.18.0),
-    the require-set hash warning (once per <code>Client</code>, on a service before 2.18.0) and,
-    since 4.2.0, the catalog tag warning (for each tagged catalog push on a service before
-    2.20.0). They are also public as <code>ORIGIN_DROPPED_WARNING</code>,
-    <code>ANNOTATIONS_DROPPED_WARNING</code>, <code>GIT_BRANCH_DROPPED_WARNING</code>,
-    <code>REQUIRES_HASH_DROPPED_WARNING</code> and <code>CATALOG_TAG_DROPPED_WARNING</code>. Since
-    4.4.0 the library also writes two report warnings itself, public as no constant: the no-report
-    warning of a service before 2.22.0, and <code>warning: No compatibility report: &lt;reason&gt;</code>
-    when the report after a refused provide cannot be had.
-  </li>
-  <li>
-    <strong>Errors.</strong> Every call returns <code>sanshain::Result</code>. The
-    <code>Error</code> variants are <code>Config</code>, <code>Http</code> (transport),
-    <code>Io</code>, <code>Serialization</code>, <code>Api</code> (the server refused; the message
-    is the one in <a href="#failure-modes">Failure modes</a>) and <code>WrongServer</code> (a pre-2.0
-    instance).
-  </li>
-</ul>
+        subcommand prints, and its <code>Display</code> is the rest.
+      </td>
+    </tr>
+    <tr>
+      <td><code>take_upgrades()</code> (since 4.2.0)</td>
+      <td>
+        Hands over the <code>X-Sanshain-Upgrade</code> proposals of the requires since its last
+        call, as <code>UpgradeProposal</code>s (<code>producer</code>, <code>version</code>,
+        <code>upgrade</code>). Their <code>Display</code> is the line the subcommand prints, and
+        <code>ALERT_CAT</code> is the cat above it.
+      </td>
+    </tr>
+    <tr>
+      <td><code>upgrade_plan(&amp;config.requires)</code> (since 4.2.0)</td>
+      <td>
+        Asks Sanshain Service 2.20.0 and returns, per require, a <code>PlannedUpgrade</code>
+        (<code>upgrade</code>: the newer version or none, and the <code>replaced</code> endpoints),
+        or <code>None</code> before 2.20.0. Records nothing.
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>yaml_moves(&amp;plan)</code>, <code>apply_yaml_moves(&amp;text, &amp;moves)</code>
+        (since 4.2.0)
+      </td>
+      <td>
+        Turn the plan into <code>YamlMove</code>s, and return the text of
+        <code>sanshain.yaml</code> with only those values changed. Writing the file is the
+        caller's job.
+      </td>
+    </tr>
+    <tr>
+      <td><code>Stream::resolve(trunk_flag, tag)</code></td>
+      <td>Returns the stream and, for trunk plus a tag, the warning.</td>
+    </tr>
+    <tr>
+      <td><code>Stability::resolve(ga_flag, config.auto_ga, stream_declared)</code></td>
+      <td>
+        Applies the order in <a href="#precedence">Precedence</a> and reads
+        <code>SANSHAIN_GA</code>.
+      </td>
+    </tr>
+    <tr>
+      <td><code>Origin::resolve(&amp;OriginFlags)</code></td>
+      <td>Reads the origin from the flags, the variables and the runner.</td>
+    </tr>
+    <tr>
+      <td><code>GitBranches::resolve(flag)</code></td>
+      <td>
+        Reads the branches the same way, with the git <code>HEAD</code> of the current directory
+        last.
+      </td>
+    </tr>
+    <tr>
+      <td><code>fill_annotations(&amp;config.annotations, &amp;sets)</code></td>
+      <td>Returns the filled entries and one warning per entry left out.</td>
+    </tr>
+    <tr>
+      <td><code>resolve_switch_with(flag, env, configured)</code></td>
+      <td>
+        Resolves <code>strict</code> and <code>bestEffort</code> the way the subcommand does.
+      </td>
+    </tr>
+    <tr>
+      <td>The <code>_with</code> variants</td>
+      <td>Take the environment as an argument, for tests.</td>
+    </tr>
+  </tbody>
+</table>
+<p>
+  <code>client.take_warnings()</code> hands over every <code>Sanshain-Warning</code> line received
+  since its last call, from successes and failures alike. The library never prints them and never
+  fails on them.
+</p>
+<p>
+  The warnings about an older service are the exception: the library writes them to stderr itself.
+  Five of them are public constants: <code>ORIGIN_DROPPED_WARNING</code>,
+  <code>ANNOTATIONS_DROPPED_WARNING</code>, <code>GIT_BRANCH_DROPPED_WARNING</code>,
+  <code>REQUIRES_HASH_DROPPED_WARNING</code> and <code>CATALOG_TAG_DROPPED_WARNING</code>. When
+  each is printed: <a href="#service-versions">Which service version each feature needs</a>.
+</p>
+<p>
+  Since 4.4.0 the library also writes two report warnings itself, with no constant: the no-report
+  warning of a service before 2.22.0, and <code>warning: No compatibility report: &lt;reason&gt;</code>
+  when the report after a refused provide cannot be had.
+</p>
+<p>
+  Every call returns <code>sanshain::Result</code>. The <code>Error</code> variants are
+  <code>Config</code>, <code>Http</code> (transport), <code>Io</code>, <code>Serialization</code>,
+  <code>Api</code> (the server refused; the message is the one in
+  <a href="#failure-modes">Failure modes</a>) and <code>WrongServer</code> (a pre-2.0 instance).
+</p>
+<p>
+  A <code>provide</code> refused as <code>breaking_without_major</code> or
+  <code>immutable_ga</code> carries the compatibility report in its <code>Error::Api</code> message.
+</p>
 
 <h2 id="ci-recipes">CI recipes</h2>
-<p>
-  The steps, without a CI system around them:
-</p>
+<p>The commands each pipeline runs, without a CI system around them:</p>
 <pre><code># trunk pipeline
 - run: cargo sanshain require --trunk
 - run: cargo sanshain provide --trunk --ga
@@ -1304,10 +1582,18 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
 # pull request: what the GA provide would break (needs Sanshain Service 2.22.0+)
 - run: cargo sanshain compatibility --ga</code></pre>
 <p>
-  The three recipes below are written for this page. Each one requires before the build and
-  provides after it, declares trunk and GA on the default branch only, and keeps the URL and the
-  token out of the repository. With <code>autoGa: true</code> in <code>sanshain.yaml</code> the GA
-  line can go, because trunk alone makes those provides GA.
+  The three recipes below require before the build and provide after it.
+</p>
+<p>
+  They declare trunk and GA on the default branch only. Builds of other branches provide snapshots
+  and declare no stream.
+</p>
+<p>
+  The URL and the token come from the CI system's variables and secrets, never from the repository.
+</p>
+<p>
+  With <code>autoGa: true</code> in <code>sanshain.yaml</code>, the <code>SANSHAIN_GA</code> line
+  can go: trunk alone makes those provides GA.
 </p>
 <p class="example-caption">GitHub Actions</p>
 <pre><code>name: Contracts
@@ -1330,8 +1616,11 @@ jobs:
       - run: cargo sanshain catalog</code></pre>
 <p>
   Off <code>main</code> both variables are empty, which counts as unset: the build provides a
-  snapshot and declares no stream. It is never <code>false</code>, which would keep a build a
-  snapshot even under <code>autoGa</code>.
+  snapshot and declares no stream.
+</p>
+<p>
+  The recipes leave the variables empty rather than <code>false</code>:
+  <code>SANSHAIN_GA=false</code> would keep a build a snapshot even under <code>autoGa</code>.
 </p>
 <p class="example-caption">GitLab CI (<code>SANSHAIN_URL</code> and <code>SANSHAIN_TOKEN</code> as CI/CD variables)</p>
 <pre><code>sanshain:
@@ -1363,9 +1652,12 @@ jobs:
   }
 }</code></pre>
 <p>
-  A release or hotfix pipeline sets <code>SANSHAIN_TAG</code> (or passes <code>--tag</code>)
-  instead of trunk. The origin's build and change URLs come from these runners' own variables
-  without any configuration.
+  A release or hotfix pipeline sets <code>SANSHAIN_TAG</code>, or passes <code>--tag</code>,
+  instead of trunk.
+</p>
+<p>
+  On these three runners the origin's build and change URLs fill themselves from the runner's own
+  variables, without any configuration.
 </p>
 
-<p class="checked">Checked against v2.24.0 and cargo-sanshain 4.4.0.</p>
+<p class="checked">Checked against v2.25.3.</p>
