@@ -1062,9 +1062,10 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
   <li>Annotations, the <code>scope</code>/<code>name</code>/<code>value</code> entries above, go
     from the client to Sanshain. <code>provide</code> uploads both scopes with the
     spec: <code>version</code> entries, shown next to the version it publishes, and
-    <code>system</code> entries, shown next to the system. <code>require</code> sends the
-    <code>system</code> entries as the <code>annotations</code> query parameter, and the bundle
-    request and <code>catalog</code> send them too. A
+    <code>system</code> entries, shown next to the system. <code>require</code>, the bundle
+    request and <code>catalog</code> send only the <code>system</code> entries, never the
+    <code>version</code> entries: <code>require</code> as the <code>annotations</code> query
+    parameter, the bundle request and <code>catalog</code> in the request body. A
     retire, <code>upgrade</code> and <code>compatibility</code> send none.</li>
   <li>The client does not ask the service's version first. A service before 2.13.0 refuses
     annotations. The client repeats the call without them, sends
@@ -1195,10 +1196,12 @@ SANSHAIN_SET_AREA=7 SANSHAIN_SET_ID=42 sanshain-go provide</code></pre>
   Without best effort such a spec makes it exit 1.
 </p>
 <p>
-  A <code>sanshain.yaml</code> that is missing, unreadable or does not load (invalid YAML, 1.x
-  fields, invalid entries, an unsupported <code>apiType</code>) fails the command with
-  <code>Error loading config: &lt;error&gt;</code>. A missing file is named, as in
-  <code>failed to read config file: open sanshain.yaml: no such file or directory</code>. This holds with or without strict mode. Only <code>--best-effort</code> or
+  A <code>sanshain.yaml</code> that is missing, unreadable or does not load (invalid YAML, fields
+  of the 1.x file format such as <code>branch</code>, invalid entries, an unsupported
+  <code>apiType</code>) fails the command with <code>Error loading config: &lt;error&gt;</code>.
+  The text after the colon says what is wrong: a missing file, for example, gives
+  <code>failed to read config file: open sanshain.yaml: no such file or directory</code>. This
+  failure does not depend on <code>strict: true</code>. Only <code>--best-effort</code> or
   <code>SANSHAIN_BEST_EFFORT=true</code> softens it: then the command prints a warning and exits 0 without sending a request, as
   below.
 </p>
@@ -1565,12 +1568,13 @@ SANSHAIN_URL=https://sanshain.example.com SANSHAIN_TOKEN=san_… go generate ./.
     SANSHAIN_URL: ${{ vars.SANSHAIN_URL }}
     SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}</code></pre>
 <p>
-  The <code>sanshain-go --ga compatibility</code> step fails the pull request when the release
-  would refuse its spec. <code>--ga</code> checks the spec as the immutable released (GA) version the release pipeline
-  would publish. A GA is refused, for example, when it breaks the previous GA without a new major version. The
-  step needs <code>sanshain-go</code> installed in the same job with <code>go install</code>, as in
-  the recipe above (see <a href="#install">Install</a>), and a read-only API token from the
-  Account page of the Sanshain web interface is enough.
+  The step runs <code>sanshain-go --ga compatibility</code>, which publishes nothing: it asks
+  Sanshain whether the spec would be accepted if the release pipeline published it now as a GA
+  (an immutable released version), and fails the pull request when it would be refused, for
+  example because it breaks the previous GA without a new major version. A read-only API token,
+  from the Account page of the Sanshain web interface, is enough for it. <code>sanshain-go</code>
+  is installed in the same job with <code>go install</code>, as in the recipe above (see
+  <a href="#install">Install</a>).
 </p>
 <p>
   The repository's own GitHub recipes, in
