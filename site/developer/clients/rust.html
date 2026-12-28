@@ -393,7 +393,13 @@ Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;
   Otherwise it exits 0.
 </p>
 <p>
-  Under best effort (<code>--best-effort</code>, <code>SANSHAIN_BEST_EFFORT=true</code> or <code>bestEffort: true</code>), two failures print <code>Continuing (best effort)</code> and exit 0 instead of 1: a report saying the service would refuse to publish (provide) a spec, and a failed call to <code>POST /compatibility-report</code>. A failed report call still stops the run, with or without best effort: the specs listed after it get no report.
+  Under best effort (<code>--best-effort</code>, <code>SANSHAIN_BEST_EFFORT=true</code> or
+  <code>bestEffort: true</code>), the command exits 0 instead of 1 in two cases, each time after
+  printing the error and <code>Continuing (best effort)</code>. First, a report saying the service
+  would refuse to publish a spec: every spec still gets its report first. Second, a failed call to
+  <code>POST /compatibility-report</code>, the call that fetches a spec's report: it ends the run at
+  once, with or without best effort, so the specs listed after it get no report; best effort only
+  turns its exit code into 0.
 </p>
 <p>
   A spec file named in <code>provides</code> that does not exist fails the command with <code>Spec file not found: &lt;path&gt;</code>. Under best effort (<code>--best-effort</code>, <code>SANSHAIN_BEST_EFFORT=true</code> or <code>bestEffort: true</code>) that message is printed, the file is skipped and the run goes on with the next spec.
@@ -1687,12 +1693,12 @@ fn main() -&gt; Result&lt;(), sanshain::Error&gt; {
 </p>
 <p>
   On the default branch only, the recipes set <code>SANSHAIN_TRUNK</code> and
-  <code>SANSHAIN_GA</code> to <code>true</code>. With trunk, the build declares the trunk stream: a
-  label on its calls that tells Sanshain to record them in the main graph, Sanshain's map of what
-  the default branches provide and require. With GA, its provides become GA versions, released
-  versions that can no longer change. Builds of other branches provide snapshots (versions that can
-  still be overwritten) and declare no stream, so Sanshain records their calls only in the dev
-  graph of all activity.
+  <code>SANSHAIN_GA</code> to <code>true</code>, so every build of the default branch does two
+  things. With trunk, it declares the trunk stream: Sanshain records its calls in the main graph,
+  the map of what the default branches provide and require. With GA, every spec it provides becomes
+  a GA version at once, a released version that can no longer change. Builds of other branches set
+  neither variable: they provide snapshots, which can still be overwritten, and declare no stream
+  at all, so Sanshain records their calls only in the dev graph of all activity.
 </p>
 <p>
   The URL and the token come from the CI system's variables and secrets, never from the repository.
