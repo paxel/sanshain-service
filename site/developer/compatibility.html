@@ -56,13 +56,15 @@
     these are the two error codes of the 409 that refuses a version number that is already
     released (GA) when it is sent again with other content: <code>immutable_ga</code> when it is
     sent as a release again, <code>snapshot_on_ga</code> when it is sent as a snapshot (a build in
-    progress). The 409 proposes a free number. The proposal depends on the change, read against the
-    highest GA of the major. A change that breaks that GA
+    progress). The 409 proposes a free number. To choose it, the compatibility check of Sanshain,
+    the registry that stores the specs (this page), compares the new content with the highest GA of the major. A change that breaks that GA
     is proposed as a new major, any other change as one minor above the highest version of the
     major
     (<a href="api-lifecycle.html#3-choosing-the-next-version-the-server-proposes">Choosing the next version</a>).
-    On a maintenance branch, a release or hotfix branch, a change that breaks nothing is proposed
-    one patch above the highest version of its minor
+    A maintenance branch is a release, bugfix or hotfix branch, a side line that fixes an older
+    release. Sanshain recognises one mainly by the git branch name the build sends; the linked
+    section lists every rule. From such a branch, a change that breaks nothing is proposed
+    one patch above the highest version of its minor, so a fix to 2.6.0 is proposed 2.6.1
     (<a href="api-lifecycle.html#maintenance-branches">On a maintenance branch</a>).
   </li>
 </ul>
@@ -71,20 +73,23 @@
   Sanshain compares a provide with. A provide is the upload of a new spec version; a release, or GA
   (generally available), is a version whose content never changes. The setting is for teams that
   release patches from a release branch and never merge them back. Normally a provide is compared
-  with the GA below, the highest release with a lower number. With patch lines on, it is compared
-  with its nearest GA ancestor instead, and the ancestors are read from the version numbers alone:
-  a patch <code>X.Y.Z</code> descends from the highest <code>X.Y.z</code> below it, and a
-  <code>.0</code> version (or a patch with nothing below it in its minor) from the highest
-  <code>.0</code> below it (<a href="../operator/administration.html#patch-lines">Settings</a>).
+  with the GA below, the highest release with a lower number. With patch lines on, Sanshain picks
+  the release by the shape of the number instead: a patch <code>X.Y.Z</code> is compared with the
+  highest release among the <code>X.Y</code> versions below it, and a <code>.0</code> version (or a
+  patch with no lower version in its minor) with the highest <code>.0</code> release below it, in
+  any major (3.0.0 is compared with 2.6.0). When there is no such release, the provide is not
+  checked for breaking changes
+  (<a href="../operator/administration.html#patch-lines">Settings</a>).
 </p>
 <p>
-  An example of patch lines, the admin setting that compares a new version with the release it
-  descends from by number instead of the highest lower release: releases (GA) 2.5.0 and 2.5.1 (a
+  An example of patch lines, the admin setting that picks the release a new version is compared
+  with by the shape of its number instead of taking the highest lower release: releases (GA) 2.5.0 and 2.5.1 (a
   patch that added an endpoint), and the main branch uploads (provides) 2.6.0 without that
   endpoint. With the setting off, 2.6.0 is compared with 2.5.1, the highest lower release, the
   endpoint counts as removed, and the upload is refused as breaking. With the setting on, 2.6.0, a
   <code>.0</code> version, is compared with the highest <code>.0</code> release below it, 2.5.0,
-  and nothing is removed.
+  and nothing is removed. Once 2.6.0 is released, a patch 2.6.1 is compared with it, the highest
+  release among the 2.6 versions below.
 </p>
 
 <h2 id="not-checked">What is not checked</h2>
@@ -264,12 +269,16 @@
 <p>
   OpenAPI checks each named component schema once, on its own. The request-only kinds
   (<code>required_field_added</code>, <code>enum_restricted</code>,
-  <code>enum_value_removed</code>) apply to a component when a request body reaches it, directly
-  or through other components. When an operation's request or response body points (<code>$ref</code>)
+  <code>enum_value_removed</code>: changes that break only a client that sends the schema, not one
+  that receives it) apply to a component only when a request body reaches it, directly
+  or through other components. In a component that only response bodies reach, such a change
+  breaks no one and is not reported. When an operation's request or response body points (<code>$ref</code>)
   at the same named component in the old and the new version, the operation does not compare that
-  body again, even if the component changed. The component's own check reports every break inside
-  it, on the request side and on the response side alike, so nothing is lost and one cause gives
-  one break.
+  body again, even if the component changed. Example: <code>POST /orders</code> sends and
+  <code>GET /orders/{id}</code> returns a body that is <code>$ref: '#/components/schemas/Order'</code>
+  in both versions, and <code>Order</code> loses its property <code>note</code>. The report lists
+  one break, <code>property_removed</code> at <code>Order.note</code>, not one per operation. The
+  component's own check covers every use of it, request and response alike, so nothing is lost.
 </p>
 
 <h2 id="report">The report</h2>
@@ -293,8 +302,9 @@
 </p>
 <p>
   The report is a dry run: nothing is stored, audited or sent to webhooks, so a read-only API token
-  may ask. The report does not know the build's git branch. On a maintenance branch, a release or hotfix
-  branch, the answer to the real upload of the version, the provide that stores it, is the one that counts: when it
+  may ask. The report does not know the build's git branch, so it cannot tell a maintenance branch
+  (a release, bugfix or hotfix branch) from the main line. On such a branch, the real upload of the
+  version (not the report) is the one that counts: when it
   is refused with a 409, that 409 may propose a patch where the report proposes a minor.
 </p>
 <p>
