@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The release graphs page is rewritten for developers and architects, and its out-of-date statements are corrected: a catalog push takes a release tag too, only `get_graph` takes `at`, deleting a branch or a Producer or Consumer removes history, and renaming or deleting a branch needs `manage_producers` ([san-1107](https://github.com/paxel/sanshain-service/issues/254)).
 - The Renovate page is rewritten for developers and architects: it says what `sanshain.yaml` and the preset are, names the config-file option of every client that has one, and says which endpoints a pull request's build checks ([san-1110](https://github.com/paxel/sanshain-service/issues/257)).
 - The backup page is rewritten for operators and checked against the chart: the backup job and the scale command use the name the chart gives the service, the download needs a `full` token of an account with the permission to delete data, and a restore needs the same `SANSHAIN_SECRET_KEY` or LDAP, OIDC and webhooks stop ([san-1119](https://github.com/paxel/sanshain-service/issues/266)).
+- The deployment page is rewritten for operators and checked against the chart and the image: the examples name 2.25.3, the chart names its data claim `<release>-sanshain-data`, an empty `DATABASE_URL` puts the database outside the volume, and `helm uninstall` deletes the data claim ([san-1113](https://github.com/paxel/sanshain-service/issues/260)).
 
 ---
 
