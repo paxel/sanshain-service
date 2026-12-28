@@ -721,7 +721,8 @@ npx sanshain compatibility           # what in the local specs breaks a Consumer
   </li>
   <li>
     A tag build, declared with <code>--tag &lt;name&gt;</code> or <code>SANSHAIN_TAG</code>,
-    belongs to a <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>: not a git
+    belongs to the <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a> whose
+    name is exactly <code>&lt;name&gt;</code>: not a git
     branch but a named copy of the main graph (the dependency graph of trunk), taken at one moment
     for a release or hotfix, to which tag builds then add their calls. Someone with the
     <code>releaser</code> role creates it in Sanshain's web interface; a tag that names no
