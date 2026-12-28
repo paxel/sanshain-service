@@ -9,11 +9,11 @@
 <h2>For developers and architects</h2>
 <ul>
   <li>
-    Every page now explains the Sanshain terms it uses where they stand: the first time a section
-    uses a term such as <em>snapshot</em> or <em>sanshain-branch</em>, the word has a dotted
-    underline. Pointing at it shows the term's one-sentence definition from the
-    <a href="glossary.html">Glossary</a>; clicking it opens the full entry. A reader who lands in
-    the middle of a page no longer has to look the term up.
+    Every page now explains the Sanshain terms it uses where they stand. In each section of a page,
+    the first use of a term such as <em>snapshot</em> or <em>sanshain-branch</em> has a dotted
+    underline. Pointing at it with the mouse shows the term's one-sentence definition from the
+    <a href="glossary.html">Glossary</a>; clicking or tapping it opens the full entry. A reader who
+    lands in the middle of a page no longer has to look the term up.
   </li>
   <li>
     The <a href="../developer/index.html">Developer chapter</a>, the pages for the people who
@@ -33,7 +33,7 @@
         Patch proposals: when Sanshain refuses a version and proposes another, it proposes a patch
         only for a build marked as maintenance by any one of these: the admin's branch naming
         patterns, the admin's <code>maintenance_pattern</code> (a regular expression matched
-        against the build's git branch), or a stream <code>tag</code>: the release name that a
+        against the build's git branch), or a release tag: a release name that a
         release or hotfix pipeline declares to Sanshain with <code>SANSHAIN_TAG</code> or the
         client's tag option (any value counts; not a git tag). A build on
         <code>release/2.6</code> with none of them is proposed a minor. Sanshain already did this before 2.25.3; only the documentation was out of date.
