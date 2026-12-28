@@ -1,9 +1,13 @@
-<!-- page: title="Getting started" track="start" order=1 summary="Run Sanshain with Docker or from source, log in as the initial admin, choose the sign-in mode, let users in, mint a token, then provide a spec and require an endpoint by hand and with a client." -->
+<!-- page: title="Getting started" track="start" order=1 summary="Run Sanshain with Docker or from source, log in as the initial admin, choose the sign-in mode, let users in, create an API token, then provide a spec and require an endpoint by hand and with a client." -->
 <p class="lede">
-  Twenty minutes from nothing to a first dependency: start
-  <a href="glossary.html#sanshain">Sanshain</a>, log in, mint a token, provide one spec as a
-  <a href="glossary.html#producer">Producer</a> and require one endpoint as a
-  <a href="glossary.html#consumer">Consumer</a>, first with <code>curl</code>, then with a client.
+  Twenty minutes from nothing to a first dependency between two services. You start
+  <a href="glossary.html#sanshain">Sanshain</a>, the service that stores API specifications and
+  hands each service only the endpoints it uses, log in and create an API token, the key a build
+  sends instead of a password. Then you provide one OpenAPI spec as its <a href="glossary.html#producer">Producer</a>, the service that
+  owns the API, and require one endpoint of it as a <a href="glossary.html#consumer">Consumer</a>,
+  a service that calls it: Sanshain answers with a spec document that holds only that endpoint,
+  and records that the Consumer depends on it. You do it first with <code>curl</code>, then with a client, the command-line tool a
+  build runs.
 </p>
 
 <h2>Run it</h2>
@@ -15,36 +19,57 @@
 </p>
 <pre><code>docker run -p 3000:3000 -v sanshain-data:/data ghcr.io/paxel/sanshain-service:latest</code></pre>
 <p>
-  The container runs as UID 1000, not root. A volume created by a release before 2.12.0, or a host
-  directory, has to belong to that user first:
-  <a href="../operator/deployment.html#data-owned-by-uid-1000">Deployment</a> has the one command.
-  Migrations run on startup. The service listens on port 3000 (<code>BIND_ADDRESS</code> changes
-  that).
+  The container runs as UID 1000, not root. A new named volume is writable for it. A volume created
+  by a release before 2.12.0 belongs to root, and a host directory belongs to whoever created it:
+  hand either to UID 1000 once, before the first start. When in doubt, run it: on a volume that
+  already belongs to UID 1000 it changes nothing.
 </p>
+<pre><code>docker run --rm -v sanshain-data:/data alpine:3.24 chown -R 1000:1000 /data</code></pre>
+<p>
+  For a host directory, <code>sudo chown -R 1000:1000 /srv/sanshain</code> does the same.
+  <a href="../operator/deployment.html#data-owned-by-uid-1000">Deployment</a> shows the error the
+  service stops with when it cannot write.
+</p>
+<p>
+  The database migrations run at every start; there is nothing to run by hand. The service listens
+  on <code>0.0.0.0:3000</code> inside the container. <code>BIND_ADDRESS</code> sets another address
+  and port; publish the same port:
+</p>
+<pre><code>docker run -p 8080:8080 -e BIND_ADDRESS=0.0.0.0:8080 -v sanshain-data:/data \
+  ghcr.io/paxel/sanshain-service:latest</code></pre>
 
 <h3>Docker with PostgreSQL</h3>
 <p>
-  Set <code>DATABASE_URL</code> and Sanshain uses PostgreSQL instead; the backend is detected from
-  the URL.
+  Set <code>DATABASE_URL</code> to a <code>postgres://</code> URL and Sanshain stores its data in
+  that PostgreSQL database instead of SQLite. The database has to exist, and the user in the URL
+  needs the right to create tables: Sanshain creates them at the first start. It starts empty;
+  nothing moves over from an earlier SQLite volume.
 </p>
 <pre><code>docker run -p 3000:3000 \
   -e DATABASE_URL=postgres://user:pass@host:5432/sanshain \
   ghcr.io/paxel/sanshain-service:latest</code></pre>
 <p>
+  For Compose, the repository has
   <a
     href="https://github.com/paxel/sanshain-service/blob/summer/docker-compose.release.template.yaml"
     >docker-compose.release.template.yaml</a
-  >
-  in the repository is a Compose file for the SQLite setup; for PostgreSQL add the
-  <code>DATABASE_URL</code> above to its <code>environment</code>. Helm, scaling and backup are in
+  >: the SQLite setup above with a volume and a restart policy. Replace <code>__VERSION__</code> in
+  its <code>image</code> line with a release tag, for example <code>v2.25.2</code>; the
+  <a href="https://github.com/paxel/sanshain-service/releases">releases page</a> lists them. For PostgreSQL,
+  change its <code>DATABASE_URL</code> line to your <code>postgres://</code> URL; the PostgreSQL
+  server itself is not part of the file. Helm, scaling and backup are in
   <a href="../operator/deployment.html">Deployment</a>.
 </p>
 
 <h3>From source</h3>
 <p>
-  The toolchain is pinned in <code>rust-toolchain.toml</code>; <code>cargo</code> picks it up.
-  Without <code>DATABASE_URL</code> the service creates <code>sanshain.db</code> in the working
-  directory.
+  In a clone of
+  <a href="https://github.com/paxel/sanshain-service">the repository</a>, building needs Rust, installed with <code>rustup</code>, Rust's installer; <code>cargo</code> is its build tool. The Rust version is fixed in
+  <code>rust-toolchain.toml</code>, and the first <code>cargo</code> command in the clone installs
+  it. Without <code>DATABASE_URL</code> the service creates the SQLite file
+  <code>sanshain.db</code> in the directory it runs in; the release build below names the same file
+  explicitly. Either way it creates its tables at the start and listens on port 3000,
+  like the Docker image.
 </p>
 <pre><code>cargo run
 # or a release build:
@@ -53,34 +78,44 @@ DATABASE_URL=sqlite://sanshain.db ./target/release/sanshain_service</code></pre>
 
 <h2>First login</h2>
 <p>
-  On the very first start, with no user in the database, Sanshain creates the initial admin with a
-  random password, writes it to <code>initial-admin-password</code> next to the SQLite database and
-  says so on the console (stderr):
+  On the very first start, with no user in the database, Sanshain creates the initial admin
+  <code>root</code> with a random password. It writes the password to the file
+  <code>initial-admin-password</code>: in the image under <code>/data</code>, from source in the
+  directory the service runs in. The console (stderr) says so. <code>0.0.0.0</code> in it is the
+  address the service listens on: open <code>localhost</code> or the host's name in the browser.
 </p>
 <pre><code>[INITIAL SETUP] Admin user created. Username: root; the generated password is in ./initial-admin-password (deleted after the first password change)
 [INITIAL SETUP] Change this password immediately at http://0.0.0.0:3000/admin.html</code></pre>
 <p>
-  From source that is the working directory; in the image it is <code>/data</code>, read with
-  <code>docker exec &lt;container&gt; cat /data/initial-admin-password</code>. Only the service user
-  can read the file, and it is deleted when the password is changed. The username is
-  <code>root</code> unless <code>INITIAL_ADMIN_USERNAME</code> says otherwise, and
-  <code>INITIAL_ADMIN_PASSWORD</code> replaces the random password; then nothing is written and the
-  log names the variable instead (set but empty, it counts as unset). The address is <code>PUBLIC_BASE_URL</code> when set, otherwise the bind address
-  (<code>BIND_ADDRESS</code>, default <code>0.0.0.0:3000</code>). This account is
-  <a href="glossary.html#root">root</a>: its authority comes from configuration and cannot be
-  revoked from inside the application. When <code>SANSHAIN_ROOT_USERS</code> is set, that list alone
-  names the root accounts; otherwise the initial admin's username is root.
+  In Docker, read it with
+  <code>docker exec &lt;container&gt; cat /data/initial-admin-password</code>, where
+  <code>&lt;container&gt;</code> is the name or ID that <code>docker ps</code> shows.
+  <code>docker exec</code> runs as UID 1000, the user the service runs as and the only one that can
+  read the file. The file is deleted when you change the password.
+</p>
+<p>
+  To choose the name and password yourself, set the environment variables
+  <code>INITIAL_ADMIN_USERNAME</code> and <code>INITIAL_ADMIN_PASSWORD</code> before the first start
+  (with <code>-e</code> in Docker, like <code>DATABASE_URL</code>; from source, in the shell that starts the service); then no file is written. They are read only
+  while the database has no user. This first admin is <a href="glossary.html#root">root</a>: an account that holds every
+  permission because the setting <code>SANSHAIN_ROOT_USERS</code> names it, so no admin can revoke
+  its rights in the web UI. That setting names the first admin by default. Set it to a
+  comma-separated list of user names for more than one root account, and keep the first admin in
+  the list. <a href="../operator/configuration.html">Configuration</a> lists the variables and
+  their defaults.
 </p>
 <ol>
   <li>Open <code>http://localhost:3000/</code> and sign in with those credentials.</li>
   <li>Open the account page (<code>/account.html</code>) and change the password.</li>
   <li>
-    Open <code>/admin.html</code> and choose the sign-in mode under <strong>Authentication</strong>:
+    Open <code>/admin.html</code> and, on its <strong>Sign-in</strong> tab, choose the sign-in mode
+    under <strong>Authentication</strong>:
     <strong>Local users</strong> for accounts kept by Sanshain, <strong>LDAP</strong> or
     <strong>OIDC</strong> for your company's directory. Until then the instance is in
     <a href="../operator/authentication.html#off">Off</a>: only the admin signs in, and the API
-    answers <code>503</code>. To start in a mode right away, set <code>INITIAL_AUTH_MODE</code> (for
-    example <code>local</code>) before the first start.
+    answers <code>503</code>. The choice applies within seconds, without a restart. To start in a
+    mode right away, set <code>INITIAL_AUTH_MODE</code> (for example <code>local</code>) before the first
+    start.
   </li>
 </ol>
 <figure class="screenshot">
@@ -96,13 +131,14 @@ DATABASE_URL=sqlite://sanshain.db ./target/release/sanshain_service</code></pre>
 
 <h2>Letting users in</h2>
 <p>
-  With LDAP or OIDC, colleagues sign in with their company account. With
+  With LDAP (the company directory, such as Active Directory) or OIDC (single sign-on through a
+  provider such as Keycloak or Entra ID), colleagues sign in with their company account. With
   <strong>Local users</strong>, turn on <strong>Registration</strong> below the mode: colleagues
   then register themselves on the Register tab of the sign-in page, which is hidden while
   registration is off. A new local account cannot log in until an administrator approves it: on
-  <code>/admin.html</code>, the <strong>Users</strong> section lists registered users with an
-  approve button. The <strong>Auto-acknowledge new users</strong> switch next to Registration
-  approves new accounts automatically, and the Register tab then says so; it is off by default. See
+  <code>/admin.html</code>, the <strong>Users</strong> tab lists registered users with an approve
+  button. The <strong>Auto-acknowledge new users</strong> switch next to Registration
+  approves new accounts automatically (acknowledge is the UI's word for approve), and the Register tab then says so; it is off by default. See
   <a href="glossary.html#approval">approval</a>.
 </p>
 <figure class="screenshot">
@@ -114,16 +150,19 @@ DATABASE_URL=sqlite://sanshain.db ./target/release/sanshain_service</code></pre>
   <figcaption>Registration tells the user that approval is pending.</figcaption>
 </figure>
 
-<h2>Mint an API token</h2>
+<h2>Create an API token</h2>
 <p>
   Every call from a build or a script authenticates with an
-  <a href="glossary.html#api-token">API token</a>, never with a password. On
-  <code>/account.html</code>, under <strong>API Tokens</strong>, enter a name and an expiry in days,
-  leave <strong>Read-only (for AI / MCP clients)</strong> unticked for a token that will provide and
-  require, and create it. The raw token (<code>san_</code> followed by 64 hex characters) is shown
-  once.
+  <a href="glossary.html#api-token">API token</a>, never with a password; it goes in the header
+  <code>Authorization: Bearer &lt;token&gt;</code>. On <code>/account.html</code>, under
+  <strong>API Tokens</strong>, enter a name and an expiry in days and create it. Leave <strong>Read-only (for AI / MCP clients)</strong> unticked (MCP is the protocol AI assistants use to call tools): a read-only token can only look things
+  up, and this one has to publish a spec and fetch an endpoint. The raw token (<code>san_</code>
+  followed by 64 hex characters) is shown once; copy it then.
 </p>
-<p>The same with the API: log in for a session token, then mint with it.</p>
+<p>
+  The same with the API: log in for a session token, keep it as <code>SESSION</code>, then create
+  the API token with it.
+</p>
 <p class="example-caption">Request</p>
 <pre><code>curl -s -X POST http://localhost:3000/auth/login \
   -H "Content-Type: application/json" \
@@ -137,18 +176,21 @@ DATABASE_URL=sqlite://sanshain.db ./target/release/sanshain_service</code></pre>
   -d '{"name":"laptop","expires_in_days":30}'</code></pre>
 <p class="example-caption">Response</p>
 <pre><code>{ "id": "…", "name": "laptop", "scope": "full", "token": "san_…" }</code></pre>
+<p>As in the web UI, the <code>token</code> in this answer is shown only this once.</p>
 <p>
-  Export it as <code>SANSHAIN_TOKEN</code> for the rest of this chapter. A token's
-  <a href="glossary.html#scope">scope</a> is fixed at creation; a <code>read_only</code> token is
-  refused on every call below that changes something.
+  Export it in your shell, <code>export SANSHAIN_TOKEN=san_…</code>, for the rest of this chapter.
+  A token's <a href="glossary.html#scope">scope</a>, what it may do, is fixed at creation. There are
+  two: <code>full</code>, the one you just created, and <code>read_only</code>, which is refused on
+  every call below.
 </p>
 
 <h2>The first provide, by hand</h2>
 <p>
-  A <a href="glossary.html#provide">provide</a> sends the whole document. The
-  <a href="glossary.html#version">version</a> is read from <code>info.version</code>; the caller
-  declares only the <a href="glossary.html#stability">stability</a>. Save this as
-  <code>orders.yaml</code>:
+  A <a href="glossary.html#provide">provide</a> publishes a Producer's whole spec. The
+  <a href="glossary.html#version">version</a> is read from <code>info.version</code>; the call
+  declares only the <a href="glossary.html#stability">stability</a>: <code>snapshot</code>, a
+  version still in development that its author may replace, or <code>ga</code>, a released version
+  whose content never changes again. Save this as <code>orders.yaml</code>:
 </p>
 <pre><code>openapi: 3.0.3
 info:
@@ -186,28 +228,34 @@ paths:
   "version": "1.0.0",
   "stability": "snapshot",
   "content_hash": "sha256:…",
-  "changes": { "inserts": 2, "updates": 0, "deletes": 0 }
+  "changes": { "inserts": 2, "updates": 0, "deletes": 0 },
+  "promoted": false
 }</code></pre>
+<p>
+  <code>changes</code> counts the endpoints added, changed and removed against what was stored,
+  <code>content_hash</code> identifies the stored text, and <code>promoted</code> says whether this
+  call released a snapshot as GA, as shown below.
+</p>
 <p>
   Sanshain stored version <code>1.0.0</code> of the Producer <code>orders</code> as a
   <a href="glossary.html#snapshot">snapshot</a> and split it into two endpoint
-  <a href="glossary.html#snippet">snippets</a>. Run the same command again: the answer is
-  <code>changes</code> all zero and nothing is stored, the
-  <a href="glossary.html#idempotent-no-op">idempotent no-op</a>.
+  <a href="glossary.html#snippet">snippets</a>, one per operation, ready to be handed out one by one: a require, in the next section, fetches one. Run the same command again: nothing is stored and <code>changes</code> is all zero, the
+  <a href="glossary.html#idempotent-no-op">idempotent no-op</a>. Sanshain compares the content, not
+  only the number: a changed file under the same snapshot number replaces the snapshot, and
+  <code>changes</code> counts what differs.
 </p>
 <p>
-  To release it, send <code>"stability": "ga"</code> with the same number. The snapshot is
-  <a href="glossary.html#promotion">promoted</a> in place and the response adds
-  <code>"promoted": true</code>. Publishing <a href="glossary.html#ga">GA</a> needs the
-  <a href="glossary.html#releaser">releaser</a> role; root has it. A user without it gets
-  <code>403</code> and this message:
+  To release it, send the same call with <code>"stability": "ga"</code>. The snapshot is
+  <a href="glossary.html#promotion">promoted</a> in place: it stays version <code>1.0.0</code>, now as <a href="glossary.html#ga">GA</a> (generally available, a release), and the response says <code>"promoted": true</code>. From then
+  on its content can never change, and nobody can publish <code>1.0.0</code> again with other
+  content. Publishing GA needs the <a href="glossary.html#releaser">releaser</a> role, the role allowed to publish GA; root has it.
+  A user without it gets <code>403</code> and this message:
 </p>
 <pre><code>{ "error": "publishing GA for 'orders' requires the 'releaser' role — publish as a snapshot, or ask an administrator to grant the role" }</code></pre>
 
 <h2>The first require, by hand</h2>
 <p>
-  A <a href="glossary.html#require">require</a> names the Consumer, the Producer, the exact
-  <a href="glossary.html#pin">pin</a> and one endpoint. It answers a snippet that holds only that
+  A <a href="glossary.html#require">require</a> names the Consumer, the Producer, the <a href="glossary.html#pin">pin</a> (the one exact version to use, never a range) and one endpoint. The Consumer is any name you choose for the calling service; Sanshain records it on its first require. It answers a snippet that holds only that
   operation, and records that <code>web-shop</code> depends on it.
 </p>
 <p class="example-caption">Request</p>
@@ -218,7 +266,7 @@ paths:
 content-type: text/plain; charset=utf-8
 x-sanshain-resolution: served
 x-sanshain-version: 1.0.0
-x-sanshain-stability: ga
+x-sanshain-stability: snapshot
 etag: "…"
 
 openapi: 3.0.3
@@ -257,14 +305,13 @@ provides:
 serviceName: web-shop
 requires:
   - serviceName: orders
-    version: 1.0.0           # the pin
-    outputDirectory: generated/orders
+    version: 1.0.0           # the pin: exactly this version
+    outputDirectory: generated/orders   # where require writes the snippet
     endpoints:
       - method: GET
         path: /orders/{id}</code></pre>
 <p>
-  With <code>SANSHAIN_URL</code> and <code>SANSHAIN_TOKEN</code> in the environment, the Rust client
-  is:
+  With <code>SANSHAIN_URL</code> and <code>SANSHAIN_TOKEN</code> exported in the shell (here <code>http://localhost:3000</code> and your token), the Rust client is, each command run in its own project's directory:
 </p>
 <pre><code>cargo install cargo-sanshain
 cargo sanshain provide       # snapshot; --ga releases
@@ -278,28 +325,29 @@ cargo sanshain require       # writes generated/orders/…</code></pre>
 <h2>Sample data</h2>
 <p>
   <code>scripts/demo.sh</code> in the repository fills an instance with Producers, Consumers,
-  snapshots, promotions and deliberate <code>409</code> rejections, so the graph and the reports
-  have something to show:
+  snapshots, promotions and deliberate <code>409</code> rejections, so the graph and the reports have something to show. It only adds data, against <code>SANSHAIN_URL</code>, by default <code>http://localhost:3000</code>:
 </p>
 <pre><code>SANSHAIN_TOKEN=san_… ./scripts/demo.sh</code></pre>
 
 <h2>A shortcut for a local trial</h2>
 <p>
-  <a href="glossary.html#dev-mode">Developer mode</a> switches authentication off. It needs both the
-  Dev mode and the safety gate, and it belongs on a laptop only:
+  <a href="glossary.html#dev-mode">Developer mode</a> switches authentication off: every call works
+  without a token or a login. It needs two variables: <code>INITIAL_AUTH_MODE=dev</code> picks the
+  mode, and <code>ALLOW_INSECURE_DEV_MODE=true</code>, the safety gate, allows it. Without the gate the service starts in Off, where only the admin can sign in,
+  and the console (the container log) says why. It belongs on a laptop only:
 </p>
 <pre><code>docker run -p 3000:3000 -e ALLOW_INSECURE_DEV_MODE=true -e INITIAL_AUTH_MODE=dev \
   ghcr.io/paxel/sanshain-service:latest</code></pre>
 <p>
-  <code>INITIAL_AUTH_MODE</code> only picks the mode of a fresh instance. Without the gate the
-  service refuses to start in Dev.
+  <code>INITIAL_AUTH_MODE</code> is read only on the first start, while the database is empty. Later
+  the mode is changed on the <strong>Sign-in</strong> tab of <code>/admin.html</code>.
 </p>
 
 <h2>Where next</h2>
 <ul>
   <li><a href="concepts.html">Concepts</a>: the model behind what you just did.</li>
-  <li><a href="../developer/index.html">Developer track</a>: clients, CI, the API lifecycle.</li>
+  <li><a href="../developer/index.html">Developer track</a>: the chapters for developers: clients, CI, the API lifecycle.</li>
   <li><a href="../reference/api-usage.html">Using the API</a>: tokens, scopes and error shapes.</li>
 </ul>
 
-<p class="checked">Checked against v2.6.1.</p>
+<p class="checked">Checked against v2.25.2.</p>

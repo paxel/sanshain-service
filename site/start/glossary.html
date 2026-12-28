@@ -60,14 +60,12 @@
 
   <dt id="releaser">Releaser</dt>
   <dd>
-    The role that holds <code>release_ga</code>: publishing a GA version, retiring a protocol family
-    and cutting a sanshain-branch need it. Admins and root hold it implicitly.
+    The role that holds <code>release_ga</code>: publishing a GA version, retiring an API type (a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec) and cutting a sanshain-branch need it. The admin role and root, the account named in the configuration, hold every permission, this one included.
   </dd>
 
   <dt id="maintainer">Maintainer</dt>
   <dd>
-    An actor responsible for a named set of Producers, with powers over those and no others: delete
-    one of their versions, retire a family, manage the Producer's webhooks.
+    An actor responsible for a named set of Producers, with powers over those and no others: delete one of their versions, retire one of their API types (stop offering it), manage their webhooks. A user who holds <code>manage_roles</code> (an admin or a user manager) assigns it per Producer and can take it back.
   </dd>
 
   <dt id="product">Product</dt>
@@ -126,17 +124,16 @@
 
   <dt id="stability">Stability</dt>
   <dd>
-    Which of exactly two states a stored version is in, snapshot or GA. Declared by the caller on
-    every provide; how the caller decides is the tooling's business (the <em>ga switch</em>), never
-    Sanshain's.
+    Which of exactly two states a stored version is in, snapshot or GA. Declared by the caller on every provide. The client decides it by its <em>ga switch</em>: <code>SANSHAIN_GA=true</code> in every client, <code>--ga</code> on a command line, <code>-Dsanshain.ga=true</code> in Maven. CI sets it on release pipelines; without it a provide stores a snapshot. Sanshain never decides it.
   </dd>
 
   <dt id="snapshot">Snapshot</dt>
   <dd>
-    A version in its mutable state: re-providing it overwrites it (the user who last provided it may
-    change it, anyone else's different content is refused with a minor above the highest of the major proposed, every
-    overwrite audited), it is checked only against the GA below it in the same major (since 2.22.0), and it expires once neither provided nor
-    required for the snapshot window.
+    A version that may still change. The user who last provided it, signed in or through any of their own API tokens, may provide the same number
+    again with new content, which replaces it; anyone else's different content is refused with
+    <code>409 snapshot_owned</code>, and the answer proposes a number to use instead: the next
+    minor after the highest version of that major. Every
+    replacement is audited.  It is deleted once no one has provided or required it for the <a href="#snapshot-expiry">snapshot window</a>, 30 days by default, counted from the last provide or require.
   </dd>
 
   <dt id="ga">GA</dt>
@@ -161,9 +158,8 @@
 
   <dt id="breaking-change">Breaking change</dt>
   <dd>
-    A change the compatibility classifier flags between two documents of one line: a removed
-    endpoint, parameter, property, message or rpc, a type change, a new required field. A GA version
-    that is breaking relative to the highest GA below it must bump the major.
+    A change that Sanshain's compatibility check, run on every provide, finds when it compares a spec with an earlier one of the same line: a removed
+    endpoint, parameter, property, message or rpc, a type change, a new required field. A snapshot or GA version that is breaking relative to the highest GA below it must raise the major number in the spec's own version, above the major of that GA (snapshots since 2.22.0); otherwise the provide is refused with <code>409 breaking_without_major</code>.
   </dd>
 
   <dt id="deprecation">Deprecation</dt>
@@ -184,8 +180,8 @@
   <dt id="retire-system">Retire system</dt>
   <dd>
     An administrator's act on a whole system, both roles: it answers calls that change nothing,
-    refuses every change with <code>409 system_retired</code>, and leaves the dev and main graph.
-    For a dead system a sanshain-branch still names, so it cannot be deleted
+    refuses every change with <code>409 system_retired</code>, and hides the system from the graph
+    and the lists. It is meant for a system that is gone but that a sanshain-branch still names, so that deleting it would be refused. An administrator can undo it
     (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
   </dd>
 
@@ -378,9 +374,8 @@
 
   <dt id="sanshain-branch">Sanshain-branch</dt>
   <dd>
-    A named copy of a graph at a chosen instant: the release cut. Created by a releaser from trunk
-    or from another branch, updated by tagged builds, diffable against main or other branches.
-    <code>main</code>, <code>dev</code> and <code>trunk</code> are reserved names.
+    A named copy of a graph at a chosen instant: the release cut. Created by a releaser from the main graph or from another branch. After the cut it is kept apart: only builds whose tag names it change it, and nothing else does. It can be compared with the main graph or other branches. <code>main</code>,
+    <code>dev</code> and <code>trunk</code> cannot be used as branch names.
   </dd>
 
   <dt id="tag">Tag</dt>
@@ -392,8 +387,7 @@
 
   <dt id="release-cut">Release cut</dt>
   <dd>
-    Creating a sanshain-branch: <code>POST /admin/branches</code> with a name, optionally a source
-    branch and an <code>as_of</code> instant. A past instant repairs a forgotten cut.
+    Creating a sanshain-branch, on the graph page (Create branch here) or with <code>POST /admin/branches</code>. It takes a name, optionally a source branch (without one, the main graph) and an <code>as_of</code> instant (an RFC 3339 time such as <code>2026-12-01T00:00:00Z</code>; without one, now). The copy shows the graph as it stood at that instant, because every change is kept with its date; so a releaser who forgot to cut on release day can make that branch later, as it was then.
   </dd>
 
   <dt id="timeline">Timeline</dt>
@@ -470,22 +464,19 @@
 <dl class="glossary">
   <dt id="session">Session</dt>
   <dd>
-    What <code>POST /auth/login</code> answers and what the web UI sends: a token that expires with
-    the session (7 days). Sessions can mint API tokens; API tokens cannot.
+    A person's sign-in: what <code>POST /auth/login</code> answers and what the web UI sends with every request, a token that expires after 7 days. A session can create API tokens; an API token cannot. A token created this way keeps its own expiry and outlives the session.
   </dd>
 
   <dt id="api-token">API token</dt>
   <dd>
-    A long-lived credential (<code>san_</code> + 64 hex characters) owned by one user, minted on the
-    account page or with <code>POST /auth/tokens</code>, shown once, with a mandatory expiry. What
+    A long-lived credential (<code>san_</code> + 64 hex characters) owned by one user, created on the account page or with <code>POST /auth/tokens</code>, shown once, with a mandatory expiry. What
     CI, scripts and AI clients send as <code>Authorization: Bearer</code>.
   </dd>
 
   <dt id="scope">Token scope</dt>
   <dd>
-    Decided when a token is minted, immutable afterwards. <code>full</code> may do everything its
-    owner may; <code>read_only</code> may read reports, versions, the update streams and the MCP
-    endpoint, and is refused with <code>403</code> on every route that changes the catalog.
+    Decided when a token is created, fixed afterwards. <code>full</code> may do everything its
+    owner may; <code>read_only</code> may read reports, versions, the web UI's live update stream (server-sent events, <code>/api/sse/updates</code>) and the MCP endpoint, whose tools only read whatever the token. It is refused with <code>403</code> on the three calls a build makes: publishing a spec (provide), fetching an endpoint's snippet (require) and pushing a catalog file. No API token, whatever its scope, can make the administrative changes of the web UI; those need a signed-in session.
   </dd>
 
   <dt id="webhook">Webhook</dt>
@@ -499,16 +490,18 @@
 
   <dt id="mcp">MCP</dt>
   <dd>
-    The Model Context Protocol endpoint <code>POST /mcp</code>: eight read-only tools that let an AI
-    assistant list and describe services, find an endpoint, read a spec, walk the graph, diff and
-    blame versions. API tokens only, 60 calls per minute per token, 64 KiB per answer.
+    The Model Context Protocol endpoint <code>POST /mcp</code>: eleven read-only tools that let an AI
+    assistant list and describe services, find an endpoint, read a spec, walk the graph, diff two versions,
+    blame a spec (which version brought each line), show an endpoint's structure, review a spec before it is published, and set up a
+    project (the setup guide and a drafted <code>sanshain.yaml</code>). API tokens only, sent as <code>Authorization: Bearer</code>; 60 calls per minute per token, 64 KiB per answer.
   </dd>
 
   <dt id="dev-mode">Developer mode</dt>
   <dd>
-    An auth mode for a laptop: provide, require, catalog and MCP work without a token, and only
+    An auth mode for a laptop: publishing specs, fetching endpoints, catalog pushes and the AI assistant endpoint (MCP) work without a token, and only
     administrators sign in. It needs both the mode and the
-    <code>ALLOW_INSECURE_DEV_MODE=true</code> safety gate, and fails closed otherwise.
+    <code>ALLOW_INSECURE_DEV_MODE=true</code> safety gate; without the gate the service starts in Off
+    and its log says why.
   </dd>
 
   <dt id="maintenance">Off (maintenance)</dt>
@@ -519,4 +512,4 @@
   </dd>
 </dl>
 
-<p class="checked">Checked against v2.10.0.</p>
+<p class="checked">Checked against v2.25.2.</p>

@@ -3,6 +3,12 @@
 This file contains historical changelog entries for the Sanshain Service.
 For recent changes, see [CHANGELOG.md](CHANGELOG.md).
 
+## [2.25.1] - 2026-12-26
+
+### Security
+- LDAPS connections, webhook deliveries and the OIDC login offer post-quantum key exchange (X25519MLKEM768) first, on the aws-lc-rs crypto provider instead of ring ([san-1087](https://github.com/paxel/sanshain-service/issues/228)).
+- Dependencies updated, among them rustls 0.23.49, serde-saphyr 3, openid 0.26 and the Prometheus metrics crates ([san-1087](https://github.com/paxel/sanshain-service/issues/228)).
+
 ## [2.25.0] - 2026-12-25
 
 ### Added

@@ -1,26 +1,27 @@
-<!-- page: title="Concepts" track="start" order=2 summary="The model in one page: Producers and Consumers, version lines, snapshot and GA, pins and how a require is answered, the graph with its trunk and release branches, periphery and catalog context, token scopes and webhooks." -->
+<!-- page: title="Concepts" track="start" order=2 summary="The core model in one page: Producers and Consumers, version lines, snapshot and GA, pins and how a require is answered, the graph with its trunk and release branches, periphery and catalog context, token scopes and webhooks." -->
 <p class="lede">
-  Sanshain is small enough to hold in one head. This page is the whole model; the
-  <a href="glossary.html">glossary</a> has every term in one or two sentences, and the Developer
-  track has the details.
+  Sanshain stores the API specifications of your services and hands each service only the endpoints
+  it calls, at the exact version it names. This page is the core model behind that, one idea per
+  section: who publishes a spec and who fetches parts of it, how versions work, how a request for an endpoint is
+  answered, and the dependency graph that falls out of it. The <a href="glossary.html">glossary</a>
+  explains every term in one or two sentences; the
+  <a href="../developer/index.html">Developer track</a>, the chapters for developers, has the
+  details.
 </p>
 
 <h2>Producers and Consumers</h2>
 <p>
-  A <a href="glossary.html#producer">Producer</a> publishes its complete API specification: OpenAPI,
-  AsyncAPI or gRPC/Proto. A <a href="glossary.html#consumer">Consumer</a> does not take that
-  document. It asks for the endpoints, channels or methods it actually calls and receives a document
-  that contains nothing else: a <a href="glossary.html#snippet">snippet</a>, cut from the Producer's
-  spec with the schemas it references. An OpenAPI snippet keeps what the spec says around the
-  operation where the Producer wrote it: the top-level <code>security</code> and its schemes, the
-  path's parameters, servers and summary, the tags the operation uses, <code>externalDocs</code>
-  and the <code>x-</code> fields. Producer and Consumer are roles, not kinds of system: a
-  system is usually both, and Sanshain lists it once in each role.
+  A <a href="glossary.html#producer">Producer</a> is a service that publishes its complete API
+  specification: OpenAPI, AsyncAPI or gRPC/proto. A <a href="glossary.html#consumer">Consumer</a> is
+  a service that calls it. It does not take the whole document: it asks for the endpoints it calls (for AsyncAPI the channels, the named topics or queues its messages travel on; for gRPC the methods) and receives a <a href="glossary.html#snippet">snippet</a>, a valid spec that
+  holds only those, with the schemas they reference and what the spec says around them, such as
+  security, servers and tags. Producer and Consumer are roles, not kinds of system: a service
+  usually calls some APIs and offers others, and Sanshain lists it once in each role.
 </p>
 <p>
-  Whoever calls Sanshain on a system's behalf is <a href="glossary.html#tooling">tooling</a>: the
-  Maven plugin, a CLI, a <code>curl</code> line in a pipeline. Tooling reads one file,
-  <code>sanshain.yaml</code>, and turns it into the calls below.
+  Builds do not call Sanshain by hand. A <a href="glossary.html#tooling">client</a> does it for them
+  (the Maven plugin, the Rust, Go, JavaScript or Conan (C/C++) command line, or a <code>curl</code> line in
+  a pipeline): it reads one file in the project, <code>sanshain.yaml</code>, which lists the specs the project publishes and the endpoints it fetches, and turns it into the calls below.
 </p>
 <figure class="diagram">
   <svg viewBox="0 0 720 230" role="img" aria-labelledby="fig-flow-title fig-flow-desc">
@@ -85,54 +86,56 @@
 
 <h2>Version lines, snapshot and GA</h2>
 <p>
-  A <a href="glossary.html#version">version</a> is <code>MAJOR.MINOR.PATCH</code> and lives in the
+  A <a href="glossary.html#version">version</a> is <code>MAJOR.MINOR.PATCH</code> and comes from the
   spec file: <code>info.version</code>, or for proto a mandatory
   <code>// sanshain-version:</code> comment. Sanshain never assigns one. The versions one Producer
-  has published for one API type form its <a href="glossary.html#version-line">version line</a>; a
-  Producer's OpenAPI line and its proto line evolve independently.
+  has published for one API type form its <a href="glossary.html#version-line">version line</a>:
+  a Producer with an OpenAPI spec and a proto file has two lines, and each moves on its own.
 </p>
 <p>
-  Every <a href="glossary.html#provide">provide</a> declares a
-  <a href="glossary.html#stability">stability</a>, and there are exactly two:
+  Every <a href="glossary.html#provide">provide</a>, the call that publishes a spec, declares a <a href="glossary.html#stability">stability</a>, how final the spec is, and there are exactly two:
 </p>
 <ul>
   <li>
-    A <a href="glossary.html#snapshot">snapshot</a> is work in progress. Providing the same number
-    again replaces it, as long as it is the same user: someone else's different content is refused
-    with a minor above the highest of the major proposed, so two lines of work cannot overwrite each other. A snapshot
-    is checked against the GA below it like a GA (since 2.22.0), and one that is neither provided nor required for 30 days (the
-    <a href="glossary.html#snapshot-expiry">snapshot window</a>) is cleaned up.
+    A <a href="glossary.html#snapshot">snapshot</a> is work in progress. Its author may provide the
+    same number again with new content, and the snapshot is replaced. Another user's different
+    content under that number is refused with <code>409</code>, so two people cannot overwrite each
+    other's work; the answer proposes a minor version above the highest of that major. A snapshot that is neither provided again nor fetched by a Consumer for 30 days (the <a href="glossary.html#snapshot-expiry">snapshot
+    window</a>, set by an administrator) is deleted.
   </li>
   <li>
-    <a href="glossary.html#ga">GA</a> is released. The content is immutable and the number is
-    claimed forever: providing different content under it is refused with a new version
-    proposed, and no snapshot may ever carry that number again. Providing a GA number that exists as
-    a snapshot <a href="glossary.html#promotion">promotes</a> it in place.
+    <a href="glossary.html#ga">GA</a> (generally available) is a release. Its content never changes
+    and its number is taken for good: different content under it is refused with a new version
+    proposed, and no snapshot may carry that number again. Providing as GA a number that exists as a
+    snapshot <a href="glossary.html#promotion">promotes</a> the snapshot: the same number, now GA.
   </li>
 </ul>
 <p>
-  How a build decides is the tooling's business: every client provides a snapshot unless its
-  <em>ga switch</em> (<code>SANSHAIN_GA=true</code>, <code>--ga</code>,
-  <code>-Dsanshain.ga=true</code>) is set, which CI does on its release pipelines. Sanshain never
-  looks at a git branch. Publishing GA needs the <a href="glossary.html#releaser">releaser</a>
-  role.
+  Which of the two a build sends is the client's choice: every client provides a snapshot unless its
+  ga switch is set (<code>SANSHAIN_GA=true</code>, <code>--ga</code> or
+  <code>-Dsanshain.ga=true</code>), and CI sets it on release pipelines only. Sanshain itself never
+  decides anything from a git branch. Publishing GA needs the
+  <a href="glossary.html#releaser">releaser</a> role, which an administrator grants.
 </p>
 <p>
-  Two rules keep the numbers honest, and both are self-service: a GA provide under an existing GA
-  number with different content, and a GA provide whose changes against the previous GA are
-  <a href="glossary.html#breaking-change">breaking</a> without a major bump, are refused with
-  <code>409</code> and a <a href="glossary.html#proposed-version">proposed version</a>. Set it in
-  the spec and republish. The <a href="../developer/api-lifecycle.html">API lifecycle</a> chapter
-  draws the rules and quotes the messages.
+  Sanshain checks that a version number tells the truth. A provide is refused with <code>409</code>
+  when its content differs from a GA of the same number, or when it breaks something against the
+  GA below it without raising the major version (a
+  <a href="glossary.html#breaking-change">breaking change</a>, such as a removed endpoint); snapshots
+  are checked the same way since 2.22.0. The answer carries a
+  <a href="glossary.html#proposed-version">proposed version</a>: put it in the spec and provide
+  again, no administrator needed. The <a href="../developer/api-lifecycle.html">API lifecycle</a>
+  chapter shows the rules and quotes the messages.
 </p>
 
 <h2>Pins, and how a require is answered</h2>
 <p>
-  A Consumer's dependency is a <a href="glossary.html#pin">pin</a>: the exact version it builds
-  against, written in its own <code>sanshain.yaml</code>. No ranges, no <code>latest</code>, no
-  default. A <a href="glossary.html#require">require</a> names the Producer, the pin and one
-  endpoint; a <a href="glossary.html#bundle">bundle</a> names several endpoints of one Producer at
-  one pin and gets one merged document with each shared schema once.
+  A Consumer's dependency is a <a href="glossary.html#pin">pin</a>: the one exact version it builds
+  against, written in its own <code>sanshain.yaml</code>. There are no ranges, no
+  <code>latest</code> and no default. A <a href="glossary.html#require">require</a>, the call that
+  fetches a snippet, names the Consumer, the Producer, the pin and one endpoint. A
+  <a href="glossary.html#bundle">bundle</a> names several endpoints of one Producer at one pin and
+  gets back one document in which each shared schema appears once.
 </p>
 <figure class="diagram">
   <svg viewBox="0 0 720 290" role="img" aria-labelledby="fig-require-title fig-require-desc">
@@ -233,27 +236,29 @@
   </figcaption>
 </figure>
 <p>
-  <a href="glossary.html#resolution">Resolution</a> looks at the one entry the line holds for the
-  pinned version, snapshot or GA; nothing else is consulted and nothing waits. A successful require
-  is <a href="glossary.html#served">served</a> and records the dependency. A version that exists
-  without the endpoint is <a href="glossary.html#absent">absent</a> (<code>410</code>): the spec was
-  complete, so the omission is deliberate. A version that does not exist is
-  <a href="glossary.html#unknown">unknown</a> (<code>404</code>): fix the pin. A failed require
-  records nothing, so the graph never shows a dependency that could not have compiled.
+  Sanshain answers a require from the one version the pin names, snapshot or GA, and from nothing
+  else; this is its <a href="glossary.html#resolution">resolution</a>, the rule that turns a require into an answer. It ends in one of three
+  states. <a href="glossary.html#served">Served</a> (<code>200</code>): the snippet, the spec cut down to that endpoint, comes back and
+  the dependency is recorded. <a href="glossary.html#absent">Absent</a> (<code>410</code>): the
+  version exists without the endpoint, and since a provide is always a complete spec, the endpoint
+  was left out on purpose. <a href="glossary.html#unknown">Unknown</a> (<code>404</code>): the
+  version or the Producer does not exist; fix the pin. A failed require records nothing, so the
+  graph never shows a dependency that could not have been built.
 </p>
 <p>
-  Because pins are exact, a new version can never break a Consumer. The version rules above exist so
-  that a Consumer reading <code>2.4.0 → 2.5.0</code> can trust the upgrade is compatible.
+  Because pins are exact, a new version of a Producer never changes what a Consumer gets: the
+  Consumer moves only when it changes its pin. The version rules above are what let it trust that
+  <code>2.4.0 → 2.5.0</code> is a safe move.
 </p>
 
 <h2>The dependency graph</h2>
 <p>
-  Every recorded require is an edge, so Sanshain knows which Consumer pins which version of which
-  endpoint, and draws it as the <a href="glossary.html#dependency-graph">dependency graph</a>. The
-  graph highlights two things a pin set can hide: an
-  <a href="glossary.html#outdated">outdated</a> pin, below the latest GA of its line, and a
-  <a href="glossary.html#snapshot-pinned">snapshot-pinned</a> one, built against overwritable
-  content. Both are display states; neither changes what is served.
+  Every served require is recorded, so Sanshain knows which Consumer pins which version of which
+  endpoint, and draws it as the <a href="glossary.html#dependency-graph">dependency graph</a> on
+  <code>/graph.html</code>. The graph marks two kinds of pin: an
+  <a href="glossary.html#outdated">outdated</a> one, below the latest GA of its version line, and a
+  <a href="glossary.html#snapshot-pinned">snapshot-pinned</a> one, built against content its author
+  may still replace. The marks only show; neither changes what is served.
 </p>
 <figure class="screenshot">
   <picture>
@@ -269,82 +274,76 @@
 
 <h3>Streams: dev, trunk and main</h3>
 <p>
-  A plain provide or require records dev activity: the
-  <a href="glossary.html#dev-graph">dev graph</a> is everything ever recorded, snapshots and feature
-  builds included, thinned by a 30-day window. That is noise when the question is "what is
-  production?". So a build may declare its <a href="glossary.html#stream">stream</a>:
-  <code>trunk: true</code> on the calls of your default-branch CI stamps the version as
-  <a href="glossary.html#trunk">trunk</a>'s and maintains the
-  <a href="glossary.html#main-graph">main graph</a>, the set of trunk pins, deterministic after
-  every trunk build. A trunk entry not refreshed for half the
-  <a href="glossary.html#trunk-ttl">trunk TTL</a> (45 days by default) is highlighted as stale; one
-  not refreshed for the whole TTL (90 days) leaves the main graph. Nightly re-runs of an unchanged
-  trunk build are what keeps them fresh. Streams never change version rules or what a require is
-  answered; they only decide which graph records the call.
+  Not every build describes production. A plain provide or require goes into the
+  <a href="glossary.html#dev-graph">dev graph</a>: everything recorded in the last 30 days, feature
+  builds and snapshots included. On the default branch, CI sets the client's trunk switch (<code>SANSHAIN_TRUNK=true</code> or <code>--trunk</code>), and the client adds <code>trunk: true</code> to its calls. A call's <a href="glossary.html#stream">stream</a> is what it says about where it comes from: none (a feature build), trunk (the default branch) or a tag (a release branch, below). A trunk call marks the version as <a href="glossary.html#trunk">trunk</a>'s, the default branch's current one, and keeps the
+  <a href="glossary.html#main-graph">main graph</a>: the latest trunk pin of each Consumer, the
+  picture of production. A trunk pin not refreshed for 45 days is marked stale, and after the
+  whole <a href="glossary.html#trunk-ttl">trunk TTL</a> (time to live) of 90 days it leaves the main graph, so a
+  nightly re-run of the trunk build keeps it in. Streams never change the version rules or what a
+  require is answered; they only decide which graph records the call.
 </p>
 
 <h3>Sanshain-branches: what a release is</h3>
 <p>
-  A <a href="glossary.html#sanshain-branch">sanshain-branch</a> is a named copy of the main graph
-  (or of another branch) at a chosen instant: the
-  <a href="glossary.html#release-cut">release cut</a>. A releaser creates it, with a past instant if
-  the cut was forgotten. Hotfix builds send <code>tag: "&lt;branch&gt;"</code> and update that
-  branch instead of trunk. Branches are never auto-created: an unknown tag still succeeds, is
-  recorded in the dev graph only, and answers a
-  <a href="glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a> header. Graph writes
-  are append-only, so the main graph and every branch have a
-  <a href="glossary.html#timeline">timeline</a>: any of them can be rendered as it was on any date,
-  and any two can be diffed. The <a href="../developer/release-graphs.html">Release graphs</a>
-  chapter draws it.
+  A release is a <a href="glossary.html#sanshain-branch">sanshain-branch</a>: a named copy of the
+  main graph, or of another branch, at a chosen moment, the
+  <a href="glossary.html#release-cut">release cut</a>. A releaser creates it on the graph page (Create branch here), with a past moment if
+  the cut was forgotten. Hotfix builds then set the client's tag (<code>SANSHAIN_TAG=&lt;branch&gt;</code> or <code>--tag</code>), so their calls carry <code>tag: "&lt;branch&gt;"</code> and update that branch instead of the main graph. A branch never flows back: the main graph moves on with the default branch's builds, and the branch keeps what was cut plus its hotfixes. Sanshain never creates a branch by itself: a call with an unknown tag
+  still succeeds, is recorded in the dev graph only, and answers with a
+  <a href="glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a> header. Every change to the main graph and to a branch is kept with its date, so each has a
+  <a href="glossary.html#timeline">timeline</a>: each can be shown as it was on any date, and any two
+  can be compared. The <a href="../developer/release-graphs.html">Release graphs</a> chapter shows
+  it.
 </p>
 
 <h3>Periphery and catalog context</h3>
 <p>
-  The graph knows only Producers and Consumers until a build pushes the system's Backstage
-  <code>catalog-info.yaml</code> (the <a href="glossary.html#catalog-push">catalog push</a>). Of it
-  Sanshain reads the <code>resource:</code> refs in <code>spec.dependsOn</code>, which become
+  On its own the graph holds only Producers and Consumers. A build can add what lies around them by
+  sending the system's Backstage <code>catalog-info.yaml</code>, the <a href="glossary.html#catalog-push">catalog push</a>: its client sends the file named under <code>catalogInfo</code> in <code>sanshain.yaml</code>. From the <code>resource:</code> entries of
+  its <code>spec.dependsOn</code>, Sanshain draws
   <a href="glossary.html#peripheral-resource">peripheral resources</a>: a database, bucket or queue
-  as its own node, shared by every system that names it. Since 2.6.0 it also reads the system's
-  owner, description, source location and links, the
-  <a href="glossary.html#catalog-context">catalog context</a> shown on the node panel and on the
-  system's page, and since 2.9.0 the Backstage system the Component belongs to, which fills the
-  Producer's domain (the graph's cluster) when an administrator set none. A
-  <code>component:</code> ref that names no Sanshain system is drawn as a
-  <a href="glossary.html#missing-component">missing component</a>. Edges between systems that
-  Sanshain knows are never read from Backstage; those are what requires record.
+  as a node of its own, shared by every system that names it. It also reads the owner, description,
+  tags, source location and links, the <a href="glossary.html#catalog-context">catalog context</a>
+  shown on the node and on the system's page, and the Backstage system, which becomes the
+  Producer's domain (its group in the graph) when an administrator has set none. A
+  <code>component:</code> entry that names no system Sanshain knows is drawn as a
+  <a href="glossary.html#missing-component">missing component</a>. Edges between systems Sanshain
+  knows never come from Backstage; they come from the Consumers' requires.
 </p>
 
 <h2>Credentials</h2>
 <p>
-  People log in and get a <a href="glossary.html#session">session</a>; builds and assistants send an
-  <a href="glossary.html#api-token">API token</a>. A token belongs to one user, is shown once,
-  expires, and has a <a href="glossary.html#scope">scope</a> fixed at creation:
-  <code>full</code> may do everything its owner may, <code>read_only</code> may read reports,
-  versions, the update streams and the MCP endpoint, and is refused with <code>403</code> on every
-  call that changes the catalog. Mint a read-only token for an AI assistant and a full one for CI.
-  What a token may do beyond its scope is its owner's permissions: a GA provide needs the releaser
-  role, deleting a version needs admin or <a href="glossary.html#maintainer">maintainer</a>
-  rights on that Producer.
+  People sign in and get a <a href="glossary.html#session">session</a>; builds and AI assistants
+  send an <a href="glossary.html#api-token">API token</a>, created on the account page (<code>/account.html</code>) and sent as <code>Authorization: Bearer &lt;token&gt;</code>. A token belongs to one user, is shown once, expires after the number of days chosen when it is created, and has a <a href="glossary.html#scope">scope</a> fixed when it is created:
+  <code>full</code> may do everything its owner may, and <code>read_only</code> may only read
+  (reports, versions and the MCP endpoint below). A <code>read_only</code>
+  token is refused with <code>403</code> on provide, require and catalog push. Create a read-only
+  token for an AI assistant and a full one for CI. Beyond its scope, a token can do what its
+  owner's roles allow: a GA provide needs the releaser role, and deleting a version needs an admin
+  or a <a href="glossary.html#maintainer">maintainer</a> of that Producer, a user an admin put in charge of it.
 </p>
 
 <h2>Webhooks and MCP</h2>
 <p>
-  Everything Sanshain records can also be pushed out: a
-  <a href="glossary.html#webhook">webhook</a> is a signed <code>POST</code> for a version published,
-  a provide rejected, a deprecation, a new dependency, a branch cut or a catalog push. A Producer's
-  hooks live on its page; a Consumer's hooks receive the events of every Producer it currently
-  requires. Receivers must be on an administrator's allow-list. And an AI assistant can ask the
-  catalog directly over <a href="glossary.html#mcp">MCP</a>, read-only: who provides what, where an
-  endpoint is, what changed between two versions.
+  Sanshain can tell other systems what happens. A <a href="glossary.html#webhook">webhook</a> is a
+  <code>POST</code> to a URL of yours when a version is published, a publish of a spec is refused, something is deprecated, a dependency is recorded, a release is cut or a build sends its Backstage catalog file. Each one is signed with a secret Sanshain gives you, so your receiver can check where it came from; the <a href="../operator/webhooks.html">Webhooks</a> chapter shows how. A webhook is set on a Producer's or a Consumer's page in the web UI; a Consumer's webhooks receive the events of every
+  Producer it requires. A receiver must be on the list of hosts an administrator allows. And an AI
+  assistant can ask Sanshain directly over <a href="glossary.html#mcp">MCP</a>, the protocol AI
+  assistants use to call tools, read-only: who provides what, where an endpoint is, what changed
+  between two versions.
 </p>
 
 <h2>Where next</h2>
 <ul>
-  <li><a href="getting-started.html">Getting started</a> runs all of this once, by hand.</li>
   <li>
-    <a href="../developer/index.html">The Developer track</a>: <code>sanshain.yaml</code>, the
-    clients, CI, the lifecycle rules, release graphs, MCP.
+    <a href="getting-started.html">Getting started</a>: run it once, from a fresh container to a
+    first dependency, by hand and with a client.
+  </li>
+  <li>
+    <a href="../developer/index.html">Developer track</a>: the chapters for developers:
+    <code>sanshain.yaml</code>, the clients, CI, the version rules, release graphs, MCP.
   </li>
 </ul>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.2.</p>

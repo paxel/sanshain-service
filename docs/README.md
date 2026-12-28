@@ -10,7 +10,7 @@ What remains in `docs/` is not for the site:
 - [`arc42/`](arc42/) and [`architecture.yaml`](architecture.yaml) — the arc42 model and its
   whiteboxed export; the site's Architecture page is generated from them.
 - [`agents/`](agents/) — instructions for coding agents: the issue tracker, triage labels, the
-  domain docs layout.
+  readers of the texts, the domain docs layout.
 - [`ai/`](ai/) — the client 2.2 rollout notes.
 - [`ai-migration.md`](ai-migration.md) — using an AI assistant to migrate a service to Sanshain.
 - [`developer-guide.md`](developer-guide.md) — service internals for contributors and auditors.
