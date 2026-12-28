@@ -250,23 +250,38 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     <a href="#stability-and-streams">Stability and streams</a>).
   </li>
   <li>
-    For each spec, <code>mvn sanshain:compatibility</code> logs two things: a
-    <code>Checking</code> line, then the report the Sanshain server sends back, as lines in a fixed
-    order. The report's log level is the verdict: info lines when Sanshain would accept the
-    spec, error lines when it would refuse it. The check itself stores nothing on the server. The
-    first line is <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
-    &lt;stability&gt;)</code>. The report lines always come in this order: (1)
-    <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;apiType&gt;, &lt;stability&gt;)
-    from &lt;file&gt;: accepted</code> (or <code>refused (&lt;rule&gt;)</code>); (2)
-    <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code>, when an
-    older version Sanshain already holds was compared; (3) Sanshain's message; (4)
-    <code>Proposed version: &lt;version&gt;</code>; (5) the explanation; (6) one line per break,
-    <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>; (7) for OpenAPI, each proposal's
-    text and YAML as Sanshain sent them. In these lines, producer is the uploading service's name,
-    apiType is openapi, asyncapi or proto, stability is snapshot (work in progress) or ga
-    (release), impact is how big the change is (none, patch, minor or major), and a proposal is
-    Sanshain's suggestion for shipping a broken OpenAPI endpoint without breaking its users: keep
-    the old one, deprecated, and put the change on a new path.
+    For each spec, <code>mvn sanshain:compatibility</code> asks the Sanshain server whether it
+    would accept the spec and logs the server's report. A spec Sanshain would accept is reported in
+    info lines, one it would refuse in error lines. The check stores nothing on the server.
+  </li>
+  <li>
+    The log of one spec has these lines, always in this order. A line for which the server sent
+    nothing is left out.
+    <ul>
+      <li>
+        <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
+        &lt;stability&gt;)</code>, logged before the server is asked.
+      </li>
+      <li>
+        <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;apiType&gt;, &lt;stability&gt;)
+        from &lt;file&gt;: accepted</code>, or <code>refused (&lt;rule&gt;)</code>.
+      </li>
+      <li>
+        <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code>, only
+        when Sanshain already holds an older version to compare with.
+      </li>
+      <li>Sanshain's message.</li>
+      <li><code>Proposed version: &lt;version&gt;</code>.</li>
+      <li>The explanation.</li>
+      <li>One line per break: <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>.</li>
+      <li>For OpenAPI only, each proposal's text and YAML as Sanshain sent them.</li>
+    </ul>
+    The fields: producer is the uploading service's name; apiType is openapi, asyncapi or proto;
+    stability is snapshot (work in progress) or ga (release); impact is how big the change is (none,
+    patch, minor or major); rule names the check that refused the spec, such as
+    <code>breaking_without_major</code>. A proposal is Sanshain's suggestion for shipping a broken OpenAPI
+    endpoint without breaking its users: keep the old one, deprecated, and put the change on a new
+    path.
   </li>
   <li>
     After all specs are reported, a refused spec fails the build (exit code 1) with
