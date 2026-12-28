@@ -410,7 +410,7 @@
   >
     <h2>7. A snapshot is overwritten, then promoted</h2>
     <p>
-      Work on 2.1.0 starts as a snapshot, a draft version that may still change. A second provide, Sanshain's publish call, with more content overwrites that snapshot under the same number. When the team is done, a third provide whose body says <code>"stability": "ga"</code> where the first two said <code>"snapshot"</code> (the ga switch) promotes exactly that content to GA, a final version that never changes. The three exchanges were made with <code>curl</code>.
+      Work on 2.1.0 starts as a snapshot, a draft version that may still change. Each publish of a spec to Sanshain is a provide: one <code>POST /provide</code> with the spec in its body. The first provide stores the snapshot; a second one with more content overwrites it under the same number. When the team is done, a third provide whose body says <code>"stability": "ga"</code> where the first two said <code>"snapshot"</code> (the ga switch) promotes exactly that content to GA, a final version that never changes. The three exchanges were made with <code>curl</code>.
     </p>
     <pre class="evidence" data-evidence="developer/07-snapshot.txt"></pre>
     <p class="evidence-label">First snapshot</p>
@@ -692,7 +692,7 @@
       <li>
         A version keeps the branch it was first published from. The trunk build, the CI build of the default branch, publishes the same bytes from <code>master</code> after the merge, and the row still shows where the work was done.
       </li>
-      <li>The branch never changes what a Consumer, a service that uses the API, gets when it fetches the version (a require); that depends only on the version number it asked for (its pin).</li>
+      <li>The branch is shown for people: it never changes what a Consumer, a service that uses the API, gets when it fetches the version (a require), which depends only on the version number it asked for (its pin). Its one other use is choosing the number Sanshain proposes after a refusal (step 14).</li>
     </ul>
     <p class="eyebrow">Go deeper</p>
     <p>
@@ -717,7 +717,7 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        A refused build on a maintenance branch is proposed the next patch of the version it changes. A branch counts as one when its kind (the part of its name the administrator's naming pattern of step 13 reads as kind, such as <code>release</code> in <code>release/2.6</code>) is <code>release</code>, <code>bugfix</code> or <code>hotfix</code> (the administrator can change this list), when it matches an extra pattern the administrator sets, or when the build sends a tag: the name of a release branch cut in Sanshain (step 9), which the client sends with the build.
+        A refused build on a maintenance branch is proposed the next patch of the version it changes. A branch counts as one when its kind (the part of its name the administrator's naming pattern of step 13 reads as kind, such as <code>release</code> in <code>release/2.6</code>) is <code>release</code>, <code>bugfix</code> or <code>hotfix</code> (the administrator can change this list), when it matches an extra pattern the administrator sets, or when the build sends a tag: the name of a release branch cut in Sanshain (step 9), the service that stores the versions, which the client sends with the build as a setting of its own, not a git tag.
       </li>
       <li>
         A breaking change still gets a new major version: Sanshain never proposes a number it would then refuse.
@@ -739,7 +739,7 @@
   >
     <h2>15. A free move for the shop</h2>
     <p>
-      The <code>shop</code> service pins (uses exactly) <code>orders 1.5.0</code> and requires (fetches) <code>GET /orders</code>. Six versions later the endpoint's shape has not changed; only its description has. On every require, the fetch of those endpoints, Sanshain, the service the shop fetches its API specs from, names the newest version the shop could move to without a breaking change to the endpoints it requires, in the <code>x-sanshain-upgrade</code> header. It sits beside the headers that say the pinned version was found (<code>served</code>) and is a GA, a final version. The shop's build log shows them:
+      The <code>shop</code> service pins (uses exactly) <code>orders 1.5.0</code> and requires (fetches) <code>GET /orders</code>. Six versions later the endpoint's shape has not changed; only its description has. On every require, the fetch of those endpoints, Sanshain, the service the shop fetches its API specs from, names the newest version the shop could move to without a breaking change to the endpoints it requires, in the <code>x-sanshain-upgrade</code> header: a free move. Only those endpoints are compared; changes to other endpoints of orders do not count. It sits beside the headers that say the pinned version was found (<code>served</code>) and is a GA, a final version. The shop's build log shows them:
     </p>
     <pre><code>x-sanshain-resolution: served
 x-sanshain-version: 1.5.0
@@ -753,7 +753,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
       />
     </figure>
     <p>
-      Two strips on the web pages show who pins which version. The Producer page, the page of the service that publishes the API, draws one bar per version, with the Consumers (the services using it) that pin it. The Consumer page draws one column per version of its require set: the <code>requires</code> list in its <code>sanshain.yaml</code> gets a new number (1, 2, …) each time its content changes to one not seen before, and each column shows the pins of one number.
+      Two strips on the web pages show who pins which version. A pin is the exact version of an API a Consumer (a service using it) fetches. The Producer page, the page of the service that publishes the API, draws one bar per version, with the Consumers that pin it. The Consumer page draws one column per version of its require set: the <code>requires</code> list in its <code>sanshain.yaml</code>, which names the endpoints it fetches and the exact version of each. Sanshain gives that list a new number (1, 2, …) each time its content changes to one not seen before, and each column shows the pins of one number.
     </p>
     <figure class="screenshot">
       <img
@@ -768,10 +768,10 @@ x-sanshain-upgrade: 1.11.0</code></pre>
         Only the endpoints the shop requires (fetches) count, so the move may even cross a major version that broke endpoints other Consumers (services using orders) use.
       </li>
       <li>
-        A pin (the exact version a service uses) on a GA, a final version, is offered GA versions only; the <code>1.12.0</code> snapshot of step 13, a draft version, is not proposed.
+        The shop's pin (the exact version it uses) is on a GA, a final version, and a pin on a GA is offered GA versions only: the <code>1.12.0</code> snapshot of step 13, a draft version that may still change, is not proposed to it.
       </li>
       <li>
-        The Producer page, the web page of orders' versions, lists, per version, the endpoints it added, changed, removed or
+        The Producer page of orders, the page in Sanshain's web interface that lists every version orders has published, lists, per version, the endpoints it added, changed, removed or
         deprecated against the GA below:
       </li>
     </ul>
@@ -799,7 +799,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   >
     <h2>16. Bulbao ]|[ - alpha: a Product release</h2>
     <p>
-      The shop is shipped as one Helm umbrella chart, a chart that bundles the charts of several services. After publishing the chart, its release pipeline pushes <code>Chart.yaml</code> to Sanshain, the service that keeps the API versions of every service in the shop. Each chart version becomes a release (a push of the same version again replaces it) of the Product <code>shop</code>, a named group of systems, under the name sales gave it in the <code>sanshain/sales-name</code> annotation:
+      The shop is shipped as one Helm umbrella chart, a chart that bundles the charts of several services. After publishing the chart, its release pipeline pushes <code>Chart.yaml</code> to Sanshain, the service that keeps the API versions of every service in the shop. Each chart version becomes a release (a push of the same version again replaces it) of the Product <code>shop</code>, a named group of systems, under the name sales gave it in the <code>sanshain/sales-name</code> annotation. The second dependency is the chart of the <code>shop</code> service itself, which shares its name with the Product:
     </p>
     <pre><code>apiVersion: v2
 name: shop
@@ -824,14 +824,14 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart" \
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The release sheet reads the API versions from the main graph, Sanshain's record of which service pins (uses exactly) which version of which other service, as default-branch builds report it, at the moment of the push. The pipeline may name a sanshain-branch instead: a copy of that record kept under a name on release day (step 9). The release keeps showing what it shipped.
+        The release sheet takes each member's API versions from the main graph at the moment of the push. The main graph is Sanshain's list of who uses which version, one entry per pair of services such as <code>shop → orders 1.5.0</code>, written by the builds of each service's default branch. The pipeline may name a sanshain-branch instead: a copy of that list a releaser saved under a name, such as <code>release-2026.10</code>, on release day (step 9), which later default-branch builds leave unchanged. The release keeps showing what it shipped, even after the main graph moves on.
       </li>
       <li>
         The shop still pins <code>orders 1.5.0</code> while the release ships
         <code>1.11.0</code>: the sheet marks it, and names the free move (step 15): the newest version the shop could move to without a breaking change.
       </li>
       <li>
-        <strong>Compare</strong> shows <code>1.2.0</code> and <code>1.3.0</code> side by side: per member (each service in the chart), the API versions that moved and the endpoints each moved version changed.
+        <strong>Compare</strong> shows <code>1.2.0</code> and <code>1.3.0</code> side by side: per member (each service the umbrella chart of this step lists as a dependency), the API versions that moved and the endpoints each moved version changed.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
