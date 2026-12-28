@@ -178,7 +178,7 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The version <code>1.0.0</code> was read from <code>info.version</code>; the client sent only the stability, its choice between a snapshot (a draft that may still change) and a GA (a final version); here a snapshot.
+        Sanshain took the version number, <code>1.0.0</code>, from the spec's own <code>info.version</code> field; the client sent no version, only the stability, its choice between a snapshot (a draft that may still change) and a GA (a final version); here a snapshot.
       </li>
       <li>Sanshain split the document into its two endpoints (<code>endpoint_count: 2</code>); a Consumer, a service that uses the API, can fetch each one alone.</li>
       <li>
@@ -278,7 +278,7 @@
         The <code>etag</code> header lets the next build skip code generation when nothing changed. The Maven, Go, JavaScript and Conan clients store it and send it back for you.
       </li>
       <li>
-        <code>trunk=true</code> marks a build of the default branch (the trunk). It records the pin in the main graph: the map Sanshain keeps of which service uses which version of which other service, as default-branch builds report it. On release day a copy of that map is kept under the release's name (step 9).
+        <code>trunk=true</code> marks a build of the default branch (the trunk). Such a build records the pin in the main graph: the map Sanshain keeps of which service uses which version of which other service, as default-branch builds report it. Releases are cut from that map: on release day a copy of it is kept under the release's name (step 9).
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -367,7 +367,7 @@
   >
     <h2>6. <code>2.0.0</code> is accepted</h2>
     <p>
-      With <code>info.version: 2.0.0</code> the same document is accepted. This time the Go client publishes it: one of the command-line tools that send a project's spec to Sanshain. The release pipeline sets the environment variable <code>SANSHAIN_GA=true</code>, which every Sanshain client reads as its switch for publishing a GA: a final version whose content never changes.
+      With <code>info.version: 2.0.0</code>, the document that step 5 refused as a breaking change behind a minor bump is accepted: a new major version is allowed to break. This time the Go client publishes it: one of the command-line tools that send a project's spec to Sanshain. The release pipeline sets the environment variable <code>SANSHAIN_GA=true</code>, which every Sanshain client reads as its switch for publishing a GA: a final version whose content never changes.
     </p>
     <p class="evidence-label">The client, in the release pipeline</p>
     <pre class="evidence" data-evidence="developer/06-major-ga.txt"></pre>
@@ -387,7 +387,7 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        Nothing changed for <code>orders</code>: its pin, the exact version it declared in its own <code>sanshain.yaml</code>, is <code>1.0.0</code>, which is still served unchanged. A pin never moves on its own.
+        Nothing changed for <code>orders</code>: its pin, the exact version it declared in its own <code>sanshain.yaml</code>, is <code>1.0.0</code>, and Sanshain still hands that version out unchanged whenever orders fetches it. A pin never moves on its own.
       </li>
       <li>
         The main graph, the dependency map on Sanshain's graph page that default-branch builds keep up to date, marks the pin as a whole major version behind the version that the CI build of payments' default branch published last. That is information, not a failure.
@@ -410,7 +410,7 @@
   >
     <h2>7. A snapshot is overwritten, then promoted</h2>
     <p>
-      Work on 2.1.0 starts as a snapshot, a draft version that may still change. Each publish of a spec to Sanshain is a provide: one <code>POST /provide</code> with the spec in its body. The first provide stores the snapshot; a second one with more content overwrites it under the same number. When the team is done, a third provide whose body says <code>"stability": "ga"</code> where the first two said <code>"snapshot"</code> (the ga switch) promotes exactly that content to GA, a final version that never changes. The three exchanges were made with <code>curl</code>.
+      Work on 2.1.0 starts as a snapshot, a draft version that may still change. Each publish of a spec to Sanshain is a provide: one <code>POST /provide</code> with the spec in its body. The first provide stores the snapshot; a second one with more content overwrites it under the same number, the 2.1.0 in the spec's <code>info.version</code>. When the team is done, a third provide sends that same spec again, byte for byte, with <code>"stability": "ga"</code> in its body where the first two said <code>"snapshot"</code> (the ga switch), and so promotes exactly that content to GA, a final version that never changes. The three exchanges were made with <code>curl</code>.
     </p>
     <pre class="evidence" data-evidence="developer/07-snapshot.txt"></pre>
     <p class="evidence-label">First snapshot</p>
@@ -519,13 +519,13 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The branch records <code>source: trunk</code> and the instant it was copied; its only pin, a version one service fixed for another, is <code>orders → payments 1.0.0</code>, the version orders' default-branch build pinned.
+        The branch records <code>source: trunk</code> (it was copied from the main graph) and the instant it was copied, the exact date and time of the cut; its only pin (a version one service fixed for another) is <code>orders → payments 1.0.0</code>, the version orders' default-branch build pinned.
       </li>
       <li>
         The report's field <code>scope_label</code> names the scope it covers, here the branch; <code>?scope=main</code> or <code>?scope=release-2026.10@&lt;instant&gt;</code> select other scopes the same way: the main graph, Sanshain's map built from default-branch builds, or the branch at an earlier instant, a timestamp such as <code>2026-10-20T12:00:00Z</code>.
       </li>
       <li>
-        The hotfix's fetch (a require) that sent the branch's name as its tag updates the branch's graph and the dev graph, the map of every build's activity, never the main graph. The version rules stay the same.
+        The hotfix's fetch (a require) that sent the branch's name as its tag updates the branch's graph and the dev graph, never the main graph. The dev graph is a second map that records the fetches and publishes of every build, from any branch, and drops entries older than 30 days by default. The tag changes only where the call is recorded: the version rules, which versions Sanshain accepts or refuses, stay the same.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
