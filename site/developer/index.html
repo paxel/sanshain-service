@@ -1,7 +1,10 @@
-<!-- page: title="Developer track" track="developer" order=0 summary="For the developer integrating a build: the web UI, sanshain.yaml, the clients, the API lifecycle, release graphs, CI integration and MCP." -->
+<!-- page: title="Developer track" track="developer" order=0 summary="For developers and architects who connect a service's build to Sanshain: the web UI, sanshain.yaml, the build clients, the API lifecycle, backward compatibility, release graphs, CI integration, MCP for AI assistants, a team's story, recipes and Renovate." -->
 <p class="lede">
-  Nine chapters for the developer who provides a spec, pins a dependency and wires both into a
-  build. They assume the <a href="../start/concepts.html">Concepts</a> page.
+  Sanshain stores the API specs your services publish and gives each service that calls an API
+  only the endpoints it uses, at the exact version it names. These eleven chapters show developers
+  and architects how to connect a service's build to Sanshain: publish its own spec, fetch the
+  endpoints it calls, and read what Sanshain then knows. New to Sanshain? Read
+  <a href="../start/concepts.html">Concepts</a> first.
 </p>
 
 <ul class="cards">
@@ -9,14 +12,24 @@
     <a class="card" href="web-ui.html">
       <p class="eyebrow">Chapter 1</p>
       <p class="card-title">The web UI</p>
-      <p>Producers, the spec viewer with diff and blame, Consumers, the graph, the reports.</p>
+      <p>
+        A tour of Sanshain's pages in the browser: the spec validator, your API tokens, the services
+        that publish specs with their versions, the spec viewer with diff and blame, the services
+        that call them, the dependency graph, statistics and the audit log. For anyone who looks
+        things up in the browser rather than in a build.
+      </p>
     </a>
   </li>
   <li>
     <a class="card" href="sanshain-yaml.html">
       <p class="eyebrow">Chapter 2</p>
       <p class="card-title">sanshain.yaml</p>
-      <p>The one file every client reads: provides, requires with exact pins, the catalog push.</p>
+      <p>
+        The reference of <code>sanshain.yaml</code>, the one file in a project that every Sanshain
+        build client reads. It lists which of the project's specs to publish, which endpoints of
+        other services to fetch at which exact version, and which Backstage
+        <code>catalog-info.yaml</code> to send. For whoever sets up a project's build.
+      </p>
     </a>
   </li>
   <li>
@@ -24,8 +37,10 @@
       <p class="eyebrow">Chapter 3</p>
       <p class="card-title">Clients</p>
       <p>
-        Maven, cargo, Go, JavaScript with its GitHub Action, Conan: install and commands, and a
-        complete page per client with every option, failure modes and CI recipes.
+        The five build clients that call Sanshain from your build: a Maven plugin and command-line
+        tools for cargo (Rust), Go, npm (JavaScript, also as a GitHub Action) and Conan (C, C++).
+        How to install and call each, and a page per client with every option, its error messages
+        and CI examples. For choosing and setting up the client of your build tool.
       </p>
     </a>
   </li>
@@ -33,35 +48,56 @@
     <a class="card" href="api-lifecycle.html">
       <p class="eyebrow">Chapter 4</p>
       <p class="card-title">API lifecycle</p>
-      <p>Snapshots, GA, the proposed next version, deprecation, AsyncAPI message contracts.</p>
+      <p>
+        How the versions of one API evolve: drafts you may overwrite (snapshots), released versions
+        that never change (GA), the next version number Sanshain proposes when it refuses one,
+        deprecating and removing endpoints, and AsyncAPI topics shared by several publishers. For
+        the team that publishes an API.
+      </p>
     </a>
   </li>
   <li>
     <a class="card" href="compatibility.html">
       <p class="eyebrow">Chapter 5</p>
       <p class="card-title">Backward compatibility</p>
-      <p>What counts as breaking per API type, what it is compared against, the report.</p>
+      <p>
+        Why Sanshain refuses a new version as breaking: what counts as breaking for OpenAPI,
+        AsyncAPI and gRPC/proto, which released version it compares against, what it does not
+        check, and a report that lists every break. For the team that changes a published API.
+      </p>
     </a>
   </li>
   <li>
     <a class="card" href="release-graphs.html">
       <p class="eyebrow">Chapter 6</p>
       <p class="card-title">Release graphs</p>
-      <p>Trunk and the main graph, cutting a sanshain-branch, hotfixes by tag, the timeline.</p>
+      <p>
+        Sanshain records which service calls which endpoint at which version, from what each build publishes and fetches, and draws it as a graph. This chapter shows how builds of the default branch keep a graph of production, how a release is saved as a copy of that graph under the release's name, which hotfix builds for that release keep up to date, and how to read any graph as it was on a past date. For architects and whoever cuts releases.
+      </p>
     </a>
   </li>
   <li>
     <a class="card" href="ci-integration.html">
       <p class="eyebrow">Chapter 7</p>
       <p class="card-title">CI integration</p>
-      <p>Tokens, stability and streams from the pipeline, dry runs, idempotency, examples.</p>
+      <p>
+        What a build pipeline needs to call Sanshain: the API token, marking a build as a release
+        or a development build, saying which branch it comes from, checking a pull request without
+        storing anything, why a re-run does no harm, what an error says, and examples for GitHub
+        Actions and Maven. For whoever writes the pipeline.
+      </p>
     </a>
   </li>
   <li>
     <a class="card" href="mcp.html">
       <p class="eyebrow">Chapter 8</p>
       <p class="card-title">MCP for AI assistants</p>
-      <p>A read-only token, the endpoint, client configuration, the eight tools, the limits.</p>
+      <p>
+        How an AI assistant such as Claude Code, Cursor or VS Code reads Sanshain's specs and
+        dependencies over the Model Context Protocol: the read-only token, the endpoint, the
+        assistant's configuration, the eleven tools (among them help to connect a service and a
+        review of a spec) and the limits. For developers who would rather ask their assistant.
+      </p>
     </a>
   </li>
   <li>
@@ -69,8 +105,7 @@
       <p class="eyebrow">Chapter 9</p>
       <p class="card-title">A team's story</p>
       <p>
-        The payments team from a first sanshain.yaml to a released 2.1.0, with the orders Consumer
-        pinning it: twelve steps, every answer recorded against 2.6.0, with a live graph.
+        One team in 16 steps: the payments service publishes its API from a first version to a released 2.1.0, while the orders service fetches one of its endpoints. Sanshain refuses two wrong version numbers, and the team cuts a release. Each step shows Sanshain's answer and a graph of the services and which one calls which. For a first read before the reference chapters.
       </p>
     </a>
   </li>
@@ -79,18 +114,32 @@
       <p class="eyebrow">Chapter 10</p>
       <p class="card-title">Developer recipes</p>
       <p>
-        Single tasks with the command, the recorded answer and the links: a read-only token, the
-        validator, a forgotten bump, a branch, the catalog push, MCP.
+        One page of eighteen short recipes, one section per task, such as creating a read-only API token, checking a spec before publishing, fixing a forgotten version bump or cutting a release branch. Each section gives the command, the answer Sanshain returned and links to the chapter that explains it. For a developer with one job to do.
+      </p>
+    </a>
+  </li>
+  <li>
+    <a class="card" href="renovate.html">
+      <p class="eyebrow">Chapter 11</p>
+      <p class="card-title">Renovate</p>
+      <p>
+        How a self-hosted Renovate bot opens pull requests that raise the API versions each
+        project's <code>sanshain.yaml</code> fetches: the preset Sanshain ships, the one global
+        config, and what the pull requests propose. For the team that runs Renovate.
       </p>
     </a>
   </li>
 </ul>
 
 <p>
-  The REST contract itself is the <a href="../reference/api.html">REST API</a> reference, and
+  Every HTTP endpoint of Sanshain, with its request and answer, is in the
+  <a href="../reference/api.html">REST API</a> reference.
   <a href="../reference/api-usage.html">Using the API</a> explains tokens, scopes and error shapes.
-  Webhook receivers, deployment and administration are in the
-  <a href="../operator/index.html">Operator track</a>.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p>
+  Running Sanshain itself, from deployment and administration to the receivers of its webhooks, is
+  in the <a href="../operator/index.html">Operator track</a>.
+</p>
+
+<p class="checked">Checked against v2.25.3.</p>

@@ -5,3 +5,70 @@
 
 <h2>Before you upgrade</h2>
 <p>Nothing to prepare. The service behaves exactly as 2.25.2; only the documentation changed.</p>
+
+<h2>For developers and architects</h2>
+<ul>
+  <li>
+    The <a href="../developer/index.html">Developer chapter</a>, the pages for the people who
+    connect builds to Sanshain, is rewritten: every term is explained where it first stands, and
+    every page was checked against 2.25.3 and against the client release it describes. Where a
+    page and the code disagreed, the page now says what the code does. The service and the clients
+    already behaved this way; only the pages were behind. The corrections that change what you
+    would do:
+    <ul>
+      <li>
+        Version rules: a snapshot that breaks the latest GA (changes it in a way that can break the
+        builds fetching it) without a new major is refused with
+        <code>409 breaking_without_major</code>, like a GA. A GA is a released version that never
+        changes; a snapshot is a version that can still be overwritten. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Patch proposals: when Sanshain refuses a version and proposes another, it proposes a patch
+        only for a build marked as maintenance by any one of these: the admin's branch naming
+        patterns, the admin's <code>maintenance_pattern</code> (a regular expression matched
+        against the build's git branch), or a stream <code>tag</code>: the release name that a
+        release or hotfix pipeline declares to Sanshain with <code>SANSHAIN_TAG</code> or the
+        client's tag option (any value counts; not a git tag). A build on
+        <code>release/2.6</code> with none of them is proposed a minor. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Catalog push (the build sending its Backstage <code>catalog-info.yaml</code> to Sanshain):
+        only the <code>catalog</code> command sends it; a build that does not run that command
+        sends none. Instead of <code>trunk</code> (a build of the default branch), the push can
+        carry a <code>tag</code> (<code>SANSHAIN_TAG</code> or the client's tag option): the name
+        of a Sanshain branch, a named copy of Sanshain's dependency graph kept for a release, not a
+        git branch. The branch must exist already: Sanshain never creates one, and an unknown tag
+        records the push only in the dev graph (everything any build recorded), with a warning.
+        Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        API tokens: a call with no token is refused with an empty <code>403</code>; a call with
+        an invalid token gets <code>401</code>. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        The spec validator in the web interface only reads the version and cuts the spec into
+        endpoints. It does not apply the version rules (which version numbers may be published,
+        and when a change needs a new major); a dry run of the publish does: it runs every check of
+        a real publish, answers as the real publish would, and stores nothing (Maven
+        <code>-Dsanshain.dry.run=true</code>, JavaScript CLI <code>provide --dry-run</code>). Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        The AI assistant endpoint <code>/mcp</code> (MCP, the Model Context Protocol, through which
+        AI assistants call tools) answers <code>POST</code> only, and only
+        <code>list_services</code>, <code>describe_service</code> and <code>get_graph</code> take a
+        scope: which dependency graph to read, <code>dev</code> (the default), <code>main</code> or
+        a Sanshain branch. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Clients: best effort (which turns failures into warnings) does not cover
+        <code>upgrade</code> (the command that moves the pinned versions in
+        <code>sanshain.yaml</code> to newer compatible ones) in the Maven plugin and the Rust
+        client: a failed <code>upgrade</code> still fails the build. Strict mode in the Go client
+        (which fails the build on Sanshain's warnings) ignores the warnings of the upgrade plan,
+        Sanshain's answer listing which pinned versions can move, from which
+        <code>upgrade</code> works. In the Conan client, a <code>--tag</code> of only spaces sends
+        no tag. The clients already did this; only their documentation was out of date.
+      </li>
+    </ul>
+  </li>
+</ul>
