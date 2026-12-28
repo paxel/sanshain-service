@@ -58,7 +58,7 @@
 
   <dt id="releaser" data-terms="releaser|releasers|Releaser">Releaser</dt>
   <dd>
-    The role, granted by administrators, to publish final (GA) versions, withdraw a service's OpenAPI, AsyncAPI or gRPC spec, and start a sanshain-branch: a release's own server-side record (not a git branch) of which services call which endpoints. It holds the permission <code>release_ga</code>; retiring an API type means a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec. The admin role and root, the account named in the configuration, hold every permission, this one included.
+    The role, granted by administrators, to publish final (GA) versions, withdraw a service's OpenAPI, AsyncAPI or gRPC spec, and cut a release's own copy of the service dependency map. That copy is a sanshain-branch, kept on the server, not in git. It holds the permission <code>release_ga</code>; retiring an API type means a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec. The admin role and root, the account named in the configuration, hold every permission, this one included.
   </dd>
 
   <dt id="maintainer" data-terms="maintainer|maintainers|Maintainer">Maintainer</dt>
