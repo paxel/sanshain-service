@@ -1,15 +1,35 @@
 <!-- page: title="Operator recipes" track="operator" order=11 summary="Single tasks, one section each: change the admin password, approve a user, grant a role, make a maintainer, set the webhook allow-list, register and test a hook, rotate a secret, redeliver, pause or delete a hook, set retention, delete a version, download a snapshot, read the audit log. Each with the command, the recorded or documented answer and the links." -->
 <p class="lede">
-  One task per section, each with the command, the answer a 2.6.0 instance gave, and where to read
-  more. The answers are the recordings of <a href="story.html">An operator's story</a>; where a task
-  is not in the story, the expected answer is quoted from the
-  <a href="../reference/maintenance.html">Maintenance API</a> reference. Administrative routes take
-  a session token (<code>SESSION</code> from <code>POST /auth/login</code>), never an API token,
-  with one exception noted below.
+  Sanshain is the server where your teams' builds publish their API specifications and download the
+  parts of other teams' specifications they call. This page holds one administrative task per
+  section: what the task is for, who may do it, the <code>curl</code> command, the answer, and where
+  to read more.
+</p>
+<p>
+  The recorded answers come from <a href="story.html">An operator's story</a>, which was recorded
+  against an earlier release. A field added to an answer since then is missing from the recording.
+</p>
+<p>
+  The tasks marked "Not in the story" show an expected answer instead. It is taken from the
+  <a href="../reference/maintenance.html">Maintenance API</a> reference and the code.
+</p>
+<p>
+  Every command reads the address of your instance from the shell variable <code>SANSHAIN</code>,
+  for example <code>SANSHAIN=https://sanshain.corp</code>.
+</p>
+<p>
+  Every <code>/admin/…</code> route takes a session token, never an API token. Get it in the first
+  recipe and keep it in the shell variable <code>SESSION</code>. The one exception is the
+  <a href="#download-a-database-snapshot">database snapshot</a>.
 </p>
 
 <h2 id="log-in-for-a-session">Log in for a session</h2>
 <div class="recipe">
+  <p>
+    A session is what the commands in the following sections send as
+    <code>Authorization: Bearer $SESSION</code>. <code>POST /auth/login</code> answers it in the
+    field <code>token</code>, and it is valid for 7 days.
+  </p>
   <pre><code>SESSION=$(curl -s -X POST $SANSHAIN/auth/login -H "Content-Type: application/json" \
   -d '{"username":"root","password":"…"}' | jq -r .token)</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-2">story, step 2</a>)</p>
@@ -23,7 +43,19 @@
 
 <h2 id="change-the-admin-password">Change the admin password</h2>
 <div class="recipe">
-  <p>The answer is a new session; every other session of the account ends.</p>
+  <p>
+    Any signed-in account changes its own password: it sends the old and the new password to
+    <code>POST /auth/change-password</code>. The answer carries a new session token in the field
+    <code>token</code>.
+  </p>
+  <p>
+    The session you sent ends, so continue with the token from the answer. The account's other
+    sessions stay valid until they expire.
+  </p>
+  <p>
+    When the old password was the generated initial admin password, Sanshain deletes the file it
+    wrote that password to.
+  </p>
   <pre><code>curl -s -X POST $SANSHAIN/auth/change-password \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
   -d '{"old_password":"…","new_password":"…"}'</code></pre>
@@ -39,9 +71,18 @@
 <h2 id="approve-a-user">Approve a user</h2>
 <div class="recipe">
   <p>
-    Find the id in <code>GET /admin/users</code>, then approve. The
-    <strong>Auto-acknowledge new users</strong> switch (Local mode, next to Registration) skips this
-    for new registrations.
+    A person who registers a local account (one with a password stored in Sanshain, not one from
+    LDAP or OIDC) cannot sign in until someone with the permission <code>manage_users</code>
+    approves the account. Approving it lets the person sign in.
+  </p>
+  <ol>
+    <li>Find the account's <code>id</code> in the answer of <code>GET /admin/users</code>.</li>
+    <li>Send <code>POST /admin/users/{id}/approve</code>. The answer is <code>200</code>.</li>
+  </ol>
+  <p>
+    The <strong>Auto-acknowledge new users</strong> switch lets new accounts sign in without this
+    step. It stands on the admin page, Sign-in tab, under Registration, and shows only while the mode
+    is Local users.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/users/2/approve -H "Authorization: Bearer $SESSION"</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-4">story, step 4</a>)</p>
@@ -57,9 +98,21 @@
 <h2 id="grant-or-revoke-a-role">Grant or revoke a role</h2>
 <div class="recipe">
   <p>
-    Roles: <code>admin</code>, <code>releaser</code>, <code>user_manager</code>,
-    <code>viewer</code>, <code>report_viewer</code>. Revoking is <code>DELETE /admin/users/{id}/roles/{role}</code>, answered
-    <code>200</code>.
+    A role is a fixed set of permissions that you give a user for the whole instance. Granting one
+    needs <code>manage_roles</code>.
+  </p>
+  <p>
+    Five roles can be granted: <code>admin</code>, <code>releaser</code>,
+    <code>user_manager</code>, <code>viewer</code> and <code>report_viewer</code>.
+  </p>
+  <p>
+    Only an admin or a root account may grant or revoke <code>admin</code> and
+    <code>releaser</code>.
+  </p>
+  <p>
+    The grant answers <code>201</code>. Revoking is
+    <code>DELETE /admin/users/{id}/roles/{role}</code>, answered <code>200</code>, or
+    <code>404</code> when the user does not hold the role.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/users/2/roles \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" -d '{"role":"releaser"}'</code></pre>
@@ -76,8 +129,16 @@
 <h2 id="make-someone-a-maintainer">Make someone a maintainer of a Producer</h2>
 <div class="recipe">
   <p>
-    Exactly one of <code>user_id</code> or <code>group_id</code>. The effect shows in that user's
-    <code>GET /auth/me</code> as <code>maintains</code>.
+    A maintainer gets rights over one Producer only: its versions and its webhooks. Assigning one
+    needs <code>manage_roles</code>.
+  </p>
+  <p>
+    The body names either a user (<code>user_id</code>) or a group (<code>group_id</code>), never
+    both. Anything else is <code>400</code>. The assignment answers <code>201</code>.
+  </p>
+  <p>
+    To check the assignment, look at that user's <code>GET /auth/me</code>: the Producer is listed
+    under <code>maintains</code>.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/producers/payments/maintainers \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" -d '{"user_id":2}'</code></pre>
@@ -95,7 +156,17 @@
 <h2 id="set-the-webhook-allow-list">Set the webhook allow-list</h2>
 <div class="recipe">
   <p>
-    Replaces the list. <code>http://</code> in front of a pattern admits plain HTTP to that host.
+    The allow-list names the hosts that maintainers may send webhooks to. Hooks that a holder of
+    <code>manage_settings</code> registers are exempt from it. Setting it needs
+    <code>manage_settings</code>.
+  </p>
+  <p>
+    The call replaces the whole list. The answer is the stored list, as <code>hosts</code>.
+  </p>
+  <p>
+    Each entry is a host pattern: a host name, with <code>*</code> and <code>?</code> as the only
+    wildcards (<code>*.webhook.office.com</code>). A pattern admits HTTPS to the hosts it matches.
+    Write <code>http://</code> in front of it to admit plain HTTP to those hosts as well.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/settings/webhook-allowed-hosts \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
@@ -113,9 +184,28 @@
 <h2 id="register-and-test-a-hook">Register and test a hook</h2>
 <div class="recipe">
   <p>
-    The secret is in the registration answer only. For a Producer's or Consumer's own hook use
-    <code>/admin/producers/{name}/webhooks</code> or
-    <code>/admin/consumers/{name}/webhooks</code> with the same body.
+    A hook is one receiver URL to which Sanshain sends its events. A global hook gets every event,
+    and registering one needs the permission <code>manage_settings</code>.
+  </p>
+  <ol>
+    <li>
+      Register the hook with <code>POST /admin/webhooks</code>. The answer is <code>201</code> with
+      the hook and its <code>secret</code>.
+    </li>
+    <li>Store the secret in the receiver.</li>
+    <li>
+      Send a test event with <code>POST /admin/webhooks/{id}/test</code>. The answer is
+      <code>202</code> with the test's <code>event_id</code>.
+    </li>
+  </ol>
+  <p>
+    The secret appears in the registration answer only. Sanshain never shows it again.
+  </p>
+  <p>
+    A hook for the events of one Producer is registered at
+    <code>/admin/producers/{name}/webhooks</code>, with the same body as
+    <code>POST /admin/webhooks</code>. A hook for a Consumer is
+    registered at <code>/admin/consumers/{name}/webhooks</code>.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/webhooks \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
@@ -133,9 +223,17 @@ curl -s -X POST $SANSHAIN/admin/webhooks/1/test -H "Authorization: Bearer $SESSI
 <h2 id="verify-a-delivery">Verify a delivery's signature</h2>
 <div class="recipe">
   <p>
-    HMAC-SHA256 over <code>&lt;t&gt;.&lt;raw body&gt;</code> with the hook's secret, compared in
-    constant time; reject <code>t</code> older than five minutes.
+    The receiver checks each delivery against the hook's secret, so that it accepts only what
+    Sanshain sent. The <code>Sanshain-Signature</code> header carries
+    <code>t=&lt;unix seconds&gt;,v1=&lt;hex&gt;</code>.
   </p>
+  <ol>
+    <li>
+      Compute HMAC-SHA256 over <code>&lt;t&gt;.&lt;raw body&gt;</code> with the hook's secret.
+    </li>
+    <li>Compare the hex result with <code>v1</code> in constant time.</li>
+    <li>Reject the delivery when <code>t</code> is more than five minutes away from now.</li>
+  </ol>
   <p class="evidence-label">Recorded (<a href="story.html#step-6">story, step 6</a>)</p>
   <pre class="evidence" data-evidence="operator/06-delivery-received.http"></pre>
   <pre class="evidence" data-evidence="operator/06-verify-signature.txt"></pre>
@@ -145,9 +243,15 @@ curl -s -X POST $SANSHAIN/admin/webhooks/1/test -H "Authorization: Bearer $SESSI
 <h2 id="rotate-a-webhook-secret">Rotate a webhook secret</h2>
 <div class="recipe">
   <p>
-    Not in the story. A new secret, answered once, signs every later delivery; audited as
-    <code>WEBHOOK_SECRET_ROTATED</code>.
+    Not in the story. Rotating gives a hook a new secret, for example when the old one leaked. The
+    answer to <code>POST /admin/webhooks/{id}/rotate-secret</code> holds the new secret, and only
+    this answer shows it.
   </p>
+  <p>
+    From then on every delivery of the hook is signed with the new secret. Update the receiver at
+    once.
+  </p>
+  <p>The audit log records the rotation as <code>WEBHOOK_SECRET_ROTATED</code>.</p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/webhooks/1/rotate-secret -H "Authorization: Bearer $SESSION"</code></pre>
   <p class="example-caption">Expected answer</p>
   <pre><code>HTTP/1.1 200 OK
@@ -162,8 +266,29 @@ curl -s -X POST $SANSHAIN/admin/webhooks/1/test -H "Authorization: Bearer $SESSI
 <h2 id="redeliver-a-delivery">Redeliver a delivery</h2>
 <div class="recipe">
   <p>
-    Not in the story. Find the delivery in the log; redeliver resets it, a dead one included, for
-    one more attempt with the same event <code>id</code>.
+    Not in the story. Redelivering sends one delivery again, for example after the receiver was
+    down. It works on a delivery that already went out and on one that is dead, which means
+    Sanshain gave up retrying it.
+  </p>
+  <ol>
+    <li>Find the delivery's <code>id</code> in the hook's delivery log.</li>
+    <li>
+      Send <code>POST …/deliveries/{delivery_id}/redeliver</code>. The answer is
+      <code>202</code> with the delivery, now <code>pending</code>.
+    </li>
+  </ol>
+  <p>
+    The delivery gets one more attempt, even past the 24-hour limit for retries. It carries the same
+    event <code>id</code>, so the receiver can tell it is the same event.
+  </p>
+  <p>
+    Redelivering keeps the delivery's attempt count, the number of times Sanshain has tried to send
+    this event to the hook; it does not start again at 0.
+  </p>
+  <p>
+    Sanshain sends deliveries from a worker, a background task inside the service. Redelivering a
+    delivery that the worker is sending at this moment is refused with <code>409</code>. Try again
+    after that attempt.
   </p>
   <pre><code>curl -s "$SANSHAIN/admin/webhooks/1/deliveries?limit=50" -H "Authorization: Bearer $SESSION"
 curl -s -X POST $SANSHAIN/admin/webhooks/1/deliveries/1/redeliver -H "Authorization: Bearer $SESSION"</code></pre>
@@ -171,7 +296,7 @@ curl -s -X POST $SANSHAIN/admin/webhooks/1/deliveries/1/redeliver -H "Authorizat
   <pre class="evidence" data-evidence="operator/06-deliveries.http"></pre>
   <p class="example-caption">Expected answer of the redeliver</p>
   <pre><code>HTTP/1.1 202 Accepted
-{ "id": 1, "hook_id": 1, "event_id": "…", "status": "pending", "attempts": 0, "redelivered_at": "…", … }</code></pre>
+{ "id": 1, "hook_id": 1, "event_id": "…", "status": "pending", "redelivered_at": "…", … }</code></pre>
   <p>
     <a href="webhooks.html#retries-the-cutoff-and-redelivery">Webhooks: retries and redelivery</a> ·
     <a href="../reference/maintenance.html#post-admin-webhooks-id-deliveries-delivery-id-redeliver"
@@ -183,9 +308,15 @@ curl -s -X POST $SANSHAIN/admin/webhooks/1/deliveries/1/redeliver -H "Authorizat
 <h2 id="pause-resume-or-delete-a-hook">Pause, resume or delete a hook</h2>
 <div class="recipe">
   <p>
-    Not in the story. A paused hook's deliveries stay pending and go out on resume; deleting removes
-    the hook and its delivery log.
+    Not in the story. Pausing stops a hook's deliveries without losing them, for example while the
+    receiver is under maintenance. <code>PATCH</code> with <code>"paused": true</code> pauses it;
+    <code>"paused": false</code> resumes it.
   </p>
+  <p>
+    A paused hook's deliveries wait as pending and go out after the resume. A delivery whose event is
+    more than 24 hours old by then is dead instead.
+  </p>
+  <p>Deleting a hook removes the hook and its delivery log.</p>
   <pre><code>curl -s -X PATCH $SANSHAIN/admin/webhooks/1 \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" -d '{"paused":true}'
 curl -s -X DELETE $SANSHAIN/admin/webhooks/1 -H "Authorization: Bearer $SESSION"</code></pre>
@@ -200,6 +331,23 @@ HTTP/1.1 204 No Content     (DELETE)</code></pre>
 
 <h2 id="set-retention-and-run-the-cleanup">Set retention and run the cleanup</h2>
 <div class="recipe">
+  <p>
+    A snapshot is a version of a spec that may still change. Sanshain deletes a snapshot that no
+    build has published or downloaded for the snapshot window, 30 days by default.
+  </p>
+  <p>
+    Set the window in days with <code>POST /admin/settings/snapshot-max-age</code>.
+    <code>0</code> switches the deletion off. GA versions are never deleted.
+  </p>
+  <p>
+    The cleanup runs on its own every hour (<code>CLEANUP_INTERVAL_SECS</code>).
+    <code>POST /admin/cleanup/snapshots</code> runs it now and answers the number of deleted
+    snapshots as <code>deleted</code>.
+  </p>
+  <p>
+    Setting the window and running the cleanup both need the permission
+    <code>manage_settings</code>, which the admin role holds.
+  </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/settings/snapshot-max-age \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" -d '{"days":30}'
 curl -s -X POST $SANSHAIN/admin/cleanup/snapshots \
@@ -217,9 +365,28 @@ curl -s -X POST $SANSHAIN/admin/cleanup/snapshots \
 <h2 id="delete-a-version">Delete a version</h2>
 <div class="recipe">
   <p>
-    Not in the story. The audited escape hatch for administrators and the Producer's maintainers;
-    the answer lists the Consumers that pinned it, whose pins now dangle until the number is
-    re-provided. Check them first with <code>…/dependents</code>.
+    Not in the story. Deleting is the only way to remove a GA version, a version that can otherwise
+    never change. It frees the number, so the Producer can publish that number again.
+  </p>
+  <p>
+    It needs <code>manage_producers</code> (the admin role) or a maintainer assignment for the
+    Producer. The audit log records it as <code>DELETE_VERSION</code>.
+  </p>
+  <ol>
+    <li>
+      List the Consumers pinned to the version (whose builds download endpoints at exactly this
+      version) with <code>GET …/dependents</code>. Move them to
+      another version first where you can.
+    </li>
+    <li>
+      Delete the version with <code>DELETE /admin/producers/{name}/versions/{api_type}/{version}</code>;
+      <code>{api_type}</code> is <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>.
+      The answer names the version and the Consumers that were still pinned to it.
+    </li>
+  </ol>
+  <p>
+    A Consumer still pinned to the deleted version gets <code>404</code> on its next download until
+    the Producer publishes that number again.
   </p>
   <pre><code>curl -s "$SANSHAIN/admin/producers/payments/versions/openapi/2.1.0/dependents" -H "Authorization: Bearer $SESSION"
 curl -s -X DELETE $SANSHAIN/admin/producers/payments/versions/openapi/2.1.0 -H "Authorization: Bearer $SESSION"</code></pre>
@@ -237,7 +404,16 @@ curl -s -X DELETE $SANSHAIN/admin/producers/payments/versions/openapi/2.1.0 -H "
 <h2 id="download-a-database-snapshot">Download a database snapshot (SQLite)</h2>
 <div class="recipe">
   <p>
-    The one administrative route that takes a <code>full</code> API token, so a CronJob can call it.
+    On SQLite, <code>GET /admin/backup/sqlite</code> downloads a consistent copy of the whole
+    database while Sanshain runs. It is made for a scheduled backup job to call.
+  </p>
+  <p>
+    It needs <code>run_destructive_operations</code>, which the admin role holds.
+  </p>
+  <p>
+    It is the one <code>/admin/…</code> route that also takes an API token, so that a CronJob can
+    call it. The token must have the scope <code>full</code>; a <code>read_only</code> token gets
+    <code>403</code>.
   </p>
   <pre><code>curl -fsS -H "Authorization: Bearer $SANSHAIN_TOKEN" -o sanshain-backup.db "$SANSHAIN/admin/backup/sqlite"</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-8">story, step 8</a>)</p>
@@ -252,8 +428,14 @@ curl -s -X DELETE $SANSHAIN/admin/producers/payments/versions/openapi/2.1.0 -H "
 <h2 id="configure-openid-connect">Configure OpenID Connect</h2>
 <div class="recipe">
   <p>
-    API only in 2.6.0. Send <code>"client_secret": "****"</code> to keep the stored secret on a
-    later edit.
+    <code>PUT /admin/auth-config</code> switches sign-in to your OpenID Connect provider and stores
+    the provider's settings. It needs the permission <code>manage_auth_config</code>, which the admin role
+    holds. The OIDC form on the admin
+    page, Sign-in tab, does the same.
+  </p>
+  <p>
+    <code>GET /admin/auth-config</code> shows the stored client secret as <code>****</code>. Send
+    <code>"client_secret": "****"</code> on a later edit to keep the stored secret.
   </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-3">story, step 3</a>)</p>
   <pre class="evidence" data-evidence="operator/03-oidc-configure.http"></pre>
@@ -266,8 +448,16 @@ curl -s -X DELETE $SANSHAIN/admin/producers/payments/versions/openapi/2.1.0 -H "
 <h2 id="read-the-audit-log">Read the audit log</h2>
 <div class="recipe">
   <p>
-    The newest entries (<code>limit</code> up to 200);
-    <code>/admin/observability/audit-logs/export</code> is the whole log.
+    The audit log records who did what: every publish, download, catalog push and administrative action. Reading
+    it needs <code>view_audit</code>.
+  </p>
+  <p>
+    <code>GET /admin/observability/audit-logs</code> answers the newest entries: 100 by default,
+    at most 200 with <code>limit</code>.
+  </p>
+  <p>
+    <code>/admin/observability/audit-logs/export</code> answers the newest 1000 entries as a CSV
+    file.
   </p>
   <pre><code>curl -s "$SANSHAIN/admin/observability/audit-logs?limit=12" -H "Authorization: Bearer $SESSION"</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-9">story, step 9</a>)</p>
@@ -282,11 +472,18 @@ curl -s -X DELETE $SANSHAIN/admin/producers/payments/versions/openapi/2.1.0 -H "
 
 <h2 id="scrape-the-metrics">Scrape the metrics</h2>
 <div class="recipe">
-  <p>Unauthenticated by default, always at <code>/metrics</code>.</p>
+  <p>
+    <code>/metrics</code> answers Prometheus metrics in the text format. Sanshain's own metrics start
+    with <code>sanshain_</code>.
+  </p>
+  <p>
+    <code>/metrics</code> takes no authentication, and no setting changes that. Restrict it at the ingress when
+    the instance is reachable from outside.
+  </p>
   <pre><code>curl -s $SANSHAIN/metrics | grep '^sanshain_'</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-10">story, step 10</a>)</p>
   <pre class="evidence" data-evidence="operator/10-metrics.txt"></pre>
   <p><a href="observability.html#prometheus-metrics">Observability: Prometheus metrics</a></p>
 </div>
 
-<p class="checked">Recorded against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>
