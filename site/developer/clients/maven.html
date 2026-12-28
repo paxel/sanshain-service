@@ -171,9 +171,11 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     type, version, method and path. Their order, comments, whitespace, <code>outputDirectory</code>
     and <code>format</code> do not change it. In a build that declares itself the main branch's
     (<code>SANSHAIN_TRUNK=true</code>) or a release's (<code>SANSHAIN_TAG=&lt;name&gt;</code>, see
-    <a href="#stability-and-streams">Stability and streams</a>) Sanshain uses it to number the
-    different download lists of the calling service: each new list gets the next number, 1, 2, …,
-    its <a href="../sanshain-yaml.html#require-set-versions">require-set version</a>. A
+    <a href="#stability-and-streams">Stability and streams</a>) Sanshain uses it to number,
+    per downloading service, each different set of endpoints that service's <code>requires</code>
+    list names: the first set it sees gets 1, the next different one 2, and so on, and a set it has
+    seen before keeps its number. That number is the set's
+    <a href="../sanshain-yaml.html#require-set-versions">require-set version</a>. A
     <code>requires</code> section that lists no endpoint sends no hash.
   </li>
   <li>
@@ -248,22 +250,23 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     <a href="#stability-and-streams">Stability and streams</a>).
   </li>
   <li>
-    What <code>mvn sanshain:compatibility</code> writes to the build log, per spec: first the line
-    <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
-    &lt;stability&gt;)</code>, then Sanshain's report on the spec. The report lines are logged as
-    info lines when Sanshain would accept the spec and as error lines when it would refuse it. In
-    them, producer is the
-    uploading service's name, apiType is openapi, asyncapi or proto, stability is snapshot (work in
-    progress) or ga (release), impact is how big the change is (none, patch, minor or major), and a
-    proposal is Sanshain's suggestion for shipping a broken OpenAPI endpoint without breaking its
-    users: keep the old one, deprecated, and put the change on a new path. The report lines always
-    come in this order:
+    For each spec, <code>mvn sanshain:compatibility</code> logs two things: a
+    <code>Checking</code> line, then the report the Sanshain server sends back, as lines in a fixed
+    order. The report's log level is the verdict: info lines when Sanshain would accept the
+    spec, error lines when it would refuse it. The check itself stores nothing on the server. The
+    first line is <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
+    &lt;stability&gt;)</code>. The report lines always come in this order: (1)
     <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;apiType&gt;, &lt;stability&gt;)
-    from &lt;file&gt;: accepted</code> (or <code>refused (&lt;rule&gt;)</code>);
-    <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code> when an
-    older version, one Sanshain already holds, was compared; Sanshain's message; <code>Proposed version: &lt;version&gt;</code>;
-    the explanation; one line per break, <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>;
-    and for OpenAPI each proposal's text and YAML as Sanshain sent them.
+    from &lt;file&gt;: accepted</code> (or <code>refused (&lt;rule&gt;)</code>); (2)
+    <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code>, when an
+    older version Sanshain already holds was compared; (3) Sanshain's message; (4)
+    <code>Proposed version: &lt;version&gt;</code>; (5) the explanation; (6) one line per break,
+    <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>; (7) for OpenAPI, each proposal's
+    text and YAML as Sanshain sent them. In these lines, producer is the uploading service's name,
+    apiType is openapi, asyncapi or proto, stability is snapshot (work in progress) or ga
+    (release), impact is how big the change is (none, patch, minor or major), and a proposal is
+    Sanshain's suggestion for shipping a broken OpenAPI endpoint without breaking its users: keep
+    the old one, deprecated, and put the change on a new path.
   </li>
   <li>
     After all specs are reported, a refused spec fails the build (exit code 1) with
@@ -970,8 +973,10 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   <li>
     A build that sets both the trunk switch (<code>SANSHAIN_TRUNK=true</code>, used by main-branch
     builds) and a tag (<code>SANSHAIN_TAG</code>, used by release builds) is recorded in neither of
-    the two records those switches feed: not in Sanshain's record of what the main branch's builds
-    use, and not in the release's sanshain-branch. The plugin warns
+    the two records those switches feed. Sanshain keeps a record of which service provides and
+    uses which API version: the trunk switch files a build's calls under the main branch's part of
+    that record, and the tag files them under the copy of that record Sanshain keeps for the
+    named release. A build with both lands in neither. The plugin warns
     <code>trunk and tag are mutually exclusive - this build is recorded in neither</code> and sends
     its calls without the trunk flag and without the tag. With strict mode on
     (<code>-Dsanshain.strict=true</code>, which turns warnings into failures) the build fails before
@@ -979,16 +984,20 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   </li>
   <li>
     <code>autoGa: true</code> in <code>sanshain.yaml</code> makes an upload GA (a release that can
-    no longer change) when the build sets <code>SANSHAIN_TRUNK=true</code> (or
-    <code>-Dsanshain.trunk=true</code>) or a tag (<code>SANSHAIN_TAG=&lt;name&gt;</code> or
-    <code>-Dsanshain.tag=&lt;name&gt;</code>). A build that sets both still
-    counts, so with <code>autoGa: true</code> its upload is GA.
+    no longer change) when the build declares a stream, that is, tells Sanshain whose build it is:
+    the main branch's, with the trunk switch (<code>SANSHAIN_TRUNK=true</code> or
+    <code>-Dsanshain.trunk=true</code>), or a release's, with a tag
+    (<code>SANSHAIN_TAG=&lt;name&gt;</code> or <code>-Dsanshain.tag=&lt;name&gt;</code>, where the
+    name is the release's name in Sanshain, not a git tag). A build that sets both still counts as
+    declaring a stream, so with <code>autoGa: true</code> its upload is GA.
   </li>
   <li>
     A retire (a <code>provides</code> entry with <code>retired: true</code>, which tells Sanshain the
-    service no longer offers that API type) uploads no spec. So the call carries no stability value
-    (neither snapshot nor GA) and no stream (neither the trunk flag of main-branch builds nor a
-    tag). Versions uploaded before stay in Sanshain.
+    service no longer offers that API type) uploads no spec. So the call carries none of the
+    settings that describe an uploaded spec: no stability value (whether the upload is a snapshot,
+    which can still change, or GA, a fixed release) and no stream (whether the build is the main
+    branch's, with the trunk flag, or a release's, with a tag). Versions uploaded before stay in
+    Sanshain.
   </li>
 </ul>
 
@@ -1508,13 +1517,13 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     replaced by just that part.
   </li>
   <li>
-    Combining merges a spec split over several files into one document: the plugin copies the
-    content of each file a <code>$ref</code> points to into that document. References that start
-    with <code>#</code>, <code>http://</code> or <code>https://</code> are left exactly as written:
-    combining neither copies their target in nor changes them. A
-    <code>#/…</code> reference written inside a referenced file, whose content combining copied into
-    the one uploaded document, is therefore looked up in that uploaded document, not in the file it
-    was written in.
+    Combining merges a spec split over several files into one document, the one the Maven plugin
+    then uploads to Sanshain: the plugin copies the content of each file a <code>$ref</code> points
+    to into that merged document. References that start with <code>#</code>, <code>http://</code>
+    or <code>https://</code> are left exactly as written: combining neither copies their target in
+    nor changes them. So a <code>#/…</code> reference written inside a referenced file is not
+    rewritten either; once that file's content sits in the merged document, the reference is
+    looked up in the merged document, not in the file it was written in.
   </li>
   <li>
     In proto, every <code>import "x.proto";</code> (also <code>public</code> and
@@ -1711,11 +1720,13 @@ mvn verify                      # runs the goals bound to initialize</code></pre
 </p>
 <p>
   In <code>sanshain.yaml</code>, the Sanshain plugin's own configuration file (not the
-  openapi-generator configuration), a <code>requires</code> entry can set <code>outputFile</code>
-  (Sanshain plugin 2.8.0 or later). It then writes
+  openapi-generator configuration), an item of the <code>requires</code> list (one service whose
+  endpoints the build downloads, with its download folder <code>outputDirectory</code>) can set
+  <code>outputFile</code> (Sanshain plugin 2.8.0 or later). The plugin then writes the download to
   <code>&lt;outputDirectory&gt;/&lt;outputFile&gt;</code>, for a single endpoint and for a bundle
   (one file holding several endpoints) alike. The file name then no longer changes when you add an
-  endpoint, so <code>inputSpec</code> needs no change.
+  endpoint, so openapi-generator's <code>inputSpec</code>, the file it generates code from, needs
+  no change.
 </p>
 <p>
   A <code>304</code> answer (unchanged) leaves the file untouched, so the generator sees the same
