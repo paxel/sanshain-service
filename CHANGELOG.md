@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The configuration page is rewritten for operators and checked against the code: the CA directory also serves OIDC and webhooks, a stored Dev mode starts as Local without `ALLOW_INSECURE_DEV_MODE`, the OpenTelemetry protocol, traces endpoint and compression variables have no effect, an `https` or scheme-less OTLP endpoint stops the start, and the settings table lists every runtime setting ([san-1114](https://github.com/paxel/sanshain-service/issues/261)).
 - The Operator chapter's start page says what Sanshain is for someone who runs it, lists all eleven chapters and says what each is for and who needs it ([san-1112](https://github.com/paxel/sanshain-service/issues/259)).
 - The operator recipes are rewritten for operators and checked against the code: a password change ends only the session it was made in and the other sessions stay valid until they expire, the audit export holds the newest 1000 entries, `/metrics` is always open, OIDC has its own form, and a redelivery keeps the attempt count ([san-1123](https://github.com/paxel/sanshain-service/issues/270)).
+- The administration page is rewritten for operators and checked against the code: the admin page needs an admin permission or a Producer to maintain, Webhooks and Provide a Spec are hidden without their permissions, nuke database keeps the settings, the groups and the audit log, and the audit action list is complete ([san-1117](https://github.com/paxel/sanshain-service/issues/264)).
 
 ---
 
