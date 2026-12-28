@@ -8,7 +8,7 @@
 <dl class="glossary">
   <dt id="sanshain" data-terms="Sanshain">Sanshain</dt>
   <dd>
-    The registry itself: the server that stores, splits and distributes API specifications. Where a
+    The registry itself: the server that stores the API specifications services publish and hands each service only the endpoints it calls. Where a
     longer name is needed, <em>Sanshain Service</em>.
   </dd>
 
@@ -21,21 +21,19 @@
 
   <dt id="consumer" data-terms="Consumer|Consumers|consumer|consumers">Consumer</dt>
   <dd>
-    A system that requires endpoints from a Producer and is recorded as depending on them. Named by
+    A service that fetches the endpoints it calls from another service's published API spec, and is recorded as depending on them. Named by
     <code>consumername</code>.
   </dd>
 
-  <dt id="system" data-terms="system|systems|System|Systems|!operating system|!file system|!build system|!CI system|!CI systems">System</dt>
+  <dt id="system" data-terms="system|systems|System|Systems|!retired system|!retired systems|!operating system|!file system|!build system|!CI system|!CI systems">System</dt>
   <dd>
-    A Producer or Consumer seen as one thing: the <code>serviceName</code> of a
-    <code>sanshain.yaml</code>. The catalog push and the node panel speak of systems because they do
+    One service as Sanshain, the server where services publish and download API specs, knows it: named by the <code>serviceName</code> field of its <code>sanshain.yaml</code> configuration file, whether it publishes its spec, downloads parts of others' specs, or both. The catalog push and the node panel speak of systems because they do
     not care which role the build plays.
   </dd>
 
   <dt id="tooling" data-terms="tooling|Tooling">Tooling (client)</dt>
   <dd>
-    Software that speaks HTTP to Sanshain on a Producer's or Consumer's behalf: the Maven plugin,
-    the cargo subcommand, the Go, JavaScript and Conan clients, or plain <code>curl</code>. Tooling
+    The software a build uses to talk to Sanshain, the server where services publish and download API specs: the Maven plugin (Java), the cargo subcommand (Rust), the Go, JavaScript and Conan (C/C++) clients, or plain <code>curl</code>. Tooling
     acts <em>for</em> a system; it is never a domain entity itself.
   </dd>
 
@@ -60,18 +58,17 @@
 
   <dt id="releaser" data-terms="releaser|releasers|Releaser">Releaser</dt>
   <dd>
-    The role that holds <code>release_ga</code>: publishing a GA version, retiring an API type (a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec) and cutting a sanshain-branch need it. The admin role and root, the account named in the configuration, hold every permission, this one included.
+    The role, granted by administrators, to publish final (GA) versions, withdraw a service's OpenAPI, AsyncAPI or gRPC spec, and start a sanshain-branch: a release's own server-side record (not a git branch) of which services call which endpoints. It holds the permission <code>release_ga</code>; retiring an API type means a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec. The admin role and root, the account named in the configuration, hold every permission, this one included.
   </dd>
 
   <dt id="maintainer" data-terms="maintainer|maintainers|Maintainer">Maintainer</dt>
   <dd>
-    An actor responsible for a named set of Producers, with powers over those and no others: delete one of their versions, retire one of their API types (stop offering it), manage their webhooks. A user who holds <code>manage_roles</code> (an admin or a user manager) assigns it per Producer and can take it back.
+    An account in charge of some Producers (services that publish API specs), with powers over those alone: delete one of their versions, declare they no longer publish one spec type (OpenAPI, AsyncAPI, gRPC), manage their webhooks. A user who holds <code>manage_roles</code> (an admin or a user manager) assigns it per Producer and can take it back.
   </dd>
 
   <dt id="product" data-terms="Product|Products">Product</dt>
   <dd>
-    A named envelope of systems that together make up something a company ships, what a Helm
-    umbrella chart deploys for example. Defined from outside: a system never knows which Products it
+    A named group of systems that together make up something a company ships, listed by hand or read from a Helm umbrella chart (a chart that only pulls in other services' charts). Defined from outside: a system never knows which Products it
     is in, and one system may be in many. A Product collects its members and passes no power over
     them.
   </dd>
@@ -158,8 +155,7 @@
 
   <dt id="breaking-change" data-terms="breaking change|breaking changes|Breaking change|Breaking changes">Breaking change</dt>
   <dd>
-    A change that Sanshain's compatibility check, run on every provide, finds when it compares a spec with an earlier one of the same line: a removed
-    endpoint, parameter, property, message or rpc, a type change, a new required field. A snapshot or GA version that is breaking relative to the highest GA below it must raise the major number in the spec's own version, above the major of that GA (snapshots since 2.22.0); otherwise the provide is refused with <code>409 breaking_without_major</code>.
+    A change to an API spec that can break the services calling it: a removed endpoint, parameter, property, message or rpc, a changed type, a new required field. Sanshain's compatibility check finds it on every publish (provide), comparing the spec with an earlier version of the same Producer and API type. A snapshot or GA version that is breaking relative to the highest GA below it must raise the major number in the spec's own version, above the major of that GA (snapshots since 2.22.0); otherwise the provide is refused with <code>409 breaking_without_major</code>.
   </dd>
 
   <dt id="deprecation">Deprecation</dt>
@@ -171,8 +167,9 @@
 
   <dt id="retire" data-terms="retire|retires|retired|retiring|Retire|Retiring">Retire API type</dt>
   <dd>
-    A provide call with <code>retired: true</code> and no body: the Producer no longer provides that
-    API type. It clears the type's capability tag, closes its trunk pins and releases its message
+    A request with <code>retired: true</code> and no spec, sent to Sanshain (the server where
+    services publish and download API specs), by which a service stops offering its OpenAPI, AsyncAPI
+    or gRPC spec; published versions stay. It clears the type's capability tag, closes its trunk pins and releases its message
     contracts; versions and existing pins stay. Needs the releaser role or a maintainer grant. Not
     to be confused with <a href="#retire-system">Retire system</a>.
   </dd>
@@ -202,8 +199,8 @@
 <dl class="glossary">
   <dt id="provide" data-terms="provide|provides|Provide">Provide</dt>
   <dd>
-    A Producer's submission of a complete spec for one version of one API type, with a declared
-    stability (<code>POST /provide</code>, <code>/provide/asyncapi</code>,
+    A request in which a service uploads its complete API spec for one version to the server, marked
+    as a snapshot (a draft it may still overwrite) or a final GA (general availability) version that never changes (<code>POST /provide</code>, <code>/provide/asyncapi</code>,
     <code>/provide/grpc</code>). Because it is complete, an endpoint absent from it is absent from
     that version's API.
   </dd>
@@ -217,21 +214,19 @@
 
   <dt id="require" data-terms="require|Require">Require</dt>
   <dd>
-    A Consumer's request for specific endpoints at its pin (<code>GET /require</code>,
-    <code>/require/asyncapi</code>, <code>/require/grpc</code>). A successful require also records
+    A request a service's build sends to download, from another service's published API spec, only the endpoints it calls, at the exact version it names (its pin). The calls are <code>GET /require</code>, <code>/require/asyncapi</code> and <code>/require/grpc</code>. A successful require also records
     the dependency; a failed one records nothing.
   </dd>
 
   <dt id="bundle" data-terms="bundle|bundles|Bundle|!trust bundle|!CA bundle|!bundle of|!bundles of">Bundle</dt>
   <dd>
-    <code>POST /require-bundle</code>: several endpoints of one Producer at one pin, answered as a
-    single merged document with one copy of each shared schema. If any endpoint is absent the whole
+    One request that fetches several endpoints of the same service's spec at one exact version, answered as a single merged document with one copy of each shared schema. The call is <code>POST /require-bundle</code>. If any endpoint is absent the whole
     bundle fails and names the missing ones.
   </dd>
 
   <dt id="pin" data-terms="pin|pins|Pin|Pins">Pin</dt>
   <dd>
-    A Consumer's exact version choice for one dependency, written in its own configuration. No
+    The exact version of another service's API spec that a service names in its own configuration and downloads endpoints from, such as 2.3.1, never a range or <code>latest</code>. No
     ranges, no <code>latest</code>, no default: what a Consumer builds against changes only when
     someone edits the pin.
   </dd>
@@ -263,8 +258,7 @@
 
   <dt id="dry-run" data-terms="dry run|dry runs|Dry run|Dry runs">Dry run</dt>
   <dd>
-    <code>dry_run: true</code> on a provide, require or bundle: the full validation runs and nothing
-    is stored, not even the Producer. Made for pull-request pipelines.
+    A test call: publishing an API spec (OpenAPI, AsyncAPI or proto), or downloading endpoints from another service's spec, with <code>dry_run: true</code> runs every check the real call would and stores nothing. It works on a provide, require or bundle, and not even a new Producer is recorded. Made for pull-request pipelines.
   </dd>
 
   <dt id="idempotent-no-op" data-terms="no-op|no-ops">Idempotent no-op</dt>
@@ -289,9 +283,9 @@
 
   <dt id="strict-mode" data-terms="strict mode|Strict mode">Strict mode</dt>
   <dd>
-    A client setting (<code>strict: true</code> in <code>sanshain.yaml</code> or the client's flag):
-    missing configuration and any <code>Sanshain-Warning</code> fail the build instead of printing a
-    warning.
+    An opt-in switch, off by default, of the tool a build uses to upload and download specs (<code>strict: true</code> in
+    <code>sanshain.yaml</code>, or a flag): missing configuration or any warning header
+    (<code>Sanshain-Warning</code>) from the server fails the build instead of being printed.
   </dd>
 
   <dt id="message-contract" data-terms="message contract|message contracts|Message contract|Message contracts">Message contract (AsyncAPI)</dt>
@@ -319,7 +313,7 @@
 <dl class="glossary">
   <dt id="dependency-graph" data-terms="dependency graph|dependency graphs|Dependency graph">Dependency graph</dt>
   <dd>
-    What Sanshain knows about who pins which version of which endpoint, drawn as a live SVG on
+    The map of which services call which endpoints of which other services, at which versions, drawn as a live SVG on
     <code>/graph.html</code> and answered as JSON by <code>GET /report</code>.
   </dd>
 
@@ -343,26 +337,24 @@
 
   <dt id="stream" data-terms="stream|streams|Stream|Streams">Stream</dt>
   <dd>
-    Where a build belongs: plain calls record dev activity, <code>trunk: true</code> marks the trunk
-    stream, <code>tag: "&lt;branch&gt;"</code> marks a sanshain-branch. Streams never change version
+    The kind of build a request that publishes or downloads a spec says it comes from: an ordinary build, the CI of the default branch (trunk), or a release or hotfix pipeline (tag). Plain calls record dev activity, <code>trunk: true</code> marks the trunk stream, <code>tag: "&lt;branch&gt;"</code> marks a sanshain-branch. Streams never change version
     rules or what is served; they only decide which graph records the call.
   </dd>
 
   <dt id="dev-graph" data-terms="dev graph|Dev graph">Dev graph</dt>
   <dd>
-    The default view: everything ever provided or required, snapshots included, thinned by the
-    dependency window (<code>dependency_max_age_days</code>, default 30).
+    The map of which services call which endpoints as every build recorded it in the last 30 days, builds of every branch and unreleased versions included. It is the default view; the 30 days are the setting <code>dependency_max_age_days</code>.
   </dd>
 
   <dt id="trunk" data-terms="trunk|Trunk">Trunk</dt>
   <dd>
-    The stream of your default-branch CI. A trunk provide stamps the version as "trunk's current
+    The flag (<code>trunk: true</code>) a pipeline sets on the uploads and downloads of API specs that the CI of a default branch (the trunk) makes, so the server records them as that branch's current map of which services call which endpoints. A trunk provide stamps the version as "trunk's current
     version"; a trunk require maintains the main graph's pin set, last write per endpoint wins.
   </dd>
 
   <dt id="main-graph" data-terms="main graph|Main graph">Main graph</dt>
   <dd>
-    The trunk stream's view: every Producer at its trunk version, edges from trunk pins. What trunk
+    The map of which services call which endpoints, taken from the latest build of each default branch: what that build fetched from other services' API specs, and the version of its own spec it published. It is the trunk stream's view: every Producer at its trunk version, edges from trunk pins. What trunk
     <em>is</em>, deterministic after every trunk build.
   </dd>
 
@@ -374,14 +366,13 @@
 
   <dt id="sanshain-branch" data-terms="sanshain-branch|sanshain-branches|Sanshain-branch|Sanshain-branches|Sanshain branch|Sanshain branches|sanshain branch|sanshain branches">Sanshain-branch</dt>
   <dd>
-    A named copy of a graph at a chosen instant: the release cut. Created by a releaser from the main graph or from another branch. After the cut it is kept apart: only builds whose tag names it change it, and nothing else does. It can be compared with the main graph or other branches. <code>main</code>,
+    A named copy of the dependency map (which services call which endpoints), kept by the Sanshain server for one release (not a git branch): a releaser makes it when cutting the release, then only that release's builds change it. Creating it is the release cut: a releaser copies the main graph, or another branch, as it was at a chosen instant. After the cut it is kept apart: only builds whose tag names it change it, and nothing else does. It can be compared with the main graph or other branches. <code>main</code>,
     <code>dev</code> and <code>trunk</code> cannot be used as branch names.
   </dd>
 
   <dt id="tag" data-terms="tag|Tag|!git tag|!git tags|!capability tag|!capability tags|!image tag|!Docker tag|!Backstage tag|!Backstage tags|!tag chips|!release tag">Tag</dt>
   <dd>
-    The <code>tag</code> parameter of a provide, require or bundle: the call updates the named
-    sanshain-branch instead of trunk. Branches are never auto-created; an unknown tag records the
+    The release name a build sends with each request (the <code>tag</code> parameter), so the request updates that release's own copy of the dependency map (which services call which endpoints) instead of the default branch's. It is the <code>tag</code> parameter of a provide, require or bundle. Branches are never auto-created; an unknown tag records the
     call in the dev graph only and answers a <code>Sanshain-Warning</code>.
   </dd>
 
@@ -390,7 +381,7 @@
     Creating a sanshain-branch, on the graph page (Create branch here) or with <code>POST /admin/branches</code>. It takes a name, optionally a source branch (without one, the main graph) and an <code>as_of</code> instant (an RFC 3339 time such as <code>2026-12-01T00:00:00Z</code>; without one, now). The copy shows the graph as it stood at that instant, because every change is kept with its date; so a releaser who forgot to cut on release day can make that branch later, as it was then.
   </dd>
 
-  <dt id="timeline" data-terms="timeline|Timeline">Timeline</dt>
+  <dt id="timeline" data-terms="timeline|Timeline|!audit timeline|!Audit timeline">Timeline</dt>
   <dd>
     Trunk and branch writes are append-only, so the main graph and every branch can be rendered as
     they were at any past instant. The slider's ticks are the instants the graph changed within the
