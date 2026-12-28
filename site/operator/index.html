@@ -1,8 +1,23 @@
-<!-- page: title="Operator track" track="operator" order=0 summary="For the administrator running Sanshain: deployment, configuration, authentication, roles, administration, webhooks, backup and restore, observability, troubleshooting." -->
+<!-- page: title="Operator track" track="operator" order=0 summary="For the person who runs a Sanshain instance: deployment, configuration, sign-in, roles and permissions, administration, webhooks, backup and restore, observability, troubleshooting, a recorded first day and recipes." -->
 <p class="lede">
-  Nine chapters for the person who runs the instance: how to deploy it, every variable it reads, who
-  may log in and what they may do, what expires on its own, what it sends out, how to back it up and
-  watch it, and what every error message means. They assume
+  Sanshain is a registry for API specifications. The builds of your development teams publish their
+  services' OpenAPI, AsyncAPI and gRPC specs to it. They also fetch from it the endpoints they call
+  in other teams' specs.
+</p>
+
+<p>
+  These eleven chapters are for the person who runs Sanshain. They cover installing it, configuring
+  it, signing people in, granting rights, the data only an administrator handles, the messages it
+  sends out, backups, monitoring and its error messages.
+</p>
+
+<p>
+  Sanshain runs as one container that listens on port 3000. It keeps all its data in one database,
+  SQLite or PostgreSQL.
+</p>
+
+<p>
+  How Sanshain models specs, versions and dependencies is in
   <a href="../start/concepts.html">Concepts</a>.
 </p>
 
@@ -12,8 +27,10 @@
       <p class="eyebrow">Chapter 1</p>
       <p class="card-title">Deployment</p>
       <p>
-        The image, Docker and Compose, Kustomize, the Helm chart, SQLite or PostgreSQL, scaling,
-        upgrades, verifying a release.
+        How to run Sanshain: the container image, Docker and Compose, Kubernetes with Kustomize or
+        the Helm chart, and the choice between SQLite and PostgreSQL. Why it runs as exactly one
+        instance, its health probes, upgrades with their database migrations, and how to verify a
+        release's signature and SBOM. For whoever installs or upgrades the instance.
       </p>
     </a>
   </li>
@@ -22,8 +39,11 @@
       <p class="eyebrow">Chapter 2</p>
       <p class="card-title">Configuration</p>
       <p>
-        Every environment variable with its default, root users, caches, CA certificates, the
-        settings in the database.
+        Every environment variable Sanshain reads, with its default, and what happens when a value
+        is invalid. The accounts that configuration makes administrators, the key that encrypts the
+        passwords Sanshain stores for other servers, caches, extra CA certificates, logging, and the
+        settings an administrator changes at runtime in the database. For looking up a variable or
+        a setting.
       </p>
     </a>
   </li>
@@ -32,8 +52,11 @@
       <p class="eyebrow">Chapter 3</p>
       <p class="card-title">Authentication</p>
       <p>
-        The modes, local accounts and approval, LDAP and Active Directory, OpenID Connect, developer
-        mode.
+        How people sign in to the web pages. The five sign-in modes: Off for maintenance, local
+        accounts with registration and approval, LDAP and Active Directory, OpenID Connect, and a
+        developer mode for local testing. Service accounts for builds, which never sign in and send
+        an API token instead. Also what keeps you from locking yourself out. For whoever connects
+        Sanshain to the company's sign-in.
       </p>
     </a>
   </li>
@@ -42,7 +65,11 @@
       <p class="eyebrow">Chapter 4</p>
       <p class="card-title">Roles and permissions</p>
       <p>
-        The eleven permissions, the six roles, maintainers, groups from the directory, token scopes.
+        Who may do what: the eleven permissions and the six roles that bundle them. Maintainers,
+        who hold rights over only the services assigned to them. Product Maintainers, who keep the
+        member list of one Product, a named group of services such as the parts of one umbrella Helm
+        chart. Groups read from your directory, and what the two API token scopes, full and
+        read-only, allow. For whoever grants rights.
       </p>
     </a>
   </li>
@@ -51,8 +78,10 @@
       <p class="eyebrow">Chapter 5</p>
       <p class="card-title">Administration</p>
       <p>
-        Producers, versions and Consumers, sanshain-branches, retention and cleanup, settings, the
-        audit log, the Danger Zone.
+        The admin page and the data only an administrator handles: deleting a published version,
+        retiring a service, and the record of which service calls which, saved for each release. What Sanshain deletes on its own and after how
+        many days, the settings, the audit log of every change, and the resets that wipe data for
+        good. For the day-to-day upkeep of an instance.
       </p>
     </a>
   </li>
@@ -61,8 +90,10 @@
       <p class="eyebrow">Chapter 6</p>
       <p class="card-title">Webhooks</p>
       <p>
-        Hooks in three scopes, the events and their bodies, the signature, the allow-list, the
-        outbox and its retries.
+        The signed HTTP POSTs Sanshain sends when it records a change or refuses a spec: hooks for
+        every service, for one service, or for the services one service calls; the events and their
+        bodies; Slack and Teams formats; how to verify the signature; the list of allowed receiver
+        hosts; and the retries. For whoever connects Sanshain to chat or automation.
       </p>
     </a>
   </li>
@@ -70,7 +101,11 @@
     <a class="card" href="backup.html">
       <p class="eyebrow">Chapter 7</p>
       <p class="card-title">Backup and restore</p>
-      <p>The SQLite snapshot and its CronJob, pg_dump, retention, restoring either engine.</p>
+      <p>
+        What the one database holds, how to copy it (over HTTP for SQLite, with
+        <code>pg_dump</code> for PostgreSQL, either one as a Helm CronJob), and how to put a copy
+        back. For whoever is responsible for not losing the data.
+      </p>
     </a>
   </li>
   <li>
@@ -78,7 +113,9 @@
       <p class="eyebrow">Chapter 8</p>
       <p class="card-title">Observability</p>
       <p>
-        Every metric by name, traces over OTLP, the log filters, the observability page, the probes.
+        The four ways to watch Sanshain: every Prometheus metric by name, traces over OTLP, the log
+        and its filters, and the health, readiness and version probes. Also the observability page
+        in the browser, and what to alert on. For whoever monitors the instance.
       </p>
     </a>
   </li>
@@ -86,7 +123,11 @@
     <a class="card" href="troubleshooting.html">
       <p class="eyebrow">Chapter 9</p>
       <p class="card-title">Troubleshooting</p>
-      <p>Every message the service answers or logs, quoted, with cause and fix.</p>
+      <p>
+        Every message Sanshain answers or logs, quoted as it appears, each with its cause and fix:
+        startup, the database, sign-in and tokens, LDAP and OIDC, webhooks, backup, and the
+        refusals developers' builds meet when they publish a spec or fetch endpoints. For pasting an error into the page search.
+      </p>
     </a>
   </li>
   <li>
@@ -94,8 +135,10 @@
       <p class="eyebrow">Chapter 10</p>
       <p class="card-title">An operator's story</p>
       <p>
-        From the Helm install to a restored snapshot: first login, OIDC, roles and a maintainer, a
-        tested webhook with its signature, retention, backup, audit log and metrics, recorded.
+        The first day of one instance in ten steps, each with the requests and answers recorded
+        against version 2.11.0: the Helm install, the first sign-in, OpenID Connect, a colleague
+        with a role, a tested webhook, the retention period after which unused data is deleted, a backup and its restore, the audit log and the
+        metrics. For a first read before the reference chapters.
       </p>
     </a>
   </li>
@@ -104,18 +147,23 @@
       <p class="eyebrow">Chapter 11</p>
       <p class="card-title">Operator recipes</p>
       <p>
-        Single tasks with the command and the answer: rotate a webhook secret, redeliver, delete a
-        version, approve a user, grant a role, download a snapshot.
+        Seventeen single administrative tasks, one section each, such as approving a user, granting
+        a role, rotating a webhook secret, deleting a version or downloading a database copy. Each
+        section gives who may do it, the curl command, the answer and where to read more. For an
+        operator with one job to do.
       </p>
     </a>
   </li>
 </ul>
 
 <p>
-  The complete administrative surface with the permission of every route is the generated
-  <a href="../reference/maintenance.html">Maintenance API</a>; the architecture is in the
-  <a href="../reference/architecture.html">Reference</a>. The operator walkthrough, recorded against
-  2.6.0, is <a href="story.html">An operator's story</a>.
+  Every administrative route, with the permission it requires, is in the generated
+  <a href="../reference/maintenance.html">Maintenance API</a> reference.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p>
+  How Sanshain is built, its parts and the decisions behind them, is in the
+  <a href="../reference/architecture.html">Architecture</a> reference.
+</p>
+
+<p class="checked">Checked against v2.25.3.</p>

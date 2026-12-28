@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The deployment page is rewritten for operators and checked against the chart and the image: the examples name 2.25.3, the chart names its data claim `<release>-sanshain-data`, an empty `DATABASE_URL` puts the database outside the volume, and `helm uninstall` deletes the data claim ([san-1113](https://github.com/paxel/sanshain-service/issues/260)).
 - The webhooks page is rewritten for operators and checked against the code: `provide.rejected` also reports `snapshot_owned` and `system_retired` and is never sent for a Producer Sanshain does not know yet, `version.published` carries the version annotations, the User-Agent names the running version, and changing only a filter or sending a test writes no audit entry ([san-1118](https://github.com/paxel/sanshain-service/issues/265)).
 - The configuration page is rewritten for operators and checked against the code: the CA directory also serves OIDC and webhooks, a stored Dev mode starts as Local without `ALLOW_INSECURE_DEV_MODE`, the OpenTelemetry protocol, traces endpoint and compression variables have no effect, an `https` or scheme-less OTLP endpoint stops the start, and the settings table lists every runtime setting ([san-1114](https://github.com/paxel/sanshain-service/issues/261)).
+- The Operator chapter's start page says what Sanshain is for someone who runs it, lists all eleven chapters and says what each is for and who needs it ([san-1112](https://github.com/paxel/sanshain-service/issues/259)).
 
 ---
 
