@@ -1,23 +1,7 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.1 to 2.25.2, sorted by who notices it: what to know before the upgrade, and the reworked Start chapter." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.2 to 2.25.3, sorted by who notices it: what to know before the upgrade, and the reworked Developer chapter." -->
 <p class="lede">
-  2.25.2 changes only the documentation: <a href="getting-started.html">Getting started</a>, <a href="concepts.html">Concepts</a> and the <a href="glossary.html">Glossary</a> are reworked for developers and architects. This page is the short version of the <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted by who notices a change.
+  2.25.3 changes only the documentation: the <a href="../developer/index.html">Developer chapter</a> is reworked for developers and architects. This page is the short version of the <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
-<p>Nothing to prepare. The service behaves exactly as 2.25.1; only the documentation changed.</p>
-
-<h2>For developers and architects</h2>
-<ul>
-  <li>
-    <a href="getting-started.html">Getting started</a>, the twenty-minute path from a fresh
-    container to a first dependency, is rewritten: each step says what it gets you, and the admin page tabs and the developer-mode safety gate are described as 2.25.2 behaves. Developer mode lets anyone call Sanshain without an API token, so it starts only with <code>ALLOW_INSECURE_DEV_MODE=true</code> set, and is meant for a local trial. Without that setting the service starts with its API switched off. The service already behaved this way before 2.25.2; only the page was behind.
-  </li>
-  <li>
-    <a href="concepts.html">Concepts</a>, the core model on one page, is rewritten: every term is
-    explained where it first stands, and each section names the switch, file or page that does
-    the thing.
-  </li>
-  <li>
-    The <a href="glossary.html">Glossary</a> is checked against 2.25.2: out-of-date entries are corrected. For example: a snapshot can be replaced only by the user who last provided it; a read-only API token is refused when a build publishes a spec or fetches an endpoint; and the AI assistant endpoint (MCP) offers eleven tools, not eight. The service already behaved this way before 2.25.2; only the Glossary was behind.
-  </li>
-</ul>
+<p>Nothing to prepare. The service behaves exactly as 2.25.2; only the documentation changed.</p>
