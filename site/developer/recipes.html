@@ -318,7 +318,10 @@
   </p>
   <p>
     By hand, it is one <code>PUT</code> with the file's text in <code>catalog_info_yaml</code>.
-    The name in the path is the service; Sanshain reads the Component of that name in the file.
+    The name in the path is the service; Sanshain reads the Component (Backstage's entry for one
+    service) of that name in the file, ignoring case. When the file holds no such Component, the push
+    still answers <code>200</code>, with <code>"recorded": false</code> and a warning, and
+    Sanshain keeps what the service pushed before.
     <code>"trunk": true</code> marks the push as one from your main branch's build: Sanshain then
     also updates the main graph, the record of what your main branches' builds use. Without it, the
     push lands only in the dev graph, the record of every build. Sanshain takes the flag as sent, so
@@ -396,7 +399,9 @@
     <code>kind</code> is what the pattern's <code>kind</code> group matched, and
     <code>target</code> what its <code>target</code> group matched (the branch it merges into;
     <code>null</code> when the pattern has no such group). Here <code>"maintenance": true</code> comes from the kind <code>release</code>; by default the kinds
-    <code>bugfix</code> and <code>hotfix</code> set it too. It means a build on that branch gets patch proposals. <code>target</code> does not change it.
+    <code>bugfix</code> and <code>hotfix</code> set it too. It means a build on that branch gets patch proposals: when Sanshain refuses a version the build
+    publishes from that branch, the version it proposes instead is the next patch (2.6.1 after
+    2.6.0), not the next minor; a breaking change still gets a new major. <code>target</code> does not change it.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/settings/branch-rules/test \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
@@ -433,7 +438,8 @@ x-sanshain-upgrade: 1.11.0</code></pre>
     Record which API versions a product release contains, from the Helm pipeline of its umbrella
     chart. In Sanshain, a Product is a named group of services; the umbrella
     <code>Chart.yaml</code> lists them. After the chart is published, push the chart and the
-    release's values file. Use a <code>full</code> API token of a maintainer of the Product, or of a
+    release's values file. Use a <code>full</code> API token of a <span data-no-term>maintainer</span> of the Product (a
+    user or group named responsible for that Product), or of a
     user with the <code>manage_producers</code> permission (an administrator grants it). When the chart's version is the Product's highest by semantic versioning, the push also sets the
     Product's members from the chart: <code>added</code> and <code>removed</code> list the changes,
     and <code>skipped</code> lists chart dependencies that name no service Sanshain knows. A push of
