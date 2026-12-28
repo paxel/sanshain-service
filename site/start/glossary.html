@@ -6,40 +6,40 @@
 
 <h2>Who is who</h2>
 <dl class="glossary">
-  <dt id="sanshain">Sanshain</dt>
+  <dt id="sanshain" data-terms="Sanshain">Sanshain</dt>
   <dd>
     The registry itself: the server that stores, splits and distributes API specifications. Where a
     longer name is needed, <em>Sanshain Service</em>.
   </dd>
 
-  <dt id="producer">Producer</dt>
+  <dt id="producer" data-terms="Producer|Producers|producer|producers">Producer</dt>
   <dd>
     A system that publishes an API spec to Sanshain. On the wire it is named by
     <code>producername</code>. A role, not an entity type: one system is usually a Producer and a
     Consumer at once.
   </dd>
 
-  <dt id="consumer">Consumer</dt>
+  <dt id="consumer" data-terms="Consumer|Consumers|consumer|consumers">Consumer</dt>
   <dd>
     A system that requires endpoints from a Producer and is recorded as depending on them. Named by
     <code>consumername</code>.
   </dd>
 
-  <dt id="system">System</dt>
+  <dt id="system" data-terms="system|systems|System|Systems|!operating system|!file system|!build system|!CI system|!CI systems">System</dt>
   <dd>
     A Producer or Consumer seen as one thing: the <code>serviceName</code> of a
     <code>sanshain.yaml</code>. The catalog push and the node panel speak of systems because they do
     not care which role the build plays.
   </dd>
 
-  <dt id="tooling">Tooling (client)</dt>
+  <dt id="tooling" data-terms="tooling|Tooling">Tooling (client)</dt>
   <dd>
     Software that speaks HTTP to Sanshain on a Producer's or Consumer's behalf: the Maven plugin,
     the cargo subcommand, the Go, JavaScript and Conan clients, or plain <code>curl</code>. Tooling
     acts <em>for</em> a system; it is never a domain entity itself.
   </dd>
 
-  <dt id="actor">Actor</dt>
+  <dt id="actor" data-terms="actor|actors">Actor</dt>
   <dd>
     The authenticated caller behind a request, as the audit log records it. A version's "provided
     by" is the actor of its last provide, except that a byte-identical promotion keeps the
@@ -52,23 +52,23 @@
     <code>releaser</code>, ...). The set of roles is part of the product.
   </dd>
 
-  <dt id="permission">Permission</dt>
+  <dt id="permission" data-terms="permission|permissions">Permission</dt>
   <dd>
     One thing an actor may do; what every authorisation check tests. For example
     <code>release_ga</code> is the permission that publishing a GA version needs.
   </dd>
 
-  <dt id="releaser">Releaser</dt>
+  <dt id="releaser" data-terms="releaser|releasers|Releaser">Releaser</dt>
   <dd>
     The role that holds <code>release_ga</code>: publishing a GA version, retiring an API type (a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec) and cutting a sanshain-branch need it. The admin role and root, the account named in the configuration, hold every permission, this one included.
   </dd>
 
-  <dt id="maintainer">Maintainer</dt>
+  <dt id="maintainer" data-terms="maintainer|maintainers|Maintainer">Maintainer</dt>
   <dd>
     An actor responsible for a named set of Producers, with powers over those and no others: delete one of their versions, retire one of their API types (stop offering it), manage their webhooks. A user who holds <code>manage_roles</code> (an admin or a user manager) assigns it per Producer and can take it back.
   </dd>
 
-  <dt id="product">Product</dt>
+  <dt id="product" data-terms="Product|Products">Product</dt>
   <dd>
     A named envelope of systems that together make up something a company ships, what a Helm
     umbrella chart deploys for example. Defined from outside: a system never knows which Products it
@@ -76,13 +76,13 @@
     them.
   </dd>
 
-  <dt id="product-maintainer">Product Maintainer</dt>
+  <dt id="product-maintainer" data-terms="Product Maintainer|Product Maintainers|Product maintainer|Product maintainers">Product Maintainer</dt>
   <dd>
     An actor responsible for one Product's member list, adding and removing its systems, and nothing
     else. Holds no power over the member systems; that stays with their own maintainers.
   </dd>
 
-  <dt id="root">Root</dt>
+  <dt id="root" data-terms="root user|root users|root account|root accounts">Root</dt>
   <dd>
     An account whose authority comes from configuration rather than from stored grants, so it cannot
     be revoked from inside Sanshain. <code>SANSHAIN_ROOT_USERS</code>, when set, alone names the
@@ -97,7 +97,7 @@
     switch of Local mode, off by default.
   </dd>
 
-  <dt id="service-account">Service account</dt>
+  <dt id="service-account" data-terms="service account|service accounts|Service account|Service accounts">Service account</dt>
   <dd>
     An account an administrator creates for automation, such as <code>jenkins</code>. It has no
     password and never signs in; holders of <code>manage_users</code> issue, see and revoke its API
@@ -115,19 +115,19 @@
     <code>2.1</code> are accepted and stored as <code>2.0.0</code> and <code>2.1.0</code>.
   </dd>
 
-  <dt id="version-line">Version line</dt>
+  <dt id="version-line" data-terms="version line|version lines|Version line">Version line</dt>
   <dd>
     The ordered set of versions one Producer has published for one API type. Diffing, compatibility
     checks and cleanup happen within a single line; a Producer's OpenAPI and proto lines evolve
     independently.
   </dd>
 
-  <dt id="stability">Stability</dt>
+  <dt id="stability" data-terms="stability|Stability">Stability</dt>
   <dd>
     Which of exactly two states a stored version is in, snapshot or GA. Declared by the caller on every provide. The client decides it by its <em>ga switch</em>: <code>SANSHAIN_GA=true</code> in every client, <code>--ga</code> on a command line, <code>-Dsanshain.ga=true</code> in Maven. CI sets it on release pipelines; without it a provide stores a snapshot. Sanshain never decides it.
   </dd>
 
-  <dt id="snapshot">Snapshot</dt>
+  <dt id="snapshot" data-terms="snapshot|snapshots|Snapshot|Snapshots">Snapshot</dt>
   <dd>
     A version that may still change. The user who last provided it, signed in or through any of their own API tokens, may provide the same number
     again with new content, which replaces it; anyone else's different content is refused with
@@ -136,27 +136,27 @@
     replacement is audited.  It is deleted once no one has provided or required it for the <a href="#snapshot-expiry">snapshot window</a>, 30 days by default, counted from the last provide or require.
   </dd>
 
-  <dt id="ga">GA</dt>
+  <dt id="ga" data-terms="GA">GA</dt>
   <dd>
     A version in its immutable state. Re-providing identical content is a no-op; different content
     is rejected with a proposed next version. A GA permanently claims its number: no snapshot may
     ever exist for it again, and cleanup never removes it.
   </dd>
 
-  <dt id="promotion">Promotion</dt>
+  <dt id="promotion" data-terms="promotion|Promotion">Promotion</dt>
   <dd>
     The GA provide of a number that existed as a snapshot. The entry becomes GA in place and the
     snapshot content is gone. The response says <code>"promoted": true</code>.
   </dd>
 
-  <dt id="proposed-version">Proposed version</dt>
+  <dt id="proposed-version" data-terms="proposed version|proposed versions|Proposed version">Proposed version</dt>
   <dd>
     The <code>proposed_version</code> field of a <code>409</code> that refused a provide: one minor
     above the highest version of the same major, or, for a breaking change, the highest major of
     the line plus one. Never a patch. Set it in the spec file and republish.
   </dd>
 
-  <dt id="breaking-change">Breaking change</dt>
+  <dt id="breaking-change" data-terms="breaking change|breaking changes|Breaking change|Breaking changes">Breaking change</dt>
   <dd>
     A change that Sanshain's compatibility check, run on every provide, finds when it compares a spec with an earlier one of the same line: a removed
     endpoint, parameter, property, message or rpc, a type change, a new required field. A snapshot or GA version that is breaking relative to the highest GA below it must raise the major number in the spec's own version, above the major of that GA (snapshots since 2.22.0); otherwise the provide is refused with <code>409 breaking_without_major</code>.
@@ -169,7 +169,7 @@
     that was deprecated in the previous GA is not breaking.
   </dd>
 
-  <dt id="retire">Retire API type</dt>
+  <dt id="retire" data-terms="retire|retires|retired|retiring|Retire|Retiring">Retire API type</dt>
   <dd>
     A provide call with <code>retired: true</code> and no body: the Producer no longer provides that
     API type. It clears the type's capability tag, closes its trunk pins and releases its message
@@ -177,7 +177,7 @@
     to be confused with <a href="#retire-system">Retire system</a>.
   </dd>
 
-  <dt id="retire-system">Retire system</dt>
+  <dt id="retire-system" data-terms="retire a system|retired system|retired systems|retiring a system|Retire system|Retiring a system">Retire system</dt>
   <dd>
     An administrator's act on a whole system, both roles: it answers calls that change nothing,
     refuses every change with <code>409 system_retired</code>, and hides the system from the graph
@@ -185,7 +185,7 @@
     (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
   </dd>
 
-  <dt id="snapshot-expiry">Snapshot expiry</dt>
+  <dt id="snapshot-expiry" data-terms="snapshot expiry|Snapshot expiry">Snapshot expiry</dt>
   <dd>
     A snapshot that is neither provided nor required for <code>snapshot_max_age_days</code> (default
     30, <code>0</code> disables) is cleaned up. Use keeps it alive. GA never expires.
@@ -200,7 +200,7 @@
 
 <h2>Publishing and requiring</h2>
 <dl class="glossary">
-  <dt id="provide">Provide</dt>
+  <dt id="provide" data-terms="provide|provides|Provide">Provide</dt>
   <dd>
     A Producer's submission of a complete spec for one version of one API type, with a declared
     stability (<code>POST /provide</code>, <code>/provide/asyncapi</code>,
@@ -208,28 +208,28 @@
     that version's API.
   </dd>
 
-  <dt id="snippet">Snippet</dt>
+  <dt id="snippet" data-terms="snippet|snippets|Snippet|Snippets">Snippet</dt>
   <dd>
     The part of a spec Sanshain cuts out for one endpoint: one OpenAPI operation with the schemas it
     references and what the spec says around it (security, the path's parameters, its tags), one AsyncAPI channel with its messages, one proto service with one rpc and the
     messages it needs.
   </dd>
 
-  <dt id="require">Require</dt>
+  <dt id="require" data-terms="require|Require">Require</dt>
   <dd>
     A Consumer's request for specific endpoints at its pin (<code>GET /require</code>,
     <code>/require/asyncapi</code>, <code>/require/grpc</code>). A successful require also records
     the dependency; a failed one records nothing.
   </dd>
 
-  <dt id="bundle">Bundle</dt>
+  <dt id="bundle" data-terms="bundle|bundles|Bundle|!trust bundle|!CA bundle|!bundle of|!bundles of">Bundle</dt>
   <dd>
     <code>POST /require-bundle</code>: several endpoints of one Producer at one pin, answered as a
     single merged document with one copy of each shared schema. If any endpoint is absent the whole
     bundle fails and names the missing ones.
   </dd>
 
-  <dt id="pin">Pin</dt>
+  <dt id="pin" data-terms="pin|pins|Pin|Pins">Pin</dt>
   <dd>
     A Consumer's exact version choice for one dependency, written in its own configuration. No
     ranges, no <code>latest</code>, no default: what a Consumer builds against changes only when
@@ -261,54 +261,54 @@
     stability, does not exist. A configuration error on the Consumer's side, answered immediately.
   </dd>
 
-  <dt id="dry-run">Dry run</dt>
+  <dt id="dry-run" data-terms="dry run|dry runs|Dry run|Dry runs">Dry run</dt>
   <dd>
     <code>dry_run: true</code> on a provide, require or bundle: the full validation runs and nothing
     is stored, not even the Producer. Made for pull-request pipelines.
   </dd>
 
-  <dt id="idempotent-no-op">Idempotent no-op</dt>
+  <dt id="idempotent-no-op" data-terms="no-op|no-ops">Idempotent no-op</dt>
   <dd>
     Re-providing byte-identical content (after line endings are normalised to LF and a leading BOM
     is removed) stores nothing and answers <code>changes</code> all zero. CI re-runs never fight.
   </dd>
 
-  <dt id="etag">ETag</dt>
+  <dt id="etag" data-terms="ETag|ETags">ETag</dt>
   <dd>
     Every require answer carries an <code>ETag</code>; sending it back as
     <code>If-None-Match</code> yields <code>304 Not Modified</code> when the content is unchanged. A
     GA pin never changes; a snapshot pin can, and the ETag is what detects it.
   </dd>
 
-  <dt id="sanshain-warning">Sanshain-Warning</dt>
+  <dt id="sanshain-warning" data-terms="Sanshain-Warning">Sanshain-Warning</dt>
   <dd>
     A response header, one line per warning, on a call that succeeded but could not be recorded the
     way it was declared: an unknown tag, trunk and tag together, a catalog push that recorded
     nothing. Clients print it and fail on it only in strict mode.
   </dd>
 
-  <dt id="strict-mode">Strict mode</dt>
+  <dt id="strict-mode" data-terms="strict mode|Strict mode">Strict mode</dt>
   <dd>
     A client setting (<code>strict: true</code> in <code>sanshain.yaml</code> or the client's flag):
     missing configuration and any <code>Sanshain-Warning</code> fail the build instead of printing a
     warning.
   </dd>
 
-  <dt id="message-contract">Message contract (AsyncAPI)</dt>
+  <dt id="message-contract" data-terms="message contract|message contracts|Message contract|Message contracts">Message contract (AsyncAPI)</dt>
   <dd>
     On a GA provide, every named <code>publish</code> message registers a contract keyed by channel
     and message name, owned by the first Producer to publish it. The owner may widen it; another
     Producer may co-publish only an identical payload schema.
   </dd>
 
-  <dt id="harvested-subscription">Harvested subscription</dt>
+  <dt id="harvested-subscription" data-terms="harvested subscription|harvested subscriptions|Harvested subscription">Harvested subscription</dt>
   <dd>
     An AsyncAPI <code>subscribe</code> (2.x) or <code>receive</code> (3.x) operation in a provided
     document becomes a version-less consumer edge in the graph, resolved against the channel's
     message contract. No hand-written require is needed for it.
   </dd>
 
-  <dt id="validator">Validator</dt>
+  <dt id="validator" data-terms="validator|Validator">Validator</dt>
   <dd>
     <code>POST /validate</code> and the form on the landing page: the provide-side checks (version
     extraction, splitting) on any document, without authentication and without storing anything.
@@ -317,7 +317,7 @@
 
 <h2>The graph</h2>
 <dl class="glossary">
-  <dt id="dependency-graph">Dependency graph</dt>
+  <dt id="dependency-graph" data-terms="dependency graph|dependency graphs|Dependency graph">Dependency graph</dt>
   <dd>
     What Sanshain knows about who pins which version of which endpoint, drawn as a live SVG on
     <code>/graph.html</code> and answered as JSON by <code>GET /report</code>.
@@ -329,7 +329,7 @@
     changes nothing about what is served.
   </dd>
 
-  <dt id="snapshot-pinned">Snapshot-pinned</dt>
+  <dt id="snapshot-pinned" data-terms="snapshot-pinned|Snapshot-pinned">Snapshot-pinned</dt>
   <dd>
     A dependency served from a snapshot because its pin has no GA. It flags building against
     overwritable content; such a pin may even be ahead of the latest GA.
@@ -341,77 +341,77 @@
     <code>superseded by X ga</code>, and a pin to it counts as outdated.
   </dd>
 
-  <dt id="stream">Stream</dt>
+  <dt id="stream" data-terms="stream|streams|Stream|Streams">Stream</dt>
   <dd>
     Where a build belongs: plain calls record dev activity, <code>trunk: true</code> marks the trunk
     stream, <code>tag: "&lt;branch&gt;"</code> marks a sanshain-branch. Streams never change version
     rules or what is served; they only decide which graph records the call.
   </dd>
 
-  <dt id="dev-graph">Dev graph</dt>
+  <dt id="dev-graph" data-terms="dev graph|Dev graph">Dev graph</dt>
   <dd>
     The default view: everything ever provided or required, snapshots included, thinned by the
     dependency window (<code>dependency_max_age_days</code>, default 30).
   </dd>
 
-  <dt id="trunk">Trunk</dt>
+  <dt id="trunk" data-terms="trunk|Trunk">Trunk</dt>
   <dd>
     The stream of your default-branch CI. A trunk provide stamps the version as "trunk's current
     version"; a trunk require maintains the main graph's pin set, last write per endpoint wins.
   </dd>
 
-  <dt id="main-graph">Main graph</dt>
+  <dt id="main-graph" data-terms="main graph|Main graph">Main graph</dt>
   <dd>
     The trunk stream's view: every Producer at its trunk version, edges from trunk pins. What trunk
     <em>is</em>, deterministic after every trunk build.
   </dd>
 
-  <dt id="trunk-ttl">Trunk TTL</dt>
+  <dt id="trunk-ttl" data-terms="trunk TTL|Trunk TTL">Trunk TTL</dt>
   <dd>
     Trunk entries not refreshed within <code>trunk_max_age_days</code> (default 90) leave the main
     graph; they are highlighted as stale once they pass half the window. History keeps them.
   </dd>
 
-  <dt id="sanshain-branch">Sanshain-branch</dt>
+  <dt id="sanshain-branch" data-terms="sanshain-branch|sanshain-branches|Sanshain-branch|Sanshain-branches|Sanshain branch|Sanshain branches|sanshain branch|sanshain branches">Sanshain-branch</dt>
   <dd>
     A named copy of a graph at a chosen instant: the release cut. Created by a releaser from the main graph or from another branch. After the cut it is kept apart: only builds whose tag names it change it, and nothing else does. It can be compared with the main graph or other branches. <code>main</code>,
     <code>dev</code> and <code>trunk</code> cannot be used as branch names.
   </dd>
 
-  <dt id="tag">Tag</dt>
+  <dt id="tag" data-terms="tag|Tag|!git tag|!git tags|!capability tag|!capability tags|!image tag|!Docker tag|!Backstage tag|!Backstage tags|!tag chips|!release tag">Tag</dt>
   <dd>
     The <code>tag</code> parameter of a provide, require or bundle: the call updates the named
     sanshain-branch instead of trunk. Branches are never auto-created; an unknown tag records the
     call in the dev graph only and answers a <code>Sanshain-Warning</code>.
   </dd>
 
-  <dt id="release-cut">Release cut</dt>
+  <dt id="release-cut" data-terms="release cut|release cuts|Release cut">Release cut</dt>
   <dd>
     Creating a sanshain-branch, on the graph page (Create branch here) or with <code>POST /admin/branches</code>. It takes a name, optionally a source branch (without one, the main graph) and an <code>as_of</code> instant (an RFC 3339 time such as <code>2026-12-01T00:00:00Z</code>; without one, now). The copy shows the graph as it stood at that instant, because every change is kept with its date; so a releaser who forgot to cut on release day can make that branch later, as it was then.
   </dd>
 
-  <dt id="timeline">Timeline</dt>
+  <dt id="timeline" data-terms="timeline|Timeline">Timeline</dt>
   <dd>
     Trunk and branch writes are append-only, so the main graph and every branch can be rendered as
     they were at any past instant. The slider's ticks are the instants the graph changed within the
     chosen range of days.
   </dd>
 
-  <dt id="peripheral-resource">Peripheral resource</dt>
+  <dt id="peripheral-resource" data-terms="peripheral resource|peripheral resources|Peripheral resource|periphery">Peripheral resource</dt>
   <dd>
     Something outside Sanshain a system depends on (a database, bucket, queue), known only by its
     Backstage ref <code>resource:&lt;namespace&gt;/&lt;name&gt;</code> from the system's own
     <code>catalog-info.yaml</code>. One node per ref, shared by every system that names it.
   </dd>
 
-  <dt id="catalog-push">Catalog push</dt>
+  <dt id="catalog-push" data-terms="catalog push|catalog pushes|Catalog push">Catalog push</dt>
   <dd>
     <code>PUT /catalog/{systemname}</code> with the system's Backstage
     <code>catalog-info.yaml</code>, once per build. Sanshain reads the Component named like the
     system and of it the periphery and the catalog context; everything else is ignored.
   </dd>
 
-  <dt id="missing-component">Missing component</dt>
+  <dt id="missing-component" data-terms="missing component|missing components|Missing component|Missing components">Missing component</dt>
   <dd>
     A <code>component:</code> ref in a system's <code>dependsOn</code> that names no Producer and no
     Consumer: drawn as a dashed node with an edge from the depending system, so a dependency the
@@ -419,7 +419,7 @@
     provides or requires.
   </dd>
 
-  <dt id="origin">Origin</dt>
+  <dt id="origin" data-terms="origin|Origin|!origin remote">Origin</dt>
   <dd>
     What the build that provided a version said about why: its build URL, the pull or merge request
     behind it (<code>change_url</code>), the ticket ids it closes, one line of intent and the git
@@ -428,7 +428,7 @@
     one. References, never content: the ticket itself stays in the tracker.
   </dd>
 
-  <dt id="annotation">Annotation</dt>
+  <dt id="annotation" data-terms="annotation|annotations|Annotation|Annotations">Annotation</dt>
   <dd>
     A named entry the project declares in <code>sanshain.yaml</code> and the build fills in, such as
     a link to the requirements page or the CI job. <code>scope: version</code> stays with the
@@ -437,7 +437,7 @@
     <a href="../developer/sanshain-yaml.html#annotations">Annotations</a>.
   </dd>
 
-  <dt id="catalog-context">Catalog context</dt>
+  <dt id="catalog-context" data-terms="catalog context|Catalog context">Catalog context</dt>
   <dd>
     What the catalog push records besides the periphery: the system's owner, description, source
     location, links and tags. Shown on the graph's node panel and on the Producer and Consumer
@@ -445,14 +445,14 @@
     system, not tracked per stream.
   </dd>
 
-  <dt id="report-scope">Report scope</dt>
+  <dt id="report-scope" data-terms="report scope|Report scope">Report scope</dt>
   <dd>
     <code>?scope=dev</code> (default), <code>main[@instant]</code> or
     <code>&lt;branch&gt;[@instant]</code> on <code>/report</code> and its variants: which graph a
     report describes.
   </dd>
 
-  <dt id="audit">Audit timeline</dt>
+  <dt id="audit" data-terms="audit log|audit timeline|Audit timeline|audit trail">Audit timeline</dt>
   <dd>
     The log of every provide, require and administrative action, with a diff viewer and filters by
     date, action, service and stream. For holders of the <code>view_audit</code> permission: the
@@ -462,24 +462,24 @@
 
 <h2>Credentials and integrations</h2>
 <dl class="glossary">
-  <dt id="session">Session</dt>
+  <dt id="session" data-terms="session|sessions|Session">Session</dt>
   <dd>
     A person's sign-in: what <code>POST /auth/login</code> answers and what the web UI sends with every request, a token that expires after 7 days. A session can create API tokens; an API token cannot. A token created this way keeps its own expiry and outlives the session.
   </dd>
 
-  <dt id="api-token">API token</dt>
+  <dt id="api-token" data-terms="API token|API tokens">API token</dt>
   <dd>
     A long-lived credential (<code>san_</code> + 64 hex characters) owned by one user, created on the account page or with <code>POST /auth/tokens</code>, shown once, with a mandatory expiry. What
     CI, scripts and AI clients send as <code>Authorization: Bearer</code>.
   </dd>
 
-  <dt id="scope">Token scope</dt>
+  <dt id="scope" data-terms="token scope|token scopes|Token scope">Token scope</dt>
   <dd>
     Decided when a token is created, fixed afterwards. <code>full</code> may do everything its
     owner may; <code>read_only</code> may read reports, versions, the web UI's live update stream (server-sent events, <code>/api/sse/updates</code>) and the MCP endpoint, whose tools only read whatever the token. It is refused with <code>403</code> on the three calls a build makes: publishing a spec (provide), fetching an endpoint's snippet (require) and pushing a catalog file. No API token, whatever its scope, can make the administrative changes of the web UI; those need a signed-in session.
   </dd>
 
-  <dt id="webhook">Webhook</dt>
+  <dt id="webhook" data-terms="webhook|webhooks|Webhook|Webhooks">Webhook</dt>
   <dd>
     A signed <code>POST</code> Sanshain sends to a registered URL for every fact it records and
     every provide it rejects: <code>version.published</code>, <code>provide.rejected</code>,
@@ -488,7 +488,7 @@
     Consumer on their pages.
   </dd>
 
-  <dt id="mcp">MCP</dt>
+  <dt id="mcp" data-terms="MCP">MCP</dt>
   <dd>
     The Model Context Protocol endpoint <code>POST /mcp</code>: eleven read-only tools that let an AI
     assistant list and describe services, find an endpoint, read a spec, walk the graph, diff two versions,
@@ -496,7 +496,7 @@
     project (the setup guide and a drafted <code>sanshain.yaml</code>). API tokens only, sent as <code>Authorization: Bearer</code>; 60 calls per minute per token, 64 KiB per answer.
   </dd>
 
-  <dt id="dev-mode">Developer mode</dt>
+  <dt id="dev-mode" data-terms="developer mode|Developer mode|dev mode">Developer mode</dt>
   <dd>
     An auth mode for a laptop: publishing specs, fetching endpoints, catalog pushes and the AI assistant endpoint (MCP) work without a token, and only
     administrators sign in. It needs both the mode and the

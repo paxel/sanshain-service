@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.25.3]
 
+### Added
+
+- Every documentation page explains the glossary terms it uses: the first use of a term in each section has a dotted underline, shows the term's one-sentence definition on hover and opens the glossary entry on click ([san-1111](https://github.com/paxel/sanshain-service/issues/258)).
+
 ### Changed
 
 - The Developer chapter's start page lists all eleven chapters, the Renovate page included, says what each is for and who reads it, and gives the MCP endpoint its eleven tools; What's new names the facts the chapter corrected ([san-1094](https://github.com/paxel/sanshain-service/issues/241)).

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { escapeHtml } from "./site/html.js";
 import { contractPages } from "./site/reference.js";
 import { arc42Page } from "./site/arc42.js";
+import { markTerms, parseGlossary } from "./site/glossary-terms.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -877,6 +878,8 @@ export function collectPages({
   const pages = loadPages(srcDir);
   if (!pages.some((p) => p.url === "index.html")) throw new Error(`${srcDir}: no index.html`);
   for (const page of pages) page.body = inlineEvidence(page.body, evidenceDir, page.url);
+  // Only authored pages: the generated references and the architecture page keep their text.
+  markGlossaryTerms(pages);
   for (const generated of contractPages(contracts, {
     repoUrl: REPO_URL,
     usageUrl: "api-usage.html",
@@ -896,6 +899,24 @@ export function collectPages({
   sortPages(pages);
   for (const page of pages) rejectRootRelativeLinks(page);
   return pages;
+}
+
+/** The page whose `dt`s define the terms; it is never marked itself. */
+export const GLOSSARY_URL = "start/glossary.html";
+
+/**
+ * Marks glossary terms on every authored page but the glossary (san-1111). A
+ * site without a glossary page is left as it is.
+ * @param {Page[]} pages
+ */
+function markGlossaryTerms(pages) {
+  const glossary = pages.find((p) => p.url === GLOSSARY_URL);
+  if (!glossary) return;
+  const terms = parseGlossary(glossary.body);
+  for (const page of pages) {
+    if (page === glossary) continue;
+    page.body = markTerms(page.body, terms, `${relPrefix(page.url)}${GLOSSARY_URL}`);
+  }
 }
 
 /**
