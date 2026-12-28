@@ -1,17 +1,30 @@
-<!-- page: title="Clients" track="developer" order=3 summary="The official clients, one per ecosystem: Maven, cargo, Go, JavaScript with its GitHub Action, Conan. Install, commands, the ga switch, streams and strict mode, with a link to each client's complete page." -->
+<!-- page: title="Clients" track="developer" order=3 summary="The five official clients, one per build tool: Maven, cargo, Go, npm with its GitHub Action, Conan. How each is installed and called, what they all do the same way, and a link to each client's complete page." -->
 <p class="lede">
-  Builds do not call <code>curl</code>. Each client reads
-  <a href="sanshain-yaml.html"><code>sanshain.yaml</code></a>
-  and speaks the same contract; what differs is how it is installed and invoked. This chapter gives
-  the shape of each one; each client's own page has every option with the client version it arrived
-  in, the precedence, caching, strict mode and best effort, the failure modes and CI recipes:
+  Sanshain is a service that stores the API specifications of your services: OpenAPI, AsyncAPI and
+  gRPC/proto. A client is the plugin or command line in your build that talks to Sanshain, so the
+  build never writes <code>curl</code> calls. There is one official client per build tool: Maven,
+  cargo (Rust), Go, npm (JavaScript) and Conan (C, C++).
+</p>
+<p>
+  Every client reads the same file,
+  <a href="sanshain-yaml.html"><code>sanshain.yaml</code></a> in the project root, and makes the
+  same calls. A provide publishes the complete spec of a Producer, a service that offers an API. A
+  require downloads only the endpoints a Consumer, a service that calls that API, uses, each at the
+  exact version the file names.
+</p>
+<p>
+  This page shows how each client is installed and called, and what all five do the same way. Every
+  option, with the client version it arrived in, is on each client's own page:
   <a href="clients/maven.html">Maven</a>, <a href="clients/rust.html">Rust</a>,
   <a href="clients/go.html">Go</a>, <a href="clients/javascript.html">JavaScript</a>,
   <a href="clients/conan.html">Conan</a>.
 </p>
 
-
 <h2>The clients at a glance</h2>
+<p>
+  The table names each client, its current version, the line that installs it, and the command that
+  runs a provide and a require.
+</p>
 <table id="clients">
   <thead>
     <tr>
@@ -69,107 +82,209 @@
   </tbody>
 </table>
 <p>
-  The build tool is the name the MCP tool
-  <a href="mcp.html#setting-a-system-up"><code>setup_guide</code></a> takes. Its answers come from
-  the same facts as this table, and a test keeps the two equal.
+  The first column is also the value an AI assistant passes to
+  <a href="mcp.html#setting-a-system-up"><code>setup_guide</code></a
+  >, the tool of Sanshain's MCP server that tells it how to set a project up. Its answers come from
+  the same data as this table. A test in the Sanshain repository keeps the two equal.
 </p>
 
 <h2>What every client has in common</h2>
+<p>
+  The five clients, the build plugins and command lines that talk to Sanshain, differ in how you
+  install and call them. What they do, and the variables they read, are the same:
+</p>
 <ul>
   <li>
-    <strong>Compatibility</strong>: every client speaks Sanshain Service 2.x (the Rust client is
-    versioned on its own and is at 4.x). The catalog push and <code>format: openapi</code> need
-    Sanshain Service 2.4.0 or later, the origin of a provide 2.9.0 or later, annotations 2.13.0 or
-    later, the git branch and the require-set hash 2.18.0 or later (an older service refuses them;
-    the client warns and sends the call again without them), the compatibility command 2.22.0 or
-    later (an older service has no report: the client warns once and exits 0); everything else
-    works with any 2.x service.
+    <strong>Five commands</strong>, each a separate build step: <code>provide</code> publishes the
+    project's specs, <code>require</code> downloads the endpoints it uses,
+    <code>catalog</code> sends its <code>catalog-info.yaml</code> (the file in which Backstage, a
+    developer portal, describes a service), <code>compatibility</code> checks what a provide would
+    break, and <code>upgrade</code> moves the exact versions the project fetches to newer ones.
   </li>
-  <li><strong>Three commands</strong>: provide, require, catalog, each a separate step.</li>
+  <li>
+    <strong>Upgrade</strong>: the <code>upgrade</code> command rewrites the versions in
+    <code>sanshain.yaml</code> to the newest ones in which none of the endpoints the project uses
+    breaks. It keeps the file's comments and commits nothing. It arrived in Maven 2.7.0,
+    cargo-sanshain 4.2.0, sanshain-go 2.8.0, sanshain (npm) 2.9.0 and sanshain-conan 2.7.0.
+  </li>
+  <li>
+    <strong>Service version</strong>: every client works with Sanshain Service 2.x. The Rust client
+    numbers its own releases on its own and is at 4.x.
+  </li>
+  <li>
+    <strong>Features that need a newer service</strong>: the catalog push and
+    <code>format: openapi</code> need Sanshain Service 2.4.0; the origin (the build and pull-request
+    links a published version carries) 2.9.0; annotations (name and value labels from
+    <code>sanshain.yaml</code>) 2.13.0; the git branch and the require-set hash (a hash that numbers
+    each set of versions a project fetches) 2.18.0; <code>upgrade</code> 2.20.0;
+    <code>compatibility</code> 2.22.0. Everything else works with any 2.x service.
+    <code>GET /version</code> on the service shows its version.
+  </li>
+  <li>
+    <strong>An older service</strong>: a service older than a field (the origin, annotations, git
+    branch or require-set hash of the item above) refuses the call. The client then prints a warning
+    and sends the call again without that field. The <code>compatibility</code> command prints one
+    warning and exits 0.
+  </li>
   <li>
     <strong>The compatibility command</strong> (Maven 2.9.0, cargo-sanshain 4.4.0, sanshain-go
-    2.10.0, sanshain 2.11.0, sanshain-conan 2.9.0) asks
-    <a href="compatibility.html#report"><code>POST /compatibility-report</code></a> for every spec a
-    provide would send, with the stability the provide would have, and prints each report: whether
-    Sanshain would accept it, what breaks against which GA, and for OpenAPI the proposals. It
-    provides nothing and fails the build when a spec would be refused; best effort, also
-    <code>bestEffort: true</code> in <code>sanshain.yaml</code>, turns that into a warning. A
-    provide refused with <code>breaking_without_major</code> or <code>immutable_ga</code> prints
-    the same report after the error.
+    2.10.0, sanshain 2.11.0, sanshain-conan 2.9.0) asks Sanshain whether it would accept each spec
+    that the project's next provide, the upload of its own specs, would send. It stores nothing. It
+    prints one report per spec: accepted or not, what breaks against which released version, and for
+    OpenAPI a proposal that keeps the old endpoint. Sanshain answers it at
+    <a href="compatibility.html#report"><code>POST /compatibility-report</code></a
+    >.
   </li>
   <li>
-    <strong>The ga switch</strong>: every provide is a
-    <a href="../start/glossary.html#snapshot">snapshot</a> unless <code>SANSHAIN_GA=true</code> (or
-    the client's flag) is set, or <code>autoGa: true</code> in <code>sanshain.yaml</code> and the
-    build declares a stream (trunk or tag); an explicit <code>SANSHAIN_GA=false</code> still keeps it
-    a snapshot. Git never decides it.
+    <strong>A refusal in the report</strong>: when the compatibility report says Sanshain would
+    refuse a spec, the command fails the build. Best effort turns that failure into a warning:
+    <code>bestEffort: true</code> in <code>sanshain.yaml</code>,
+    <code>SANSHAIN_BEST_EFFORT=true</code> or the client's best-effort switch.
   </li>
   <li>
-    <strong>Streams</strong>: <code>SANSHAIN_TRUNK=true</code> marks a
-    <a href="../start/glossary.html#trunk">trunk</a> build,
-    <code>SANSHAIN_TAG=&lt;branch&gt;</code> a
-    <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a> build. Both set, the client
-    sends neither and warns (strict mode fails before any request).
+    <strong>After a refused provide</strong>: when Sanshain refuses a provide, the upload of a spec,
+    because it breaks a released version without a new major (<code>breaking_without_major</code>)
+    or changes a released version (<code>immutable_ga</code>), the client prints the compatibility
+    report after the error: every break, and for OpenAPI a proposal that keeps the old endpoint.
   </li>
   <li>
-    <strong>Origin</strong>: every provide carries the build URL and the pull or merge request from
-    the runner's variables on GitHub Actions, GitLab CI and Jenkins, and the ticket ids and the note
-    from <code>SANSHAIN_TICKETS</code> and <code>SANSHAIN_NOTE</code>; each client's flag wins over
-    <code>SANSHAIN_BUILD_URL</code>, <code>SANSHAIN_CHANGE_URL</code> and the other variables, which
-    win over the runner. The git branch comes from <code>SANSHAIN_BRANCH</code> or the runner, last
-    from the repository's git <code>HEAD</code> file; no client starts a git process. The variables, the order and each client's flag names are in
+    <strong>The ga switch</strong>: every provide, the upload of the project's spec to Sanshain, is
+    a <a href="../start/glossary.html#snapshot">snapshot</a>, a version still in work that the next
+    build may overwrite, unless the build asks for GA, a released version that never changes. The
+    build asks with <code>SANSHAIN_GA=true</code> or the client's ga flag; the git branch never
+    decides it.
+  </li>
+  <li>
+    <strong>autoGa</strong>: <code>autoGa: true</code> in <code>sanshain.yaml</code> makes the
+    upload a GA version (released, never changed) instead of a snapshot (still in work) when the
+    build also declares a stream: trunk or tag (next item). An explicit
+    <code>SANSHAIN_GA=false</code> keeps it a snapshot even then.
+  </li>
+  <li>
+    <strong>Streams</strong>: Sanshain draws a graph of which service calls which API, at which
+    version. The stream says which copy of that graph a build updates.
+    <code>SANSHAIN_TRUNK=true</code> marks a <a href="../start/glossary.html#trunk">trunk</a> build,
+    a build of the default branch: it updates the main graph, the picture of production.
+    <code>SANSHAIN_TAG=&lt;name&gt;</code> marks a build for a
+    <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>: a copy of the main graph
+    that Sanshain keeps for one release, named by a releaser; it is not a git branch. A build with
+    neither updates only the development graph.
+  </li>
+  <li>
+    <strong>Trunk and tag together</strong>: a build that sets both
+    <code>SANSHAIN_TRUNK=true</code> and <code>SANSHAIN_TAG</code> (the two streams above) is
+    recorded in neither. The client sends neither and prints a warning. In strict mode,
+    <code>strict: true</code> in <code>sanshain.yaml</code> (below), it fails before it sends
+    anything.
+  </li>
+  <li>
+    <strong>Origin</strong>: every provide, the upload of the project's spec, carries its origin,
+    the record of where a version came from: the URL of the build and of its pull or merge request.
+    On GitHub Actions, GitLab CI and Jenkins the client reads both from the runner's variables. On
+    other CI systems, set <code>SANSHAIN_BUILD_URL</code> and <code>SANSHAIN_CHANGE_URL</code>.
+  </li>
+  <li>
+    <strong>Tickets and note</strong>: ticket ids and a one-line note join a provide's origin, the
+    build and pull-request links stored with the version, only when the build sets them:
+    <code>SANSHAIN_TICKETS</code> (comma-separated ids) and <code>SANSHAIN_NOTE</code>, or the
+    client's flags.
+  </li>
+  <li>
+    <strong>Which value wins</strong>: a client's flag wins over a <code>SANSHAIN_*</code> variable,
+    which wins over the runner's own variables. The variables and each client's flag names are in
     <a href="ci-integration.html#why-the-origin-of-a-build">CI integration</a>.
   </li>
   <li>
-    <strong>Annotations</strong>: the <code>{{NAME}}</code> placeholders of the
-    <a href="sanshain-yaml.html#annotations">annotations</a> in <code>sanshain.yaml</code> are filled
-    by Maven's <code>-DNAME=value</code> or the CLIs' <code>--set NAME=value</code>, with
-    <code>SANSHAIN_SET_NAME</code> as the fallback in every client; an entry left unfilled is left
-    out with a warning.
+    <strong>Git branch</strong>: the client takes the branch a version was built from out of
+    <code>SANSHAIN_BRANCH</code>, else the runner's variables, else the <code>HEAD</code> file in
+    the repository's <code>.git</code> folder. No client runs a git command.
   </li>
   <li>
-    <strong>Dry runs</strong>: Maven (<code>-Dsanshain.dry.run=true</code>) and the JavaScript CLI
-    (<code>--dry-run</code>) send <code>dry_run</code>; the Rust, Go and Conan clients and the
-    GitHub Action do not.
+    <strong>Annotations</strong> are name and value pairs a project declares in
+    <a href="sanshain-yaml.html#annotations"><code>sanshain.yaml</code></a
+    >, which Sanshain shows beside a version or a system. A value can hold a
+    <code>{{NAME}}</code> placeholder that the build fills: Maven with <code>-DNAME=value</code>,
+    the command lines with <code>--set NAME=value</code>, and every client from
+    <code>SANSHAIN_SET_NAME</code>.
   </li>
   <li>
-    <strong>Environment</strong>: <code>SANSHAIN_URL</code> overrides <code>sanshainUrl</code>,
-    <code>SANSHAIN_TOKEN</code> is the bearer token, <code>SANSHAIN_BEST_EFFORT=true</code> turns
-    failed calls, and a missing or broken <code>sanshain.yaml</code>, into warnings. Boolean switches are on for <code>true</code> or <code>1</code>.
+    <strong>An unfilled placeholder</strong>: when the build gives no value for a
+    <code>{{NAME}}</code> placeholder, the client leaves that annotation, the name and value pair,
+    out of the call and prints a warning. The call itself goes on; in strict mode the command fails
+    instead.
   </li>
   <li>
-    <strong>Warnings</strong>: a
-    <a href="../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a>
-    header is printed and the build carries on; in
-    <a href="../start/glossary.html#strict-mode">strict mode</a> it fails the command with
-    <code>strict: Sanshain warned: &lt;text&gt;</code>.
+    <strong>Dry runs</strong>: a dry run is a provide (the upload of a spec) or a require (the
+    download of endpoints) that Sanshain checks in full but does not store. Only Maven
+    (<code>-Dsanshain.dry.run=true</code>) and the JavaScript command line (<code>--dry-run</code>)
+    can send one. The Rust, Go and Conan clients and the GitHub Action cannot.
   </li>
   <li>
-    <strong>Caching</strong>: provides always upload (the server's
-    <a href="../start/glossary.html#idempotent-no-op">no-op</a> makes that free). The Maven, Go,
-    JavaScript and Conan CLIs keep each require's
-    <a href="../start/glossary.html#etag">ETag</a> in a state file and skip rewriting on
-    <code>304</code>; the Rust client and the Conan <code>conanfile.py</code> helper keep none and
-    download every require in full.
+    <strong>Connection</strong>: <code>SANSHAIN_URL</code> sets the address of Sanshain and
+    overrides <code>sanshainUrl</code> in <code>sanshain.yaml</code>.
+    <code>SANSHAIN_TOKEN</code> holds the API token the client sends with every call.
   </li>
   <li>
-    <strong>Rejections</strong>: a <code>409</code> is printed with its
-    <a href="../start/glossary.html#proposed-version">proposed version</a>; a <code>404</code> on
-    require means the pin does not exist, a <code>410</code> that the version lacks the endpoint.
+    <strong>Best effort</strong>: <code>SANSHAIN_BEST_EFFORT=true</code> turns failed calls to
+    Sanshain, and a missing or broken <code>sanshain.yaml</code> (the project's settings file for
+    its client), into warnings. The build goes on and the command exits 0.
   </li>
   <li>
-    <strong>Unknown fields</strong> in <code>sanshain.yaml</code> are reported; the 1.x fields
-    (<code>branch</code>, <code>timeout</code>, <code>baseVersion</code>,
-    <code>releaseBranches</code>) are rejected with a migration hint.
+    <strong>Switches</strong>: a switch variable such as <code>SANSHAIN_GA</code> is on for
+    <code>true</code> or <code>1</code>.
+  </li>
+  <li>
+    <strong>Warnings</strong>: Sanshain sends a warning in the
+    <a href="../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a> response
+    header, for example when a build names a sanshain-branch that does not exist. The client prints
+    it and the build carries on.
+  </li>
+  <li>
+    <strong>Strict mode</strong>: <code>strict: true</code> in <code>sanshain.yaml</code> makes
+    every such warning fail the command, with <code>strict: Sanshain warned: &lt;text&gt;</code>.
+    See <a href="../start/glossary.html#strict-mode">strict mode</a>.
+  </li>
+  <li>
+    <strong>Provides always upload</strong>: a provide sends the spec every time. Sanshain answers
+    an unchanged spec without storing anything (a
+    <a href="../start/glossary.html#idempotent-no-op">no-op</a>), so a repeat costs nothing.
+  </li>
+  <li>
+    <strong>Require cache</strong>: the Maven, Go, JavaScript and Conan command lines remember the
+    <a href="../start/glossary.html#etag">ETag</a> of each require, a fingerprint of the answer, in
+    a state file. When Sanshain answers <code>304 Not Modified</code>, they leave the downloaded
+    file as it is.
+  </li>
+  <li>
+    <strong>No cache</strong>: of all the clients, only two keep no state, the Rust client and the Conan <code>conanfile.py</code> helper. They download every require, the endpoints a project uses, in full on every run.
+  </li>
+  <li>
+    <strong>A refused provide</strong> (<code>409</code>) is printed with its
+    <a href="../start/glossary.html#proposed-version">proposed version</a>, the version number
+    Sanshain suggests instead. Sanshain takes a spec's version from the spec itself (for OpenAPI <code>info.version</code>), so you write the proposed number there and provide again.
+  </li>
+  <li>
+    <strong>A failed require</strong>: <code>404</code> means the pinned version or the Producer
+    does not exist. <code>410</code> means the version exists but lacks the endpoint.
+  </li>
+  <li><strong>Unknown fields</strong> in <code>sanshain.yaml</code> are reported as warnings.</li>
+  <li>
+    <strong>1.x fields</strong>: the fields of the old 1.x file (<code>branch</code>,
+    <code>timeout</code>, <code>baseVersion</code>, <code>releaseBranches</code>) are refused, with
+    a hint how to migrate.
   </li>
 </ul>
 
 <h2>Maven (Java, Kotlin)</h2>
 <p>
-  <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>, artifact
-  <code>io.github.paxel.sanshain:sanshain-maven-plugin</code> on Maven Central, Java 11 or later.
-  Three goals, all bound to the <code>initialize</code> phase by default, and since 2.9.0
-  <code>compatibility</code>, run on its own:
+  <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a> is the
+  artifact <code>io.github.paxel.sanshain:sanshain-maven-plugin</code> on Maven Central. It needs
+  Java 11 or later.
+</p>
+<p>
+  The goals <code>provide</code>, <code>require</code> and <code>catalog</code> run in the
+  <code>initialize</code> phase by default. <code>compatibility</code> (since 2.9.0) and
+  <code>upgrade</code> (since 2.7.0) have no phase; you run them on their own:
 </p>
 <pre><code>mvn sanshain:provide     # snapshot
 mvn sanshain:provide -Dsanshain.ga=true
@@ -177,28 +292,46 @@ mvn sanshain:require
 mvn sanshain:catalog
 mvn sanshain:compatibility     # what a provide would break, without providing</code></pre>
 <p>
-  Configuration comes from <code>sanshain.yaml</code>, overridable by Maven properties
-  (<code>-Dsanshain.url</code>, <code>-Dsanshain.token</code>, <code>-Dsanshain.ga</code>,
-  <code>-Dsanshain.trunk</code>, <code>-Dsanshain.tag</code>, <code>-Dsanshain.strict</code>,
-  <code>-Dsanshain.dry.run</code>, and for the origin <code>-Dsanshain.buildUrl</code>,
-  <code>-Dsanshain.changeUrl</code>, <code>-Dsanshain.tickets</code>, <code>-Dsanshain.note</code>)
-  and by the environment. Unlike the other clients, <code>-Dsanshain.trunk=false</code> also turns
-  off a <code>SANSHAIN_TRUNK=true</code> from the environment; URL and token can also live in
-  <code>settings.xml</code> (a <code>&lt;server&gt;</code> with id <code>sanshain</code> for the
-  token). The plugin inlines local <code>$ref</code>s and proto <code>import</code>s into one
-  document before upload (<code>combine</code>, on by default), and picks
-  <code>/require-bundle</code> automatically when an entry has two or more endpoints.
-  <code>configFile</code> points it at another <code>sanshain.yaml</code>. Require ETags are kept in
-  <code>target/.sanshain-cache.json</code>, removed by <code>mvn clean</code>. Every
-  property, the precedence chain, strict and best-effort modes, the failure modes, the
-  <code>openapi-generator</code> wiring and CI recipes are on the
+  Settings come from <code>sanshain.yaml</code>. Maven properties and the environment override them,
+  a property winning over the environment: <code>-Dsanshain.url</code>,
+  <code>-Dsanshain.token</code>, <code>-Dsanshain.ga</code>, <code>-Dsanshain.trunk</code>,
+  <code>-Dsanshain.tag</code>, <code>-Dsanshain.strict</code>, <code>-Dsanshain.dry.run</code>, and
+  for the origin <code>-Dsanshain.buildUrl</code>, <code>-Dsanshain.changeUrl</code>,
+  <code>-Dsanshain.tickets</code>, <code>-Dsanshain.note</code>.
+</p>
+<p>
+  Unlike the other clients, <code>-Dsanshain.trunk=false</code> also switches off a
+  <code>SANSHAIN_TRUNK=true</code> set in the environment.
+</p>
+<p>
+  The Sanshain service's URL and the token can also stay out of the project, in Maven's own <code>settings.xml</code>: a <code>&lt;server&gt;</code> entry with the id <code>sanshain</code> holds the URL in its <code>&lt;configuration&gt;&lt;url&gt;</code> and the token as its password. This entry is not a Maven repository; only the plugin reads it.
+</p>
+<p>
+  Before upload, the plugin inlines local <code>$ref</code>s and proto <code>import</code>s, so
+  Sanshain receives one document per spec. The <code>combine</code> setting turns this off; it is on
+  by default.
+</p>
+<p>
+  A require entry with two or more endpoints is fetched in one call, to
+  <code>/require-bundle</code>, as one merged document.
+</p>
+<p>
+  The plugin parameter <code>configFile</code>, set in the plugin's <code>&lt;configuration&gt;</code> or as <code>-DconfigFile=path</code>, points the plugin at a <code>sanshain.yaml</code> other than the one in the project root.
+</p>
+<p>
+  A require downloads the endpoints the project uses. The plugin keeps the ETag of each require, the fingerprint described under Require cache above, in <code>target/.sanshain-cache.json</code>. <code>mvn clean</code> deletes that file, so the next require downloads every file in full again.
+</p>
+<p>
+  Every property, the order in which settings win, strict mode and best effort, the failure modes,
+  the <code>openapi-generator</code> wiring and CI recipes are on the
   <a href="clients/maven.html">Maven client</a> page.
 </p>
 
 <h2>Rust (cargo)</h2>
 <p>
-  <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a>: the
-  <code>sanshain</code> library crate and the <code>cargo-sanshain</code> subcommand.
+  <a href="https://github.com/paxel/sanshain-rs">paxel/sanshain-rs</a> holds two crates:
+  <code>sanshain</code>, a library, and <code>cargo-sanshain</code>, which adds the
+  <code>cargo sanshain</code> commands to cargo:
 </p>
 <pre><code>cargo install cargo-sanshain
 
@@ -209,16 +342,19 @@ cargo sanshain catalog        # push catalog-info.yaml
 cargo sanshain compatibility  # what a provide would break, without providing
 cargo sanshain provide --tickets PAY-12 --note "card refunds"</code></pre>
 <p>
+  Unlike the other clients, the Rust client keeps no ETag state. Every time it downloads the endpoints a project uses (the <code>require</code> command), it fetches every file in full.
+</p>
+<p>
   The flags of each command, the configuration it reads, the failure modes, CI recipes and the
   <code>Client</code> API for builds that embed the library are on the
-  <a href="clients/rust.html">Rust client</a> page. Unlike the other clients it keeps no ETag state
-  and downloads every require in full.
+  <a href="clients/rust.html">Rust client</a> page.
 </p>
 
 <h2>Go</h2>
 <p>
-  <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a>, a CLI and a client library
-  under the <code>/v2</code> module path:
+  <a href="https://github.com/paxel/sanshain-go">paxel/sanshain-go</a> is a command line and a Go
+  library, under the module path <code>github.com/paxel/sanshain-go/v2</code>. Its flags stand
+  before the command:
 </p>
 <pre><code>go install github.com/paxel/sanshain-go/v2/cmd/sanshain-go@latest
 
@@ -230,17 +366,20 @@ sanshain-go require
 sanshain-go catalog
 sanshain-go compatibility        # what a provide would break, without providing
 sanshain-go -tickets PAY-12 -note "card refunds" provide</code></pre>
+<p>By default the Go client reads <code>sanshain.yaml</code> in the directory it runs in; <code>--config path/to/sanshain.yaml</code> points it at another file.</p>
 <p>
-  <code>--config path/to/sanshain.yaml</code> points it at another file; <code>strict: true</code>
-  in the file turns on strict mode. Every flag, the precedence, the ETag state file, the failure
-  modes, <code>go generate</code> wiring and CI recipes are on the
-  <a href="clients/go.html">Go client</a> page.
+  The Go client reads <code>sanshain.yaml</code> like every client, and strict mode only from there: <code>strict: true</code> in that file makes it fail on any Sanshain warning. It has no strict flag.
+</p>
+<p>
+  Every flag, the order in which settings win, the ETag state file, the failure modes,
+  <code>go generate</code> wiring and CI recipes are on the <a href="clients/go.html">Go client</a>
+  page.
 </p>
 
 <h2>JavaScript and TypeScript, and the GitHub Action</h2>
 <p>
-  <a href="https://github.com/paxel/sanshain-js">paxel/sanshain-js</a>: the <code>sanshain</code>
-  npm package with a Node client, a CLI and a composite GitHub Action.
+  <a href="https://github.com/paxel/sanshain-js">paxel/sanshain-js</a> is the
+  <code>sanshain</code> package on npm. It holds a Node library, a command line and a GitHub Action:
 </p>
 <pre><code>npm install --save-dev sanshain
 
@@ -253,17 +392,22 @@ npx sanshain compatibility       # what a provide would break, without providing
 npx sanshain provide --dry-run   # validate only, e.g. on a pull request
 npx sanshain provide --tickets PAY-12 --note "card refunds"</code></pre>
 <p>
-  A <code>"prebuild": "sanshain require"</code> script in <code>package.json</code> fetches the
-  pinned snippets before every build. Beyond the shared variables the CLI reads
-  <code>SANSHAIN_SERVICE_NAME</code>, <code>SANSHAIN_STRICT</code> and
-  <code>SANSHAIN_COMPRESSION</code>; <code>--url</code> wins over <code>SANSHAIN_URL</code>, which
-  wins over the file.
+  A <code>"prebuild": "sanshain require"</code> script in <code>package.json</code> downloads the
+  pinned endpoints before every <code>npm run build</code>.
 </p>
 <p>
-  The Action wraps the CLI. Its inputs are <code>command</code> (provide, require, catalog, or since 2.11.2 compatibility),
-  <code>token</code> (or the <code>SANSHAIN_TOKEN</code> secret in the environment),
-  <code>ga</code>, <code>trunk</code>, <code>tag</code>, <code>tickets</code>, <code>note</code> and
-  <code>working-directory</code>; the build and pull-request URLs come from GitHub's own variables:
+  Besides the variables every client reads (<code>SANSHAIN_URL</code>, <code>SANSHAIN_TOKEN</code>, <code>SANSHAIN_GA</code> and the others above), the command line reads more, among them <code>SANSHAIN_SERVICE_NAME</code> (the project's name in Sanshain), <code>SANSHAIN_STRICT=true</code> (strict mode: any Sanshain warning fails the command) and <code>SANSHAIN_COMPRESSION=true</code> (uploads are sent gzip-compressed).
+</p>
+<p>
+  For the service's URL, <code>--url</code> wins over <code>SANSHAIN_URL</code>, which wins over <code>sanshainUrl</code> in <code>sanshain.yaml</code>.
+</p>
+<p>
+  The Action runs the command line in a workflow step. Its inputs are
+  <code>command</code> (<code>provide</code>, <code>require</code>, <code>catalog</code>, or since
+  2.11.2 <code>compatibility</code>), <code>token</code> (or <code>SANSHAIN_TOKEN</code> in the
+  environment), <code>ga</code>, <code>trunk</code>, <code>tag</code>, <code>tickets</code>,
+  <code>note</code> and <code>working-directory</code>. It takes the build and pull-request URLs
+  from GitHub's own variables:
 </p>
 <pre><code>- uses: paxel/sanshain-js@summer
   with:
@@ -274,18 +418,21 @@ npx sanshain provide --tickets PAY-12 --note "card refunds"</code></pre>
     SANSHAIN_URL: ${{ vars.SANSHAIN_URL }}
     SANSHAIN_TOKEN: ${{ secrets.SANSHAIN_TOKEN }}</code></pre>
 <p>
-  Every flag and variable, the precedence, the ETag state file, the failure modes, the library
-  exports, the Action's inputs and CI recipes are on the
+  Every flag and variable, the order in which settings win, the ETag state file, the failure modes,
+  the library exports, the Action's inputs and CI recipes are on the
   <a href="clients/javascript.html">JavaScript client</a> page.
 </p>
 
 <h2>Conan (C, C++)</h2>
 <p>
-  <a href="https://github.com/paxel/sanshain-conan">paxel/sanshain-conan</a>, the
-  <code>sanshain-conan</code> package on PyPI, installed into the environment Conan runs in. The
-  earlier <code>python_requires</code> pattern is gone.
+  <a href="https://github.com/paxel/sanshain-conan">paxel/sanshain-conan</a> is the
+  <code>sanshain-conan</code> package on PyPI. Install it into the Python environment Conan runs in:
 </p>
 <pre><code>pip install sanshain-conan</code></pre>
+<p>
+  In <code>conanfile.py</code>, the <code>Sanshain</code> helper downloads the required endpoints
+  during <code>conan install</code>, and can push the catalog file:
+</p>
 <pre><code># conanfile.py
 from conan import ConanFile
 from sanshainconan import Sanshain
@@ -296,27 +443,45 @@ class MyProject(ConanFile):
         sanshain.require()     # runs during `conan install`
         sanshain.catalog()     # optional</code></pre>
 <p>
-  Providing runs from the CLI, after the tests: <code>sanshain-conan provide</code> (or
-  <code>python3 -m sanshainconan.cli provide</code>), with <code>--ga</code>, <code>--trunk</code>,
-  <code>--tag</code>, <code>--best-effort</code> and the origin flags <code>--build-url</code>,
-  <code>--change-url</code>, <code>--tickets</code> and <code>--note</code>;
-  <code>sanshain-conan compatibility</code> prints what a provide would break, without providing. The
-  <code>conanfile.py</code> integration reads the <code>SANSHAIN_*</code> variables only.
-  <code>strict: true</code> in <code>sanshain.yaml</code> turns on strict mode. The CLI's flags go
-  before the command. Every flag and variable, the precedence, what the
-  <code>conanfile.py</code> helper reads, the failure modes and CI recipes are on the
+  The <code>conanfile.py</code> helper takes no flags: it reads only the
+  <code>SANSHAIN_*</code> variables.
+</p>
+<p>
+  A provide runs from the command line, after the tests: <code>sanshain-conan provide</code>, or
+  <code>python3 -m sanshainconan.cli provide</code> where the script is not on the path.
+</p>
+<p>
+  The command line's flags stand before the command: <code>--ga</code>, <code>--trunk</code>,
+  <code>--tag</code>, <code>--best-effort</code>, and for the origin <code>--build-url</code>,
+  <code>--change-url</code>, <code>--tickets</code> and <code>--note</code>.
+</p>
+<p>Strict mode, which fails the command on any Sanshain warning, is switched on with <code>strict: true</code> in <code>sanshain.yaml</code>.</p>
+<p>
+  Every flag and variable, the order in which settings win, what the <code>conanfile.py</code>
+  helper reads, the failure modes and CI recipes are on the
   <a href="clients/conan.html">Conan client</a> page.
 </p>
 
 <h2>No client for your language?</h2>
 <p>
-  The contract is <a href="../reference/api.html">eight routes</a>: <code>POST /provide</code>,
+  Without a client, a build calls Sanshain's HTTP API itself. Provide, require and the catalog push
+  are <a href="../reference/api.html">eight routes</a>: <code>POST /provide</code>,
   <code>/provide/asyncapi</code> and <code>/provide/grpc</code>; <code>GET /require</code>,
   <code>/require/asyncapi</code> and <code>/require/grpc</code>; <code>POST /require-bundle</code>;
-  <code>PUT /catalog/{systemname}</code>. <a href="ci-integration.html">CI integration</a> shows
-  each of them as a <code>curl</code> line, and
-  <a href="../reference/api-usage.html">Using the API</a> covers tokens and error shapes.
-  <code>api.yaml</code> in the repository is the OpenAPI document to generate a client from.
+  <code>PUT /catalog/{systemname}</code>.
+</p>
+<p>
+  The <code>compatibility</code> and <code>upgrade</code> commands use two more:
+  <code>POST /compatibility-report</code> and <code>POST /upgrade-plan</code>.
+</p>
+<p>
+  <a href="ci-integration.html">CI integration</a> shows provide, require and the bundle as
+  <code>curl</code> lines. <a href="../reference/api-usage.html">Using the API</a> covers tokens and
+  error shapes.
+</p>
+<p>
+  <code>api.yaml</code> in the Sanshain Service repository is the OpenAPI document to generate a
+  client from.
 </p>
 
-<p class="checked">Checked against v2.24.0.</p>
+<p class="checked">Checked against v2.25.3.</p>
