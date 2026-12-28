@@ -371,11 +371,12 @@ Sanshain: user-service 1.2.0 -&gt; 1.4.0 breaks none of your endpoints. Run 'san
   <code>sanshain.yaml</code> declares).
 </p>
 <p>
-  Each call also carries the stability the spec would get if the build published it to Sanshain.
-  That is GA, a release whose content never changes, with <code>--ga</code>,
-  with <code>SANSHAIN_GA</code> on, or with <code>autoGa: true</code> in <code>sanshain.yaml</code>
-  on the CI build of the default branch or of a release; and
-  snapshot, a version that can still be overwritten, otherwise (see
+  Each compatibility check also sends the stability the spec would get if the same build
+  published it to Sanshain. It is GA, a release whose
+  content never changes, in two cases: with <code>--ga</code> or <code>SANSHAIN_GA</code> on, on
+  any build, or with <code>autoGa: true</code> in <code>sanshain.yaml</code>, but only on a build
+  marked as the default branch's (<code>--trunk</code>) or a release's (<code>--tag</code>). In
+  every other case it is snapshot, a version that can still be overwritten (see
   <a href="#precedence">Precedence</a>).
 </p>
 <p><code>compatibility</code> has no flags of its own.</p>
@@ -913,8 +914,10 @@ Keep v1 and add the change as /v2/users/{id}.
 </p>
 <p>
   <code>SANSHAIN_GA</code> differs in one point: empty or blank, it counts as unset, and the
-  <code>sanshain.yaml</code> field <code>autoGa</code> decides. Any other value that is not
-  <code>true</code> or <code>1</code>, such as <code>false</code> or <code>on</code>, makes the published spec a
+  <code>sanshain.yaml</code> field <code>autoGa</code> decides: <code>autoGa: true</code> publishes
+  GA on a build marked <code>--trunk</code> or <code>--tag</code>, otherwise the spec is a
+  snapshot. Any other value that is not <code>true</code> or <code>1</code> (in any case, spaces
+  around it ignored), such as <code>false</code> or <code>on</code>, makes the published spec a
   snapshot, an overwritable version, and not a GA release. A set value always wins over
   <code>autoGa</code>.
 </p>
@@ -1021,19 +1024,21 @@ Keep v1 and add the change as /v2/users/{id}.
 <p>
   <code>--tag &lt;branch&gt;</code> or <code>SANSHAIN_TAG</code> marks a build of a
   <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>. That is a named copy of
-  the main graph, Sanshain's record of what the default branches publish and use, which a release
-  or hotfix pipeline keeps up to date. The value is the name of the sanshain-branch, not a git
+  the main graph, Sanshain's map of which service publishes and fetches which API on the default
+  branches. The copy is taken when the release is cut; after that, the builds of the release or
+  hotfix pipeline that carry its name keep it up to date. The value is the name of the sanshain-branch, not a git
   tag. A user with the releaser role creates the sanshain-branch in Sanshain beforehand; a build
   never creates one. A build that names a sanshain-branch Sanshain does not know still succeeds,
-  but counts only in the dev graph (Sanshain's record of every system's activity, from any build),
+  but counts only in the dev graph (the same kind of map, drawn from every build's calls),
   and Sanshain answers with a warning.
 </p>
 <p>
   A build given neither <code>--trunk</code> nor <code>--tag</code> (nor
   <code>SANSHAIN_TRUNK</code> or <code>SANSHAIN_TAG</code>), such as a developer's local build,
-  counts only in the dev graph: Sanshain's record of every system's activity, from any build. It
-  leaves the main graph (what the default branches publish and use) and the sanshain-branches
-  (named copies of the main graph for releases) unchanged.
+  counts only in the dev graph: the map of which service publishes and fetches which API that
+  Sanshain draws from every build's calls. It leaves the main graph (the same map drawn only from
+  the default branches' builds) and the sanshain-branches (named copies of the main graph for
+  releases) unchanged.
 </p>
 <p>
   The client sends the build's <code>--trunk</code> or <code>--tag</code> setting with every call
