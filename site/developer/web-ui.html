@@ -1,31 +1,65 @@
-<!-- page: title="The web UI" track="developer" order=1 summary="What a developer uses in the browser: the validator, the account page, Producers and their versions, the spec viewer with diff, blame and the structure view, Consumers, Products, the dependency graph in its dev, main and branch views, timeline and compare, and the reports." -->
+<!-- page: title="The web UI" track="developer" order=1 summary="What you see in the browser: the landing page and its spec validator, your account and API tokens, the Producers with their versions, the spec viewer with diff, blame and the structure view, the Consumers, Products and their releases, the dependency graph with its views, timeline and compare, the statistics and the audit log." -->
 <p class="lede">
-  Everything a build records is browsable. This chapter walks the pages a developer opens: Producers
-  and their <a href="../start/glossary.html#version-line">version lines</a>, the spec viewer,
-  Consumers and their <a href="../start/glossary.html#pin">pins</a>, the
-  <a href="../start/glossary.html#dependency-graph">dependency graph</a> and the reports. The admin
-  page is <a href="../operator/administration.html">Administration</a> in the Operator track.
+  Sanshain stores the API specs your services publish and records which service uses which
+  endpoint of which other service. Its web interface shows all of this in the browser. This page
+  walks through the pages you open as a developer or architect: the landing page, your account, the
+  Producers (the services that publish a spec) with their
+  <a href="../start/glossary.html#version-line">version lines</a> (all versions of one spec), the spec viewer, the Consumers
+  (the services that use endpoints of a spec) with their
+  <a href="../start/glossary.html#pin">pins</a> (the exact spec version each one builds against),
+  Products (named groups of services you ship together), the
+  <a href="../start/glossary.html#dependency-graph">dependency graph</a>, the statistics and the
+  audit log. The admin page is described in
+  <a href="../operator/administration.html">Administration</a>.
+</p>
+<p>
+  Every page except the landing page needs a sign-in. Opened without one, it sends you to the
+  sign-in form on <code>/account.html</code>, where you enter your username and password.
 </p>
 
 <h2>The landing page and the validator</h2>
 <p>
-  <code>/</code> needs no login, and it is where a sign-in lands. Its dashboard shows how many
-  Producers, Consumers and versions the instance holds, the provides of the last 7 days, and a bar
-  per day of the last 30 days, without naming anything. A signed-in user also sees the 10 latest
-  provides with Producer, version, who provided it and when. The numbers are
-  <code>GET /api/dashboard</code>, the list <code>GET /api/dashboard/recent</code>.
+  The landing page, <code>/</code>, shows how busy the instance is, and anyone may open it without
+  signing in. It counts the Producers (services that publish an API spec), the Consumers (services that use
+  endpoints of such a spec) and the stored spec versions, and the provides of
+  the last 7 days (a provide is one build publishing a spec). A bar chart shows the provides per day
+  over the last 30 days. None of these numbers names a service or a person.
 </p>
 <p>
-  Its <strong>Try it</strong> form is the
-  <a href="../start/glossary.html#validator">validator</a>: paste an OpenAPI, AsyncAPI or Protobuf
-  document and Sanshain runs exactly the provide-side checks, version extraction and endpoint
-  splitting, and shows the version it read and a preview of the endpoints it would store. Nothing is
-  saved. The same check is <code>POST /validate</code>, unauthenticated. A
-  <strong>Documentation</strong> card links these pages for the release the instance runs
-  (<code>…/sanshain-service/v&lt;version&gt;/</code>), so what you read matches what it does.
-  While <a href="mcp.html">MCP</a> is on (<code>MCP_ENABLED</code>), an <strong>Ask your AI
-  assistant</strong> card says what an assistant can do with it and links the account page for a
-  read-only token and the MCP page for connecting one.
+  Signed in, you also see the 10 latest provides. A provide is one build publishing a version of
+  its API spec to Sanshain. Each shows the Producer (the service that published it), the version,
+  who published it and when. A sign-in brings you to this page.
+</p>
+<p>
+  The landing page's numbers come from <code>GET /api/dashboard</code>, which needs no sign-in. The
+  list of the latest provides comes from <code>GET /api/dashboard/recent</code>, which needs one. A
+  provide is one build publishing a version of its API spec to Sanshain.
+</p>
+<p>
+  The <strong>Try it</strong> form is the
+  <a href="../start/glossary.html#validator">validator</a>: it tells you whether Sanshain could read
+  a spec, without storing anything. Paste an OpenAPI, AsyncAPI or Protobuf document and pick its
+  type. Sanshain reads the version from it (strict <code>MAJOR.MINOR.PATCH</code>), splits it into
+  endpoints the way a publish would, and shows the version and a preview of the endpoints. The same
+  check is <code>POST /validate</code>, which needs no sign-in.
+</p>
+<p>
+  The validator does not compare your spec with the versions already stored. Whether a publish
+  would be refused, for example for a breaking change without a new major version, only a real
+  publish or a <a href="../start/glossary.html#dry-run">dry run</a> tells you.
+</p>
+<p>
+  The <strong>Documentation</strong> card opens this documentation for the release the instance
+  runs (<code>…/sanshain-service/v&lt;version&gt;/</code>), so what you read matches what the
+  instance does.
+</p>
+<p>
+  <a href="mcp.html">MCP</a> (Model Context Protocol) is how an AI assistant such as Claude or
+  GitHub Copilot queries Sanshain. While the operator (the person who runs the Sanshain service) has it switched on
+  (<code>MCP_ENABLED</code>, a setting of the service), an
+  <strong>Ask your AI assistant</strong> card appears. It says what an AI assistant can look up in
+  Sanshain, links your account page to create a read-only token, and links the MCP page that shows
+  how to connect an assistant.
 </p>
 <figure class="screenshot">
   <picture>
@@ -41,32 +75,93 @@
 
 <h2>The account page</h2>
 <p>
-  <code>/account.html</code> is where you set your display name (read-only when it comes from LDAP
-  or OIDC), pick the address your Gravatar picture belongs to (only while an administrator has
-  <a href="../operator/authentication.html">Gravatar pictures</a> on), change your password (only
-  after a sign-in with a Sanshain password; after an LDAP or OIDC sign-in the password lives
-  there) and mint
-  <a href="../start/glossary.html#api-token">API tokens</a>: a name, an expiry in days, and the
-  <strong>Read-only (for AI / MCP clients)</strong> box that sets the scope to
-  <code>read_only</code>. The raw token is shown once, with setup to copy that works with its
-  scope, the instance's address and the token filled in: for a full token the Maven
-  <code>settings.xml</code> server entry and <code>export SANSHAIN_URL=… SANSHAIN_TOKEN=…</code>
-  for every other client; for a read-only token the <code>claude mcp add</code> command and the
-  VS Code / GitHub Copilot <code>.vscode/mcp.json</code> (nothing when MCP is off). The address is
-  <code>PUBLIC_BASE_URL</code> when set, else the one your browser reached through any proxy. The list below shows every token you own with
-  its scope, its expiry and when it last authenticated a request, to the minute, and lets you revoke
-  it. Holders of <code>manage_users</code> also get a <strong>For</strong> choice that issues the
-  token for a <a href="../operator/authentication.html#service-accounts">service account</a>; their
-  list then shows every service-account token too, marked <em>For jenkins · issued by alice</em>,
-  and any of them can revoke it. The star next to a Producer on the Producers page marks it as one
-  of your favourites.
+  On <code>/account.html</code> you set your display name, the name shown instead of your username.
+  When you sign in through your company's user directory (LDAP, such as Active Directory) or its
+  single sign-on (OIDC, such as Okta or Entra ID) and that system supplies your name, the name field
+  is locked here and you change the name in that system.
 </p>
 <p>
-  Signed out, the page is the sign-in card. It follows the instance's settings: the
-  <strong>Register</strong> tab only while registration is open, a note that the account is ready
-  at once when new accounts are acknowledged automatically, <strong>Sign in with SSO</strong> only
-  while OIDC is the sign-in mode, and a notice when only administrators can sign in (Off, Dev).
+  While an administrator has
+  <a href="../operator/authentication.html">Gravatar pictures</a> switched on, you can enter the
+  e-mail address your Gravatar picture belongs to. Gravatar is a public web service that serves a
+  profile picture for an e-mail address; Sanshain shows that picture beside your name. Sanshain keeps only a SHA-256 hash of the
+  address, never the address itself.
 </p>
+<p>
+  The password form appears here only when you signed in with a password stored in Sanshain. After
+  a sign-in through your company's user directory (LDAP, such as Active Directory) or its single
+  sign-on (OIDC, such as Okta or Entra ID), the form is hidden: your password lives in that system
+  and is changed there.
+</p>
+<p>
+  You create <a href="../start/glossary.html#api-token">API tokens</a> here, the secrets your
+  builds and tools send instead of a password. A token gets a name and an expiry in days (365 by
+  default). Ticking <strong>Read-only (for AI / MCP clients)</strong> makes a token for an AI
+  assistant (MCP is the protocol assistants use to query Sanshain). It can read, but never publish
+  an API spec (an OpenAPI, AsyncAPI or proto file), fetch a spec into a build (that fetch records the build's service as a user of the
+  spec), or push a <code>catalog-info.yaml</code> (the file in which a service describes its owner
+  and links for Backstage, an open-source developer portal).
+</p>
+<p>
+  A new token is shown once, so copy it at once. Below it, the page shows setup ready to copy, with
+  the address of this Sanshain installation and the token filled in:
+</p>
+<ul>
+  <li>
+    for a full token (the kind a build uses to publish and fetch API specs, its OpenAPI, AsyncAPI or
+    proto files), the server entry for
+    Maven's <code>~/.m2/settings.xml</code>, and
+    <code>export SANSHAIN_URL=… SANSHAIN_TOKEN=…</code> for every other client;
+  </li>
+  <li>
+    for a read-only token (the kind an AI assistant uses through MCP, the Model Context Protocol, a
+    standard way for an assistant to call outside tools such as Sanshain), the
+    <code>claude mcp add</code> command and the VS Code / GitHub Copilot
+    <code>.vscode/mcp.json</code>; nothing while the operator (the person who runs the Sanshain
+    service) has MCP switched off.
+  </li>
+</ul>
+<p>
+  The token setup snippets above carry the Sanshain address your builds and your AI assistant will
+  call. That address is <code>PUBLIC_BASE_URL</code>, an environment variable of the service, when
+  the operator (the person who runs the Sanshain service) set it. Otherwise it is the address your browser used to reach Sanshain, through any
+  proxy.
+</p>
+<p>
+  The token list shows every token you own with its scope (full, which can also publish and fetch
+  specs, or read-only, which can only read), its expiry and when
+  it last authenticated a request, to the minute. <strong>Revoke</strong> on a row asks for a
+  confirmation, then deletes the token for good: every request that sends it is refused from then
+  on.
+</p>
+<p>
+  If you hold the <code>manage_users</code> permission, a <strong>For</strong> field lets you issue
+  the token for a
+  <a href="../operator/authentication.html#service-accounts">service account</a>, an account for a
+  build server that never signs in. Your list then also shows every service-account token, marked
+  like <em>For jenkins · issued by alice</em>. Anyone with <code>manage_users</code> can revoke it.
+</p>
+<p>
+  Signed out, the account page is the sign-in card. It always has the username and password form;
+  beyond that it shows only what this Sanshain installation allows, as its administrator has set it
+  up:
+</p>
+<ul>
+  <li>the <strong>Register</strong> tab only while an administrator has registration open;</li>
+  <li>
+    a note that the new account works at once, when new accounts are approved automatically, else
+    that an administrator must approve it first;
+  </li>
+  <li>
+    <strong>Sign in with SSO</strong>, beside the password form, only while the company's single
+    sign-on (OIDC, such as Okta or Entra ID) is set up; with a company user directory (LDAP, such as
+    Active Directory) you sign in through the password form with your company password;
+  </li>
+  <li>
+    a notice when only administrators can sign in: while the service is in maintenance, or in dev
+    mode (a test setup in which builds call Sanshain without a token).
+  </li>
+</ul>
 <figure class="screenshot">
   <img
     src="../assets/images/account_tokens.png"
@@ -80,39 +175,69 @@
 
 <h2>Producers</h2>
 <p>
-  <code>/producers.html</code> lists every
-  <a href="../start/glossary.html#producer">Producer</a> with a search box. A Producer opens to its
-  version lines, one card per API type, each version a row with its
-  <a href="../start/glossary.html#stability">stability</a>, endpoint count, who provided it and
-  when. A column of lanes left of the rows shows which version each descends from, like a git
-  graph. One lane runs through every version, unless the admin switched on
-  <a href="../operator/administration.html#patch-lines">patch lines</a>: then a minor's patches
-  fork off on a lane of their own, and the next minor continues from the <code>.0</code>.
-  Badges on a row:
+  <code>/producers.html</code> lists every <a href="../start/glossary.html#producer">Producer</a>,
+  a service that publishes its API spec to Sanshain, with a search box. The star on a row marks the
+  Producer as one of your favourites, and your favourites are listed first. Favourites are stored
+  with your account, so they follow you to any browser. The Consumers page, which lists the
+  services that use endpoints of those specs, has the same star.
 </p>
+<p>
+  Clicking a Producer (a service that publishes its API spec to Sanshain) opens its versions, one
+  card per API type (OpenAPI, AsyncAPI, gRPC). Each version is a row with its
+  <a href="../start/glossary.html#stability">stability</a>, its number of endpoints, who provided
+  (published) it and when. Stability is one of two values: GA, a released version whose content
+  never changes, or snapshot, a version that may still change.
+</p>
+<p>
+  A column of lanes left of the rows shows which version each one descends from, like a git graph.
+  Normally one lane runs through every version. Some teams release patches (<code>1.2.1</code>,
+  <code>1.2.2</code>) from a release branch and never merge them back. For them an administrator
+  can switch on <a href="../operator/administration.html#patch-lines">patch lines</a>: the patches
+  of a minor version then fork off on a lane of their own, and the next minor (<code>1.3.0</code>)
+  continues from the <code>.0</code> (<code>1.2.0</code>), not from the last patch. The switch is
+  one setting for the whole installation. Besides the lanes, it changes which earlier GA (released
+  version, whose content never changes) a new version is checked against for breaking changes: the
+  nearest GA it descends from on its own lane. Publishing works the same.
+</p>
+<p>A version row can carry these badges:</p>
 <ul>
   <li>
-    <strong><a href="../start/glossary.html#ga">GA</a></strong> or
-    <strong><a href="../start/glossary.html#snapshot">snapshot</a></strong
-    >.
+    <strong><a href="../start/glossary.html#ga">GA</a></strong> (a released version, whose content
+    never changes) or
+    <strong><a href="../start/glossary.html#snapshot">snapshot</a></strong> (a version that may
+    still change).
   </li>
   <li>
-    <strong>Expires in N d</strong> on a snapshot when cleanup is on: the
-    <a href="../start/glossary.html#snapshot-expiry">use-based expiry</a>.
+    <strong>Expires in N d</strong> on a snapshot: the days until Sanshain's regular cleanup deletes the
+    snapshot version and its spec for good, counted from
+    the last time a build published or fetched it (<a
+      href="../start/glossary.html#snapshot-expiry"
+      >snapshot expiry</a
+    >).
   </li>
   <li>
-    <strong>superseded by X ga</strong> on a snapshot below the latest GA of its line: Consumers
-    pinning it should move.
+    <strong>superseded by X ga</strong> on a snapshot below the highest GA of the same Producer and
+    API type: Consumers (services that build against this snapshot) should move to that GA.
   </li>
   <li>
-    <strong>trunk</strong> when trunk CI last provided this version, and a chip per
-    <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a> that references it.
+    <strong>trunk</strong> when the last build that published this version ran on your default
+    branch (the <a href="../start/glossary.html#trunk">trunk</a>).
   </li>
   <li>
-    the <a href="../start/glossary.html#origin">origin</a> when the providing build sent one: the
-    note, then chips for the git branch (<code>feature/master/login → master</code>, 2.18.0), the
-    build, the change (pull or merge request) and each ticket, the tickets linked through the
-    ticket URL template an administrator set.
+    a chip with the name of each
+    <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a> that contains this version.
+    A sanshain-branch is a named release kept in Sanshain, not a git branch.
+  </li>
+  <li>
+    the <a href="../start/glossary.html#origin">origin</a>, when the publishing build sent one: its
+    note, then chips for the git branch (<code>feature/login → master</code>), the build, the pull
+    or merge request, and each ticket. A ticket id becomes a link to your issue tracker when an
+    administrator has set the tracker's address pattern.
+  </li>
+  <li>
+    the <a href="../start/glossary.html#annotation">annotations</a> the build sent for this
+    version: name and value pairs your project declares in its Sanshain config file (a release
+    notes link, say), shown as link chips or text.
   </li>
 </ul>
 <figure class="screenshot">
@@ -124,31 +249,80 @@
   <figcaption>A version row with stability, trunk badge and branch chips.</figcaption>
 </figure>
 <p>
-  Expanding a row lists the endpoints of that version, each with the one line the Producer wrote
-  about it (an OpenAPI <code>summary</code> or the first sentence of its <code>description</code>, a
-  message summary, the comment above a proto <code>rpc</code>), a <strong>deprecated</strong>
-  badge where the spec marks it and a count of the Consumers that pin it; clicking one opens its
-  <a href="../start/glossary.html#snippet">snippet</a> in the spec viewer, where it can be copied or
-  downloaded. <strong>View spec</strong> opens the whole document in the viewer;
-  <strong>Download</strong> saves it; <strong>Delete</strong> is the audited escape hatch for admins
-  and the Producer's maintainers, and it lists the pinned Consumers and referencing branches before
-  asking for confirmation.
+  Clicking a version row lists its endpoints, ordered by path, then method. Each endpoint shows the
+  one line the spec says about it: an OpenAPI <code>summary</code> (else the first sentence of its
+  <code>description</code>), for an event API described in AsyncAPI the <code>summary</code> of
+  the message the endpoint sends or receives, or for a gRPC API the comment above the method
+  (<code>rpc</code>) in the <code>.proto</code> file. An endpoint whose spec says nothing about it shows no line.
 </p>
 <p>
-  The endpoints are listed by path, then method. The filter above them matches every word typed
-  against the path, the method and the summary (<code>post cart</code> finds
-  <code>POST /carts</code>); the chips <strong>All</strong>, <strong>Used</strong> and
-  <strong>Unused</strong> narrow the list by whether a Consumer pins an endpoint, and
-  <strong>Deprecated</strong> combines with them. The filter is kept in the address, so Back from an
-  endpoint returns to the filtered list and the link can be shared.
+  An endpoint also shows a <strong>deprecated</strong> badge where the spec marks it deprecated. It
+  shows how many Consumers use it at this version, and a click on that count names them. A Consumer
+  is a service whose build fetched this endpoint from Sanshain at this version to build against
+  it; Sanshain records each such fetch, it does not watch traffic. An endpoint no Consumer has
+  fetched at this version is marked <strong>unused</strong>; a service that calls it without
+  fetching it through Sanshain is not counted.
 </p>
 <p>
-  Under the Producer's title, when its build pushed a <code>catalog-info.yaml</code>, the page shows
-  the catalog context: the owner (<code>team-orders (group)</code>), the description, and a row of
-  chips: the repository first, labelled by the host of its source location, then the Backstage links
-  by their title. Below it, maintainers and administrators see the <strong>Webhooks</strong> card:
-  signed POSTs for this Producer's events (new versions, rejected provides, deprecations, new
-  Consumers, catalog pushes) with a delivery log per hook.
+  Clicking an endpoint opens its <a href="../start/glossary.html#snippet">snippet</a> in the spec
+  viewer, the page that shows a spec as text. The snippet is the part of the spec that describes
+  this one endpoint, with the schemas it references, so it stands on its own: for OpenAPI it is a
+  valid OpenAPI document of the same version, with the spec's <code>info</code> section. You can
+  copy or download it there.
+</p>
+<p>A version row has these buttons:</p>
+<ul>
+  <li>
+    <strong>View spec</strong> opens the whole document in the spec viewer, the page that shows a
+    spec as text.
+  </li>
+  <li><strong>Download</strong> saves the whole document.</li>
+  <li>
+    <strong>Promote to GA</strong>, on a snapshot (a version whose content may still change),
+    releases it as GA (general availability, a released version) after a confirmation. Its
+    number is then taken for good and its content can no longer change. It needs the
+    <code>release_ga</code> permission (the <code>releaser</code> role).
+  </li>
+  <li>
+    <strong>Delete</strong> removes the version, even a GA, and is recorded in the audit log. It is
+    for administrators and the Producer's maintainers (users given charge of this one service).
+    Before you confirm, it names the Consumers (services that build against the version) and the
+    sanshain-branches (named releases kept in Sanshain, not git branches) that contain it.
+  </li>
+</ul>
+<p>
+  A filter box above the endpoints keeps only the endpoints that contain all the words you type,
+  each anywhere in the path, the method or the summary, in any order. Case does not matter, and a
+  word may be part of a longer one: <code>post cart</code> finds <code>POST /carts</code>.
+</p>
+<p>
+  The chips <strong>All</strong>, <strong>Used</strong> and <strong>Unused</strong> show all
+  endpoints, only those a Consumer uses, or only those no Consumer uses. A Consumer uses an
+  endpoint when its build fetched that endpoint from Sanshain to build against it. The
+  <strong>Deprecated</strong> chip shows only deprecated endpoints and combines with the other
+  chips.
+</p>
+<p>
+  The endpoint filter is kept in the page's address. After you open one API endpoint from the
+  filtered list, <strong>Back</strong> returns to that list, and you can share the link.
+</p>
+<p>
+  Backstage is an open-source developer portal; each service describes itself there in a
+  <code>catalog-info.yaml</code> file. When the Producer's build pushed that file to Sanshain, a
+  read-only card under the Producer's name shows what it said at the last push: the owner
+  (<code>team-orders (group)</code>), the description, a small link button for the repository
+  (labelled with its host) and one for each link, then the tags. The
+  <a href="../start/glossary.html#annotation">annotations</a> the builds sent for the whole system
+  (name and value pairs the project declares) stand on the same card.
+</p>
+<p>
+  The card's <strong>Clear system information</strong> button deletes what the builds said about
+  the service: owner, description, links, tags, annotations (name and value pairs the builds sent)
+  and the peripheral resources (the databases, queues and the like it depends on, as listed in its
+  <code>catalog-info.yaml</code>, the file in which a service describes itself for Backstage, an
+  open-source developer portal). Nothing comes back by itself: the next build
+  that sends any of them sets just those again. It is for administrators and the maintainers of
+  the Producer (the service that publishes this spec), users given charge of this one service.
 </p>
 <figure class="screenshot">
   <img
@@ -158,6 +332,17 @@
   />
   <figcaption>The catalog context on the Producer page.</figcaption>
 </figure>
+<p>
+  Administrators and the Producer's maintainers (users given charge of this one service) also see
+  the <strong>Webhooks</strong> card. A webhook sends an HTTP POST to a URL you register whenever
+  something happens to this Producer (the service publishing the spec): a new version, a publish
+  Sanshain refused (say, a breaking change without a new major version), an endpoint marked
+  deprecated, a new Consumer (a service that started building against it), a push of
+  its <code>catalog-info.yaml</code> (the file in which the service describes its owner and links
+  for Backstage, an open-source developer portal). Each POST is signed with HMAC-SHA256 under a secret
+  Sanshain shows you once when you create the hook, so the receiver can check it came from
+  Sanshain. Each hook keeps a log of its deliveries.
+</p>
 <figure class="screenshot">
   <img
     src="../assets/images/producer_webhooks_card.png"
@@ -170,43 +355,99 @@
 </figure>
 
 <p>
-  On top, <strong>Who pins which version</strong> draws one bar per version of the Producer's lines
-  (2.18.0), as high as the number of Consumers that pin it: in <strong>main</strong> by default,
-  in <strong>dev</strong> (all activity) or in a sanshain-branch. GA bars are indigo, snapshots
-  grey; a version nobody pins is a zero bar; the tooltip and a click name the Consumers.
+  At the top of a Producer's page, <strong>Who pins which version</strong> shows which versions
+  its Consumers (the services that use this spec) build against. A Consumer pins one exact version,
+  never a range. The chart draws one bar per version, as high as the number of Consumers that pin
+  it. GA bars (released versions that never change) are indigo, snapshot bars (versions that may
+  still change) grey, and a version nobody pins has a bar of zero.
+  The tooltip, or a click on a bar, names the Consumers.
 </p>
 <p>
-  Below the version lines, <strong>What each version changed</strong> lists every version of a line
-  with the endpoints it added, changed, removed or newly deprecated (2.18.0): "+1 added · −1
-  removed" in the row, the endpoints when it is opened. A version is compared with the highest GA
-  below it, so a snapshot says what a Consumer moving from the last release would see; a version
-  with no GA below shows every endpoint as added. A difference only in the version a snippet
-  carries is no change. The version number opens the spec viewer at that version.
+  A pin is the exact version a Consumer's build fetched from Sanshain to build against. A
+  <strong>scope</strong> menu above the Who pins which version bars picks which builds' pins they
+  count: <strong>main</strong> (the default, the pins of builds on your default branch),
+  <strong>dev (all activity)</strong> (the pins of every build, feature branches included), or a
+  sanshain-branch (a named release kept in Sanshain, not a git branch).
+</p>
+<p>
+  Below the versions, <strong>What each version changed</strong> lists, for each version, the
+  endpoints it added, changed, removed or newly deprecated. Changed means the endpoint's part of
+  the spec differs in any way, breaking or not. A row reads like "+1 added · −1 removed", and
+  opening it lists the endpoints. The version number opens the spec viewer, the page that shows
+  the spec as text, at that version.
+</p>
+<p>
+  Each version is compared with the GA (released version, whose content never changes) with the
+  highest version number below its own. So a snapshot (a version that may still change) shows what a Consumer, a service
+  building against this spec, would see when moving from the last release. A version with no GA
+  below it shows every endpoint as added. The comparison is per endpoint, on its snippet (the part
+  of the spec that describes that one endpoint); a snippet that differs only in the version number
+  it carries counts as unchanged.
+</p>
+<p>
+  Each API type with at least two versions has a version picker on its card:
+  <strong>Diff</strong> shows the difference between any two versions. The picker starts on the
+  newest version and the version it descends from, the one it was built on, normally the next
+  lower version number. An administrator can switch on a setting called patch lines, for teams that release patches from a release branch
+  and never merge them back: the patches of a minor then count as a side line of their own; then the newest minor (<code>1.3.0</code>) descends from the
+  <code>.0</code> of the previous minor (<code>1.2.0</code>), not from its last patch
+  (<code>1.2.2</code>), and the picker starts there.
+</p>
+<p>
+  The address bar names the diff once it is shown, so the link opens it again. If one of its
+  versions has since been deleted (by hand, or as an expired snapshot: a version not yet released,
+  whose content may still change, deleted by default after 30 days in which no build published or fetched it), the link
+  says so and shows no diff.
 </p>
 
 <h2>The spec viewer: history, diff and blame</h2>
 <p>
-  The viewer shows one document, or one endpoint of it, with its <strong>Version History</strong>
-  down the side: every version of the line, its stability and provider, marked
-  <strong>changed</strong> where the text differs from the version before. Pick two versions in
-  <strong>Compare / Diff</strong>; switch <strong>Blame</strong> on to see, for every line, the
-  version that last changed it, and, where the providing build said so, why: the diff header and
-  every blame block carry the version's <a href="../start/glossary.html#origin">origin</a>. Copy and
-  Download act on what is shown. Opened on a whole document, each version card folds open to the
-  endpoints that version added, changed, removed or deprecated, as on the Producer page.
+  The spec viewer shows one version of a document, or one endpoint of it. Down the side,
+  <strong>Version History</strong> lists every version of the same service and API type, with its
+  stability (GA, a released version that never changes, or snapshot, one that may still change)
+  and who provided (published) it. A version is marked <strong>changed</strong> where the text
+  differs from the version right before it.
 </p>
 <p>
-  A diff has two switches. <strong>Ignore whitespace</strong> (off by default, per view) drops
-  indentation and trailing-space changes; it exists for whole documents only, because endpoint
-  snippets are re-serialised when a spec is split, so the endpoint view has no such switch.
-  <strong>Unified</strong> / <strong>Side by side</strong>: side by side is the default on wide
-  screens, the choice is remembered per browser, and screens narrower than 768 px always show
-  unified. The same diff appears on the Producers page and in the admin dashboard. On the
-  Producers page the picker starts on the newest version and the version it descends from (with
-  <a href="../operator/administration.html#patch-lines">patch lines</a> on, the <code>.0</code>
-  a minor continues from, not the patch above it). The address bar names the diff once it is
-  shown, so the link opens it again; a link to a version that no longer exists says so and leaves
-  the picker on its start.
+  Pick two versions in <strong>Compare / Diff</strong> to see what changed between them. The diff
+  header shows the <a href="../start/glossary.html#origin">origin</a> of both versions, when their
+  builds sent one: the build, the pull request, the tickets, the note (a one-line remark the
+  build sent with the spec).
+</p>
+<p>
+  Switch <strong>Blame</strong> on to see, for every line, the version that last changed it. Lines
+  last changed in the same version form one block, headed by that version, who published it and
+  when. Hovering the version shows its <a href="../start/glossary.html#origin">origin</a>: what the
+  build that published the version sent about itself (the build link, the pull request, the
+  tickets, a note), so you see why the line changed. A version whose build sent none shows no
+  origin.
+</p>
+<p>
+  <strong>Copy</strong> and <strong>Download</strong> act on what the viewer shows at that moment:
+  the version you selected in the history, or, while a diff is open, the difference between the two
+  picked versions as a unified diff (a <code>.patch</code> file, as <code>git diff</code> writes),
+  running from the version picked as From to the one picked as To.
+</p>
+<p>
+  Opened on a whole document, each version in the history folds open to the endpoints that
+  version added, changed, removed or deprecated, as on the Producer page.
+</p>
+<p>A diff has two switches:</p>
+<ul>
+  <li>
+    <strong>Ignore whitespace</strong> (off by default) drops changes of indentation and trailing
+    spaces. It is offered for whole documents only. Sanshain rewrites each endpoint's snippet when
+    it splits a spec, so two snippets never differ in whitespace alone.
+  </li>
+  <li>
+    <strong>Unified</strong> or <strong>Side by side</strong>. Side by side is the default on wide
+    screens, and your choice is remembered in the browser. Screens narrower than 768 px always show
+    unified.
+  </li>
+</ul>
+<p>
+  The same diff view, with the same two switches, also opens from the <strong>Diff</strong> picker on
+  a Producer's page (the page of a service that publishes its spec, where its versions are listed).
 </p>
 <figure class="screenshot">
   <img
@@ -220,68 +461,166 @@
 <h3 id="the-structure-view">The structure view</h3>
 <p>
   <strong>Structure</strong>, next to the YAML and the patch, shows an OpenAPI or AsyncAPI version
-  as a foldable tree instead of text: per endpoint its parameters by location (path, query,
-  header, cookie), the request body and the responses per status and media type, or for AsyncAPI
-  the messages with their headers and payload. Every <code>$ref</code> is opened in place under
-  its schema's name; <code>allOf</code> parts are merged into one member list, each member saying
-  which part it came <em>from</em>; <code>oneOf</code> and <code>anyOf</code> show one entry per
-  variant and the discriminator; a schema that contains itself stops at "↻ Name, see above".
+  as a tree you can fold, instead of text. Per endpoint it shows the parameters by location (path,
+  query, header, cookie), the request body and the responses by status and media type. For
+  AsyncAPI it shows the messages with their headers and payload.
+</p>
+<p>The tree resolves the parts of a schema for you:</p>
+<ul>
+  <li>every <code>$ref</code> is opened in place, under its schema's name;</li>
+  <li>
+    the parts of an <code>allOf</code> are merged into one member list, and each member carries a
+    small label naming the schema part it came from, for example <em>from Pet</em>;
+  </li>
+  <li>
+    <code>oneOf</code> and <code>anyOf</code> show one entry per variant, and the discriminator;
+  </li>
+  <li>a schema that contains itself stops at "↻ Name, see above".</li>
+</ul>
+<p>
+  A member shows its name, type and format, and whether it is required, deprecated, nullable,
+  read-only or write-only. It also shows its description, default, example, allowed values and
+  constraints.
 </p>
 <p>
-  A member shows its name, type and format, whether it is required, deprecated, nullable,
-  read-only or write-only, its description, default, example, allowed values and constraints.
-  Every node carries the version that last changed it, counted along the line up to the version
-  shown; a version chip in amber is a change made in this very version, and <em>inside: X</em> on
-  a folded node says something below it changed later than the node itself. Reformatting a spec
-  changes nothing; a renamed member counts as a new one.
+  Every entry of the tree carries a small label (a chip) with the version that last changed it.
+  Only the versions of this spec up to the one you opened count. An amber chip means the change was
+  made in the version you opened. A second label <em>inside: X</em> means something below the entry
+  changed later than the entry itself, last in version X.
 </p>
 <p>
-  Each body has an <strong>Example</strong> with a Copy button for a curl or a test: the spec's
-  own example where it has one, else one built from the members' examples, defaults, first
-  allowed values and type placeholders. A request example leaves out read-only members, a
-  response example write-only ones. The endpoint view opens the endpoint unfolded; the
-  full-document view lists every endpoint folded and loads one when it is opened.
-  <strong>Expand all</strong> and <strong>Collapse all</strong> sit above the tree. The choice
-  between YAML and Structure is remembered per browser; Blame belongs to the text and is hidden
-  here, and Copy and Download still give the YAML. Proto lines have no structure view.
+  Only real changes move the version chips of the tree (the label on each entry that names the
+  version which last changed it). Reformatting a spec (indentation, line breaks, quoting) changes no
+  entry of the tree, whether an endpoint, a parameter, a body or a property. A real change is any
+  change to what the entry shows: its type, format, description, default, example, allowed values,
+  constraints, or whether it is required. A renamed property counts as a new one.
+</p>
+<p>
+  Each request or response body has an <strong>Example</strong> with a <strong>Copy</strong>
+  button, ready for a curl call or a test. It is the spec's own example where there is one.
+  Otherwise the viewer builds one from each member (each property of the schema): its example, else
+  its default, else its first allowed value, else a fixed placeholder for its type, such as
+  <code>"string"</code> or <code>"user@example.com"</code> for an email.
+</p>
+<p>
+  A request example leaves out the properties the schema marks <code>readOnly</code>, and a
+  response example leaves out those marked <code>writeOnly</code>.
+</p>
+<p>
+  Opened on one endpoint, the tree starts unfolded. Opened on a whole document, it lists every
+  endpoint folded and loads an endpoint when you open it. <strong>Expand all</strong> and
+  <strong>Collapse all</strong> sit above the tree.
+</p>
+<p>
+  The browser remembers whether you last chose YAML or Structure. Blame (the switch that shows, per
+  line, the version that last changed it) works on lines of text, so it is hidden in the structure
+  view (the tree of endpoints, bodies and properties). Copy and Download still give the YAML.
+  Versions of a gRPC spec (a <code>.proto</code> file, not YAML) have no structure view.
 </p>
 
 <h3 id="retired-systems">Retired systems</h3>
 <p>
-  A <a href="../start/glossary.html#retire-system">retired system</a> is out of daily sight. The
-  Producer and Consumer lists hide it until <strong>Show retired</strong> is ticked; then it is
-  shown faded with a <em>retired</em> chip, and the choice stays in the address
-  (<code>retired=1</code>). Pickers such as the graph's Focus and the admin page's lists show it
-  faded. Its own page says it is retired, and offers <strong>Retire system</strong> or
-  <strong>Un-retire</strong> to those who may (administrators, and maintainers of the Producer of
-  that name; see <a href="../operator/administration.html#retire-system">Retiring a system</a>).
+  An administrator can retire a system that is gone: a
+  <a href="../start/glossary.html#retire-system">retired system</a> refuses every change and is
+  kept out of daily sight. The lists of Producers (services that publish an API spec) and of
+  Consumers (services that use endpoints of such a spec) hide it until you tick
+  <strong>Show retired</strong>. Then it is shown faded with a <em>retired</em> chip, and the
+  address keeps the choice (<code>retired=1</code>).
+</p>
+<p>
+  Pickers still offer a retired system (one an administrator marked as gone), shown faded: for
+  example the graph's Focus box, where you pick the system the dependency graph centres on, and the
+  lists of systems on the admin page. You can pick one like any other system. Today's dependency
+  graph still leaves a retired system out, except where a service still in use depends on it;
+  there it is drawn as a warning.
+</p>
+<p>
+  The page of a retired system says that it is retired. It offers <strong>Retire system</strong>
+  or <strong>Un-retire</strong> to administrators and to the maintainers of the system (a system
+  is a service Sanshain knows by its name). Maintainers are the users and groups ticked for that
+  service in the Maintainers section of the admin page
+  (see <a href="../operator/administration.html#retire-system">Retiring a system</a>).
 </p>
 
 <h2>Consumers</h2>
 <p>
-  <code>/consumers.html</code> lists every <a href="../start/glossary.html#consumer">Consumer</a>
-  and the exact pins it holds: Producer, API type, version and endpoints. The catalog context block
-  and the Webhooks card work as on the Producer page; a Consumer's hooks receive the events of every
-  Producer the Consumer currently requires, and are managed by a maintainer of the Producer of the
-  same name or by an administrator. The endpoints carry their summaries and have the same filter as
-  a Producer's version, with only the <strong>Deprecated</strong> chip; a group with no matching
-  endpoint is hidden. <strong>Remove</strong> on a group removes every dependency of the Consumer on
-  that Producer, in the dev and the main graph, for a Producer it no longer requires (needs
-  <code>manage_consumers</code>; see
-  <a href="release-graphs.html#replaced">a trunk require replaces what it no longer names</a>).
+  <code>/consumers.html</code> lists every <a href="../start/glossary.html#consumer">Consumer</a>,
+  a service whose build fetches endpoints of another service's spec and is recorded as depending
+  on them. Clicking a Consumer opens its pins: for each Producer and API type, the exact version it
+  builds against (its <a href="../start/glossary.html#pin">pin</a>) and the endpoints it uses.
 </p>
 <p>
-  On top, <strong>What each version requires</strong> shows the Consumer's
-  <a href="sanshain-yaml.html#require-set-versions">require-set versions</a> (2.18.0), one column
-  each, with the Pins that arrived under it as chips (<code>orders 2.5.0</code>).
+  A Consumer's page shows the same catalog card as the page of a Producer (a service that publishes
+  its spec): the owner, description, links and tags its builds sent from the service's
+  <code>catalog-info.yaml</code>, the file that describes a service to Backstage, a developer
+  portal. The card has the same <strong>Clear system information</strong> button, for
+  administrators and the maintainers of the Producer of that name. It deletes that information
+  until the next build sends it again.
 </p>
 <p>
-  Each Pin also lists the newer versions of its line, compared on only the endpoints this Consumer
-  requires (2.18.0): <strong>unchanged</strong> (same shape; descriptions and examples may differ),
-  <strong>changed</strong> or <strong>removed</strong>, and <strong>deprecated</strong> where that
-  version deprecates one. A GA Pin is offered GAs only; a snapshot Pin GAs and snapshots. When a
-  version keeps every one of them, a green box says <em>Move to 1.11.0: nothing changes for the
-  endpoints you require</em>, the newest such version, even across a major.
+  A Consumer's page also has a <strong>Webhooks</strong> card. Its hooks receive the events of
+  every Producer (a service publishing a spec) the Consumer currently uses. One service is often
+  listed both ways, as a Producer and as a Consumer under the same name. So the hooks are managed by
+  administrators and by the maintainers of the Producer whose name is this Consumer's name.
+</p>
+<p>
+  On a Consumer's page (a service that uses endpoints of other services' specs), the endpoints it
+  uses show their one-line summaries. They have the filter box of a version on a Producer's page
+  (the service that publishes the spec): every typed word must appear in an endpoint's method, path
+  or summary, in any case, and the one toggle button beside the box,
+  <strong>Deprecated</strong>, shows only the deprecated endpoints while it is on. The endpoints
+  are grouped by Producer; a group with no matching endpoint is hidden.
+</p>
+<p>
+  The Consumer's page groups its pins (the exact versions its builds fetched) by Producer (the
+  service whose spec it uses). <strong>Remove</strong> on such a group deletes every recorded
+  dependency of the Consumer on that Producer, in both of Sanshain's dependency graphs: the one of
+  all builds and the one of default-branch builds. Use it once the Consumer's builds have stopped
+  fetching from that Producer: Sanshain only replaces dependencies when a build fetches something,
+  so nothing else ends these. A build that fetches from it again records it again. It needs
+  the <code>manage_consumers</code> permission. See
+  <a href="release-graphs.html#replaced">a trunk require replaces what it no longer names</a>.
+</p>
+<p>
+  At the top, <strong>What each version requires</strong> shows how the Consumer's list of
+  dependencies changed over time. A Consumer's builds send Sanshain the list of what they fetch.
+  Each different list gets the next number, 1, 2, 3, counted per Consumer, the first time a build
+  sends it, and keeps that number when it is sent again; Sanshain calls
+  that number a <a href="sanshain-yaml.html#require-set-versions">require-set version</a>. Each
+  number is a column. The column shows, as small labels, what builds with that list fetched: each
+  service whose spec they use, with the exact version (<code>orders 2.5.0</code>).
+</p>
+<p>
+  Under each pin (the exact version of a Producer's spec this Consumer builds against), a collapsed
+  list shows the newer versions of that spec, compared only on the endpoints this Consumer uses. A
+  pin on a GA (a released version whose content never changes) is offered newer GAs only; a pin on
+  a snapshot (a version that may still change) is offered GAs and snapshots. Each endpoint is
+  marked with what that version did to it:
+</p>
+<ul>
+  <li><strong>unchanged</strong>: the same shape; descriptions and examples may differ;</li>
+  <li>
+    <strong>compatible</strong>: changed in a way that does not break a caller, such as a new
+    optional field;
+  </li>
+  <li>
+    <strong>replaced</strong>: deprecated (still there and working, but due to go), with a named
+    replacement endpoint in the same version to switch to;
+  </li>
+  <li><strong>changed</strong>: changed in a way that may break a caller;</li>
+  <li><strong>removed</strong>: gone from that version;</li>
+  <li>and <strong>deprecated</strong> where that version deprecates it.</li>
+</ul>
+<p>
+  The endpoints a Consumer requires are the ones its builds fetch from Sanshain, the service that
+  stores the specs. A newer version where none of them is removed or changed in a way that may
+  break a caller (marked unchanged, compatible or replaced above) is a
+  <strong>free move</strong>: you can move to it without changing your code. A changed request or
+  response shape that may break a caller rules a version out; a replaced endpoint does not, since it
+  still works there and the switch to its replacement can wait. The newest
+  free move, even across a major version, is offered in a green box:
+  <em>Move to 1.11.0: none of the endpoints you require breaks.</em> The box also names the
+  endpoints to switch to, where some were replaced, and the endpoints deprecated there.
 </p>
 <figure class="screenshot">
   <img
@@ -294,46 +633,146 @@
 
 <h2>Products</h2>
 <p>
-  <code>/products.html</code> lists every <a href="../start/glossary.html#product">Product</a>, an
-  envelope of the systems that make up something you ship, with its member count. A Product's page
-  shows each member with its roles (<strong>Producer</strong>, <strong>Consumer</strong>, or
-  <strong>not in Sanshain</strong> while no system of that name exists; it is live again when one
-  provides or requires) and its origin: <strong>Helm</strong> members come from the last pasted
-  umbrella <code>Chart.yaml</code> and leave when a chart no longer lists them,
-  <strong>manual</strong> ones were ticked by hand and stay. <strong>Show in graph</strong> opens
-  the graph focused on <code>product:&lt;name&gt;</code>.
+  <code>/products.html</code> lists every <a href="../start/glossary.html#product">Product</a>
+  with its number of members, the services in it. A Product is a named group of the services that
+  make up something you ship, for example what one Helm umbrella chart deploys (a Kubernetes chart that installs
+  several services at once, each listed as a dependency).
 </p>
 <p>
-  Its <a href="../start/glossary.html#product-maintainer">Product Maintainers</a> and the admins
-  tick systems into the Product (every Producer and Consumer is offered), remove members, and
-  paste the chart: each dependency's <code>alias</code>, else its <code>name</code>, is matched to
-  a system name exactly. The import applies at once and reports what it added, removed and skipped;
-  a name that is no Producer and no Consumer, such as <code>redis</code>, is skipped, and a chart
-  that does not parse or lists no dependencies changes nothing. Admins create and delete Products
-  (deleting one leaves its systems as they are); whoever holds <code>manage_roles</code> ticks the
-  users and groups maintaining it (a directory group is first added on the admin page). Being a
-  Product Maintainer gives no power over the member systems. See
-  <a href="../operator/roles.html">Roles and permissions</a>.
+  A Product's page lists its members by service name. Each member shows its roles in Sanshain, the
+  service that stores the API specs: <strong>Producer</strong> (it publishes its spec there),
+  <strong>Consumer</strong> (its builds download the endpoints they use from there), often both, or
+  <strong>not in Sanshain</strong> while no service of exactly that name, case included, has done
+  either. The member gets its roles as soon as a service of that name publishes or fetches a spec.
+</p>
+<p>Each member also shows where it came from:</p>
+<ul>
+  <li>
+    <strong>Helm</strong>: from the last umbrella chart, the <code>Chart.yaml</code> of a Helm
+    (Kubernetes) chart that installs every service of the Product, each listed as a dependency. The
+    chart is pasted on the page or pushed by a pipeline. The member leaves the Product (the service
+    itself stays) when a later chart no longer lists it, and returns when one lists it again.
+  </li>
+  <li><strong>manual</strong>: added by hand. It stays until someone removes it.</li>
+</ul>
+<p>
+  <strong>Show in graph</strong> opens the dependency graph on the Product's members and their
+  direct neighbours, one step away only: the services they use and the services that use them,
+  not the services further out. It does so by setting
+  the graph's Focus box, which picks what the graph centres on, to
+  <code>product:&lt;name&gt;</code>.
+</p>
+<p>
+  A Product's <a href="../start/glossary.html#product-maintainer">Product Maintainers</a> (the
+  users picked to look after this one Product) and the administrators manage its members. They add
+  by hand any service Sanshain knows (as a Producer, which publishes a spec, or a Consumer, which
+  uses one), remove members, and paste the umbrella chart, the <code>Chart.yaml</code> of the Helm
+  chart that installs the whole Product, to take its dependencies as members. Sanshain installs
+  nothing; it only reads the list.
+</p>
+<p>
+  A pasted umbrella chart (a Helm <code>Chart.yaml</code>) is matched by name: for each entry of
+  its <code>dependencies</code> list, the <code>alias</code>, else the <code>name</code>, must
+  equal a service's name exactly. The import applies at once and reports what it added, what it
+  removed from the Product (members that came from an earlier chart and are no longer listed; the
+  services themselves stay, and members added by hand are kept) and what it skipped.
+</p>
+<p>
+  An entry of the pasted chart's <code>dependencies</code> list whose name Sanshain does not know,
+  neither as a Producer (a service that publishes a spec) nor as a Consumer (a service that uses
+  one), is skipped and listed as skipped: <code>redis</code>, for example. A name becomes known
+  when a service of that name first publishes or fetches a spec. A chart that does not parse, or
+  lists no dependencies, changes nothing.
+</p>
+<p>
+  Administrators create and delete Products, the named groups of services you ship together.
+  Deleting a Product only deletes the group: its member services, with their specs and
+  dependencies, stay as they are.
+</p>
+<p>
+  Whoever holds the <code>manage_roles</code> permission, the right to hand out roles (administrators
+  and user managers have it), picks the users and groups who maintain a Product, that is, who may
+  change its member list. A group from the company directory (LDAP, the company's user directory)
+  must first be added on the admin page before it can be picked. <code>manage_roles</code> only
+  decides who the maintainers are; the member list itself is changed by those maintainers and the
+  administrators.
+</p>
+<p>
+  Being a Product Maintainer gives no power over the services in the Product: you cannot change
+  their specs, versions or settings. You only manage which services the Product lists. See <a href="../operator/roles.html">Roles and permissions</a>.
 </p>
 <h3 id="product-releases">Releases: Product snapshots</h3>
 <p>
-  A chart with a <code>version</code> is also a release of the Product (2.18.0). The Helm pipeline
-  pushes it, or someone pastes it, and <strong>Releases</strong> lists one snapshot per chart
-  version: each member with the chart version the umbrella asks for (<code>~2.1.0</code> stays a
-  range), a sales name and the graph its API versions are read from. Only the highest chart
-  version sets the members, so a hotfix of <code>1.2.1</code> after <code>1.3.0</code> stores its
-  release and leaves the Product as it is. Pushing the same version with other content replaces
-  the snapshot; the same content changes nothing. CI usually calculates the real version and leaves
-  a placeholder in the committed chart: the push names it with <code>version=</code> (2.20.0), which
-  wins over the chart's own.
+  A Product's umbrella chart is the Helm chart that installs the whole Product, listing each member
+  service's chart as a dependency. When it carries a <code>version</code>, it also records a
+  release of the Product, called a Product snapshot. <strong>Releases</strong> on the Product page
+  lists one snapshot per chart version. A snapshot holds each member with the chart version the
+  umbrella asks for, kept as written (<code>~2.1.0</code> stays a range, it is not resolved). It
+  also holds a sales name, the release's marketing name, and the graph its API versions are read
+  from. Sanshain, this service, records which API version each service publishes and which
+  versions the others use: that record is the graph. The snapshot reads either the main graph,
+  what default-branch builds recorded, or a sanshain-branch: a named copy of the graph, such as
+  <code>release-2026-10</code>, that a releaser cuts in Sanshain for one release and that builds
+  naming it keep adding to (not a git branch).
 </p>
 <p>
-  An umbrella chart often lists every service and lets the values switch some off. The push sends
-  the release's values file with the chart (2.20.0), and only what Helm would deploy is a member:
-  a dependency's <code>condition</code> (the first of its paths that holds a boolean) decides,
-  else its <code>tags</code> (off when one is set false and none true), else it is on. The values
-  belong to the snapshot, so the same chart with other values replaces it. A paste on the Product
-  page takes the values and the Sanshain tag in fields of their own.
+  Your Helm release pipeline pushes the chart with <code>PUT /products/{name}/chart</code>, or
+  someone pastes it on the Product page. The example below shows a chart, its values file and the
+  push.
+</p>
+<p>
+  A release's sales name is its marketing name, shown beside its chart version in Releases and on
+  its release sheet, the page of one release that opens from Releases. It comes from the
+  <code>sanshain/sales-name</code> entry under <code>annotations:</code> in
+  <code>Chart.yaml</code>, as in the example. A Product Maintainer, a user who manages the
+  Product, can also set it on the release sheet.
+</p>
+<p>
+  Each pushed version of the Product's umbrella Helm chart (the <code>version</code> in its
+  <code>Chart.yaml</code>) is stored as a snapshot, one release of the Product. Only the highest
+  chart version, in SemVer order among those snapshots, decides who the Product's members are, the
+  services listed on the Product page. A hotfix <code>1.2.1</code> pushed after <code>1.3.0</code>
+  stores its own snapshot and leaves the members as they are.
+</p>
+<p>
+  Pushing a chart version that already has a snapshot, the stored release of that version, with
+  other content (a changed chart or values file) replaces that snapshot. The same content, byte for
+  byte apart from line endings, changes nothing.
+</p>
+<p>
+  CI often computes the real version and leaves a placeholder in the committed
+  <code>Chart.yaml</code>. The push, <code>PUT /products/{name}/chart</code>, then names the
+  version in the query parameter <code>version=</code>, which wins over the chart's own
+  <code>version</code>.
+</p>
+<p>
+  An umbrella chart, the Helm (Kubernetes package manager) chart that installs the whole Product,
+  often lists every service and lets the values file switch some off. The push, the upload of the
+  chart to Sanshain with <code>PUT /products/{name}/chart</code>, sends the release's values file
+  with the chart, and only what Helm would deploy becomes a member of the snapshot, the release
+  Sanshain stores for that chart version. Only that values file counts: Sanshain gets the
+  <code>Chart.yaml</code> alone, so the charts' default values are not read. For each dependency:
+</p>
+<ul>
+  <li>
+    its <code>condition</code> decides: the first of its comma-separated paths that holds true or
+    false in the values; a path that is missing or not a boolean passes on to the next path, then
+    to the tags;
+  </li>
+  <li>
+    else its <code>tags</code>, set under <code>tags:</code> in the values: off when one is set to
+    false and none to true;
+  </li>
+  <li>else it is on.</li>
+</ul>
+<p>
+  A snapshot, the release Sanshain stores, is keyed by its chart version alone, and the values file
+  belongs to it: pushing the same chart version with other values replaces that snapshot, and the
+  old values are not kept. A paste of the chart on the Product page takes the values and the
+  Sanshain tag in fields of their own. The Sanshain tag names the sanshain-branch the release
+  follows: a named copy of the graph in which Sanshain, this service, records which service
+  publishes and uses which API version, cut for one release (not a git branch). In a push the tag
+  is the query parameter <code>tag=</code>.
 </p>
 <pre><code># Chart.yaml of the umbrella chart
 apiVersion: v2
@@ -355,35 +794,89 @@ billing:
 curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$CHART_VERSION" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -F chart=@Chart.yaml -F values=@values.yaml</code></pre>
 <p>
-  A release belongs to its Sanshain tag: the push names it with <code>tag=</code> (2.20.0), and the
-  snapshot reads that sanshain-branch <em>live</em>, so a service that provides or requires on the
-  tag after the chart was pushed is still part of the release. Otherwise the
-  <strong>scope</strong> is <code>main</code> or a sanshain-branch at an instant; the push may
-  name it, otherwise it is <code>main</code> at the moment of the push, and a scope without an
-  instant is frozen when it is set, so a shipped release keeps showing what it shipped. A
-  Maintainer can change the version, the sales name and the scope on the release sheet; a later
-  push of the same chart version keeps the sales name and the scope. A version that already has a
-  snapshot is refused.
+  A release can follow its sanshain-branch: a named copy of Sanshain's graph (which service
+  publishes and uses which API version) that a releaser cuts for one release, not a git branch.
+  Name the branch in the query parameter <code>tag=</code> of the push, as in
+  <code>PUT /products/shop/chart?tag=release-2026-10</code>; the branch must exist, an unknown one
+  is refused with <code>404</code>. The snapshot, the release Sanshain stores for the chart
+  version, then reads that branch <em>live</em>: despite its name it is not frozen, it shows the
+  branch as it is now, not as it was at the push. A service whose build
+  publishes its spec to Sanshain, or fetches one, with the same tag (the Sanshain clients'
+  <code>SANSHAIN_TAG</code> setting) after the push still becomes part of the release.
 </p>
 <p>
-  The <strong>release sheet</strong> describes the snapshot as a whole: per member its chart
-  version, the latest API version it provides in the scope per API type, its
-  <a href="sanshain-yaml.html#require-set-versions">require-set version</a> and its latest Pin per
-  Producer. A Pin on another member that does not match what the release ships is marked, "pins
-  <code>orders 2.3.0</code> · the Product ships <code>2.5.0</code>", with the free move when the
-  member's endpoints are unchanged. A Pin on a service that is no member is marked "not in this
-  release": the member uses an API the release does not ship. The sheet exports CSV and prints. <strong>Compare</strong>
-  puts two releases side by side: per member the API versions that moved, with the endpoints each
-  moved line added, changed or removed.
+  Without a tag (<code>tag=</code> in the push makes the snapshot follow a sanshain-branch live, as
+  it changes), the snapshot, the release Sanshain stores for a chart version, reads a fixed
+  <strong>scope</strong>. Sanshain, this service, records in a graph which service publishes and
+  uses which API version; the scope is the graph the snapshot's API versions come from:
+  <code>main</code> (what default-branch builds recorded) or a sanshain-branch (a named copy of the
+  graph, such as <code>release-2026-10</code>, that a releaser cuts for one release; not a git
+  branch), as it was at one instant. The push may name the scope in the query parameter
+  <code>scope=</code> (not together with <code>tag=</code>), for example
+  <code>scope=release-2026-10@2026-10-01T12:00:00Z</code> (the instant in RFC 3339). If it names
+  none, it is <code>main</code> at the moment of the push. A scope given without an
+  instant is frozen at the moment it is set, so a shipped release keeps showing what it shipped.
+</p>
+<p>
+  A snapshot is the release Sanshain stores for one version of the Product's umbrella Helm chart.
+  On its release sheet, the page of one release that opens from Releases, a Product Maintainer (a
+  user who manages the Product) can change three things: its chart version, its sales name (its
+  marketing name) and its scope. The scope is the record its API versions are read from: Sanshain,
+  this service, records which service publishes and uses which API version, and the scope is
+  either <code>main</code>, what default-branch builds recorded, or a sanshain-branch, a named copy
+  cut for one release. A later push of the same chart version keeps the sales name and the scope
+  set there. Changing the version to one that already has a snapshot in the Product is refused.
+</p>
+<p>
+  The <strong>release sheet</strong>, the page that opens for one release from Releases on the
+  Product page, shows one snapshot, the stored release, as a whole. For each member service of the
+  Product it lists: the chart version; per API type (OpenAPI, AsyncAPI, proto), the latest API
+  version the member has published to Sanshain in the release's scope (the recorded builds the
+  release reads, see above); its <a href="sanshain-yaml.html#require-set-versions">require-set
+  version</a>, a number Sanshain gives each new list of endpoints the member's build asks for (1, 2,
+  …; a list seen before keeps its number), so a new number means the member now uses other
+  endpoints; and, for each other service whose API the member uses, its pin: the exact API version
+  the member's latest build asked for, which can be older than what that service has published.
+</p>
+<p>
+  A Product is a named group of services released together, its members. A pin is the exact API
+  version a member's build uses of another service. On the release sheet, the page of one release,
+  a member that pins another member at a version other than the one the release ships is marked:
+  "pins <code>orders 2.3.0</code> · the Product ships <code>2.5.0</code>". When the member can move
+  up without any endpoint it uses breaking, the mark adds the free move, the newest such version:
+  "free move to <code>2.5.0</code>". The marks only inform; they block nothing.
+</p>
+<p>
+  A Product is a named group of services released together, its members. A pin is the exact API
+  version a member service builds against of another service. On the release sheet, the page of
+  one release, a pin on a service that is not a member of the Product is marked "not in this
+  release": the member uses an API the release does not ship. The mark only informs; it blocks
+  nothing.
+</p>
+<p>
+  The release sheet, the page of one release that opens from Releases on the Product page, has a
+  <strong>CSV</strong> button that downloads it as a CSV file and a <strong>Print</strong> button.
+</p>
+<p>
+  <strong>Compare</strong>, under Releases on the Product page, puts two releases of the Product (two
+  pushed versions of its umbrella chart) side by side. For each member, one of the services the Product groups, it lists, per API
+  type (OpenAPI, AsyncAPI, proto), the API version in each release
+  where the two differ, and for each such change the endpoints added, changed or removed.
 </p>
 
 <h2>The dependency graph</h2>
 <p>
-  <code>/graph.html</code> renders the graph as an interactive SVG. Its controls sit in a column of
-  labelled buttons beside the graph: Focus, View, Filter, Highlight, Layout, Picture, Export,
-  Compare, Domains, Legend, Timeline and Full. Each of the first eight opens its panel next to the
-  column; <kbd>Esc</kbd>, a click into the graph or the same button closes it. <strong>View</strong>
-  selects one of three views:
+  <code>/graph.html</code> draws the dependency graph: each service is a box, and an arrow runs
+  from a Consumer, a service whose build fetches endpoints from Sanshain, to each Producer, a
+  service whose build publishes its API spec to Sanshain, whose endpoints it uses. Sanshain records
+  these arrows from the builds' own calls, so the graph shows what the builds asked for. You can
+  click, hover and zoom in the drawing.
+</p>
+<p>
+  A column of labelled buttons beside the graph holds its controls: Focus, View, Filter,
+  Highlight, Layout, Picture, Export, Compare, Domains, Legend, Timeline and Full. Each of the
+  first eight opens its panel next to the column. <kbd>Esc</kbd>, a click into the graph or the
+  same button closes the panel again.
 </p>
 <figure class="screenshot">
   <img
@@ -393,92 +886,204 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   />
   <figcaption>The controls beside the graph, each with its label.</figcaption>
 </figure>
+<p><strong>View</strong> picks which recorded graph you see:</p>
 <ul>
   <li>
     <strong>Dev</strong> (default): the <a href="../start/glossary.html#dev-graph">dev graph</a>,
-    everything ever provided or required, snapshots included.
+    everything recorded lately from builds of any branch, snapshots (versions that may still
+    change) included.
   </li>
   <li>
-    <strong>Main</strong>: the <a href="../start/glossary.html#main-graph">main graph</a>, every
-    Producer at its <a href="../start/glossary.html#trunk">trunk</a> version, edges from trunk pins.
+    <strong>Main</strong>: the <a href="../start/glossary.html#main-graph">main graph</a>, what
+    your default-branch builds recorded: every Producer (a service publishing its API spec) at the
+    version its latest <a href="../start/glossary.html#trunk">trunk</a> (default-branch) build
+    published, and the pins, the exact versions the Consumers' (using services') trunk builds asked
+    for.
   </li>
-  <li><strong>Branch</strong>: a sanshain-branch's pin set, what a release is.</li>
+  <li>
+    <strong>Branch…</strong>: the graph of a sanshain-branch, a named release kept in Sanshain.
+  </li>
 </ul>
 <p>
-  All views share the focus filter (type to find a service and tick it to spotlight its
-  neighbourhood, untick to let go; or type <code>tag:&lt;name&gt;</code> and press Enter for every
-  system whose catalog carries the tag, or <code>product:&lt;name&gt;</code> for the member systems
-  of a <a href="../start/glossary.html#product">Product</a>), the Circular
-  layout, the protocol filters (OpenAPI, AsyncAPI, Proto), the <strong>Periphery</strong> switch for
-  <a href="../start/glossary.html#peripheral-resource">peripheral resources</a> (remembered in the
-  browser; a link that hides protocols still decides it; greyed out in the main and branch views
-  when their scope has none, since only catalog pushes from trunk builds reach main), and the
-  <strong>Outdated</strong> and <strong>Snapshot-pinned</strong> highlights. A pin to a
-  <a href="../start/glossary.html#superseded">superseded</a> snapshot counts as outdated, and
-  hovering the edge says <code>superseded by X ga</code>.
+  The View panel also switches between <strong>All</strong> and <strong>Circular</strong>.
+  Circular draws only the services caught in a dependency cycle, where services depend on each
+  other in a ring.
+</p>
+<p>The other controls work the same in every view:</p>
+<ul>
+  <li>
+    <strong>Focus</strong>: type a service's name and tick it to show only it and its neighbours;
+    untick it to let go. Type <code>tag:&lt;name&gt;</code> and press Enter for every service whose
+    Backstage catalog carries that tag, or <code>product:&lt;name&gt;</code> for the members of a
+    <a href="../start/glossary.html#product">Product</a>.
+  </li>
+  <li>
+    <strong>Filter</strong>: show or hide the OpenAPI, AsyncAPI and Proto arrows, the databases,
+    buckets and queues services depend on (<strong>Periphery</strong>), and the box of Producers that
+    no service uses and that use no other service (<strong>Unrequired</strong>).
+  </li>
+  <li>
+    <strong>Highlight</strong> has three switches that colour arrows in the graph by their pin. A
+    pin is the exact API version a Consumer, a service that uses another service's API, builds
+    against; each arrow stands for one. The switches mark <strong>Outdated</strong> pins below the
+    highest GA (a released version whose content never changes) of the same major version,
+    <strong>Major behind</strong> pins a whole major behind it, and
+    <strong>Snapshot-pinned</strong> pins on a snapshot, whose content may still change.
+  </li>
+</ul>
+<p>
+  <a href="../start/glossary.html#peripheral-resource">Peripheral resources</a> are the databases,
+  buckets and queues a service depends on, as listed in its <code>catalog-info.yaml</code>, the
+  catalog file of the Backstage developer portal, which the service's build sends to Sanshain. The
+  <strong>Periphery</strong> switch under Filter shows or hides them. The browser remembers the
+  switch. A link to the graph whose sender had hidden anything under Filter carries the Filter
+  settings in its address, and then the link decides instead.
 </p>
 <p>
-  The <strong>Layout</strong> panel lists the switches that shape the drawing itself, each with a
-  line saying what it does. Each is remembered in the browser and written into the
-  page's address, so a shared link shows the drawing its sender saw:
-  <strong>Vertical</strong>/<strong>Horizontal</strong> pivots the flow, the density button steps
-  through <strong>Normal</strong>, <strong>Compact</strong> (tighter gaps between nodes and ranks,
-  for an install whose graph has outgrown the screen; a lower rank also moves less far along, so the
-  edges keep Normal's slope) and <strong>Dense</strong> (nodes as they are, with only room for the
-  edges between them and little space in the domain frames, every rank centred instead of moved
-  along, for a small monitor), <strong>Rainbow</strong> gives every caller's plain arrows and catalog
-  <code>dependsOn</code> lines a colour of its own, so a fan-out can be followed through the
-  crossings: the callers in the graph, sorted by name, take colours as far apart as the hues the
-  warnings leave free (circular, missing, outdated and stale edges keep their warning colours), and
-  <strong>Topics</strong> draws every AsyncAPI channel as a node of its own, publishers pointing at
-  it and subscribers hanging off it, in place of the direct messaging arrows. A channel the producer
-  publishes that nobody requires gets its topic too, from the version the view shows; a channel
-  nobody publishes is a dashed topic, and the topic's panel lists its publishers and subscribers.
+  The Periphery switch under Filter, which shows the databases, buckets and queues services depend
+  on, is greyed out in the main view when no default-branch build sent its
+  <code>catalog-info.yaml</code>. That is the file in which a service describes itself and its
+  dependencies for the Backstage developer portal; a build sends it with the catalog command of the
+  Sanshain build tools (the plugins and command-line tools a build uses to talk to Sanshain). A
+  sanshain-branch is not a git branch but a named release kept in Sanshain, and a build names it
+  by giving the release's name as its tag. In the view of a sanshain-branch the switch is greyed
+  out when no build with that tag sent the catalog file.
 </p>
 <p>
-  Producers that carry a domain sit in a frame per domain, drawn in a colour of the domain's own
-  that it keeps in every view. Each domain's nodes are packed as a block and the blocks stand side
-  by side, so frames never overlap, however many domains a catalog brings. Switching
-  <strong>Domain frames</strong> off writes the domain onto each node instead, as a coloured edge
-  and a line under the name, and lets the layout arrange the nodes freely.
+  A pin, the exact API version a Consumer (a service that uses another service's API) builds
+  against, on a <a href="../start/glossary.html#superseded">superseded</a> snapshot counts as
+  outdated. A snapshot is a version whose content may still change; it is superseded when its
+  number is below the highest GA (released, never-changing version) of its line: all versions of
+  one kind of API (OpenAPI, AsyncAPI or proto) that one service publishes.
+  Hovering its arrow says <code>superseded by X ga</code>, X being that GA.
 </p>
 <p>
-  The graph page has single-key shortcuts for the switches, the legend, fitting the view and stepping
-  the timeline from change to change (<kbd>[</kbd> and <kbd>]</kbd>); <kbd>?</kbd> lists them all.
-  They work whenever no input field has the focus.
+  The <strong>Picture</strong> button, in the column of controls beside the graph, chooses how
+  the graph is drawn, from three choices: <strong>Graph</strong>, the drawing you can click, hover
+  and zoom; <strong>Mermaid</strong>, the same graph as a Mermaid diagram (Mermaid is a text format
+  for diagrams that GitHub, GitLab and many wikis draw as a picture); and
+  <strong>Detailed</strong>, the Mermaid diagram with the endpoints (the API operations one service
+  uses of the other) written on each arrow: at most five, then a line <code>+N more</code> for the
+  rest.
 </p>
 <p>
-  <strong>Fullscreen</strong> (<kbd>f</kbd>) is for small monitors and screen sharing: the graph
-  fills the browser window, a second <kbd>f</kbd> the whole screen, and <kbd>Esc</kbd> steps back.
-  The page around the graph goes; the column of controls moves to the window's left edge, the
-  timeline is a thin bar at the bottom and the legend a panel on the right. <kbd>c</kbd>, <kbd>b</kbd> and <kbd>l</kbd> hide the
-  column, the timeline bar and the legend to give their space to the graph. The dev view has no
-  timeline, so there the Timeline button is greyed out and <kbd>b</kbd> does nothing.
+  The <strong>Layout</strong> panel holds the switches that shape the drawing, each with a line
+  saying what it does. The browser remembers each switch, and the page's address carries it, so a
+  shared link shows the drawing its sender saw:
+</p>
+<ul>
+  <li><strong>Vertical</strong> / <strong>Horizontal</strong>: arrows run top to bottom or left to right.</li>
+  <li>
+    The density button steps through <strong>Normal</strong>, <strong>Compact</strong> and
+    <strong>Dense</strong>. Compact tightens the gaps between boxes and rows, for a graph that has
+    outgrown the screen. Dense leaves only room for the arrows, for a small monitor.
+  </li>
+  <li>
+    <strong>Rainbow</strong> gives each calling service's arrows a colour of their own, so you can
+    follow one service's calls through the crossings. Warning colours (circular, missing, outdated,
+    stale) stay as they are.
+  </li>
+  <li>
+    <strong>Topics</strong> draws every AsyncAPI channel (the topic or queue a message is sent to)
+    as a box of its own, with its publishers
+    pointing at it and its subscribers hanging off it. A channel nobody publishes is a dashed box,
+    and the channel's panel lists its publishers and subscribers.
+  </li>
+  <li><strong>Domain frames</strong>: see the next paragraph.</li>
+</ul>
+<p>
+  A domain is a group of services, taken from <code>spec.system</code> in a service's
+  <code>catalog-info.yaml</code> (the catalog file of the Backstage developer portal, which the
+  service's build sends to Sanshain) or set by an administrator. Producers, the services that
+  publish their API spec to Sanshain, that carry a domain sit in one frame per
+  domain, in a colour of the domain's own that it keeps in every view. The frames never overlap,
+  however many domains there are.
 </p>
 <p>
-  <strong>Domains</strong> (<kbd>z</kbd>) collapses the graph onto its domains, an arc42 level-0
-  picture, and the same button brings the services back. Each
-  domain is one node in its colour and services without a domain stay nodes of their own. The pins
-  between two of them are one curved arrow per direction with their count, coloured by the strongest
-  warning among them; the pins inside a domain are counted on its node. Clicking a domain opens the
-  full graph focused on it (<code>domain:&lt;name&gt;</code> in the focus field).
+  A domain is a group of services that belong together, which the graph normally draws as one
+  frame around its boxes. Switching <strong>Domain frames</strong> off in the Layout panel writes
+  the domain onto each box instead, as a coloured edge and a line under the name, and lets the
+  layout place the boxes freely.
 </p>
 <p>
-  Badges on a node show its protocols in the current view: solid badges on the top edge for what it
-  provides (braces for REST, two-way arrows for gRPC, an envelope for messaging, a hexagon for a
-  peripheral resource), outlined badges on the bottom edge for how it requires others. A
-  <a href="../start/glossary.html#harvested-subscription">harvested subscription</a> to a channel
-  nobody provides points at a dashed node named <code>&lt;channel&gt; ?</code>. Producers nobody
-  requires and that require nothing sit as chips in one <strong>(unrequired)</strong> box beside the
-  graph when it is taller than wide, below it otherwise, so the drawing squares up; the
-  <strong>Unrequired</strong> switch hides the box (remembered in the URL as
-  <code>hide_protocols=unrequired</code>).
+  The graph page has single-key shortcuts; <kbd>?</kbd> lists them all. They work whenever no input
+  field has the focus:
+</p>
+<ul>
+  <li><kbd>f</kbd> fullscreen, <kbd>Esc</kbd> back;</li>
+  <li><kbd>z</kbd> the domain view and back;</li>
+  <li><kbd>[</kbd> and <kbd>]</kbd> the previous and next change on the timeline;</li>
+  <li><kbd>0</kbd> fit the graph to the view;</li>
+  <li>
+    <kbd>v</kbd> direction, <kbd>d</kbd> density, <kbd>r</kbd> Rainbow, <kbd>t</kbd> Topics,
+    <kbd>g</kbd> domain frames;
+  </li>
+  <li><kbd>c</kbd>, <kbd>b</kbd> and <kbd>l</kbd> hide or show the control column, the timeline bar and the legend.</li>
+</ul>
+<p>
+  <strong>Full</strong> (<kbd>f</kbd>) is for small monitors and screen sharing. The first press
+  fills the browser window with the graph, a second <kbd>f</kbd> the whole screen, and
+  <kbd>Esc</kbd> steps back.
 </p>
 <p>
-  Resting the mouse on a node for two seconds opens its <strong>node panel</strong>: its version
-  lines, what it provides and requires, and, below that, its catalog context with the owner, the
-  description, the link chips, each opening in a new tab, and the tag chips. A system without a
-  catalog-info shows no such block.
+  In fullscreen, the column of controls moves to the window's left edge, the timeline becomes a
+  thin bar at the bottom, and the legend a panel on the right. <kbd>c</kbd> hides the controls,
+  <kbd>b</kbd> the timeline bar and <kbd>l</kbd> the legend, to give their space to the graph; the
+  same key brings each back.
+</p>
+<p>
+  The dev view, the choice under View that shows everything recorded lately from builds of any
+  branch, has no timeline: only the main view and the view of a sanshain-branch keep a history to
+  step through. In the dev view the Timeline button is greyed out and <kbd>b</kbd>, the key that
+  hides or shows the timeline bar, does nothing.
+</p>
+<p>
+  <strong>Domains</strong> (<kbd>z</kbd>) shrinks the graph to its domains, the overview picture of
+  arc42's level 0; the same button brings the services back. Each domain is one box in its colour,
+  and services without a domain stay boxes of their own.
+</p>
+<p>
+  Between two domains, all their pins become one curved arrow per direction. A pin is a
+  Consumer's record of the exact API version of a Producer it builds against; a domain is a group
+  of services, named in their Backstage catalog files or by an administrator. The arrow is
+  labelled with the number of pins and coloured by the most serious warning among them, a major
+  conflict (red) ranking highest. The pins inside a domain are counted on its box. Clicking a
+  domain opens the full graph focused on it (<code>domain:&lt;name&gt;</code> in the Focus
+  field).
+</p>
+<p>
+  Badges on a service's box show its protocols in the view you picked in the View panel (dev, main
+  or a release). Each view holds what its own builds recorded, so a service can really provide or
+  use something in one view and not in another, and its badges differ with it. Solid badges on the
+  top edge show what it provides: braces for REST, two-way arrows for gRPC, an envelope for
+  messaging, a hexagon for a peripheral resource (a database, bucket or queue that a service's
+  build declared as something it depends on). Outlined badges on the bottom edge show what it uses
+  from others.
+</p>
+<p>
+  Each time a service publishes its AsyncAPI spec, Sanshain collects ("harvests") the channels the
+  spec subscribes to, that is the named topics or queues the service reads messages from, and
+  records each as a dependency of the service, with no separate call: a
+  <a href="../start/glossary.html#harvested-subscription">harvested subscription</a>. When no spec
+  in Sanshain publishes that channel, the subscription's arrow points at a dashed box named
+  <code>&lt;channel&gt; ?</code>: the channel's sender, if there is one, has no spec in Sanshain.
+</p>
+<p>
+  Producers (services that publish an API spec to Sanshain) that no service uses and that use
+  nothing themselves have no arrows. They sit as small name labels in one
+  <strong>(unrequired)</strong> box, beside the graph when it is taller than wide, else below it.
+  The <strong>Unrequired</strong> switch in the Filter panel hides the box, and the page's web
+  address keeps that as <code>hide_protocols=unrequired</code>.
+</p>
+<p>
+  Resting the mouse on a box for two seconds opens its <strong>node panel</strong>. It shows the
+  service's API versions and which APIs it provides and uses. Below that come its catalog details,
+  taken from the catalog file its build sent to Sanshain, this service (<code>catalog-info.yaml</code>,
+  the YAML file in which the Backstage developer portal describes a service): owner, description,
+  links as small clickable labels that open in a new tab, and tags as small labels. Then come the
+  annotations its builds sent:
+  name–value pairs, such as a dashboard link, declared in the service's Sanshain settings file
+  <code>sanshain.yaml</code>. A service without a catalog file shows no catalog details.
 </p>
 <figure class="screenshot">
   <img
@@ -490,11 +1095,19 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 </figure>
 
 <p id="retired-in-the-graph">
-  The dev and main views leave a
-  <a href="../start/glossary.html#retire-system">retired system</a> out, with its edges. The one
-  exception is a retired Producer that a live Consumer still requires: it stays, with a ☠ on its
-  box, and the edges to it are drawn thick in a warning colour, because that Consumer has to move
-  off it. A sanshain-branch shows a retired system as it was recorded.
+  A <a href="../start/glossary.html#retire-system">retired system</a> is a service an
+  administrator has marked as gone, usually one that a sanshain-branch still names. A
+  sanshain-branch is a named copy of the dependency graph that Sanshain keeps for a release; it is
+  not a git branch. The dev view (recent builds of any branch) and the main
+  view (default-branch builds) leave out a retired system and its arrows. A sanshain-branch's view
+  shows it as that release recorded it.
+</p>
+<p>
+  One retired Producer, a service publishing an API spec that an administrator has marked as gone,
+  stays in the dev view (recent builds of any branch) and the main view (default-branch builds):
+  one that a live Consumer, a service still in use, still builds against. It has a ☠ on its box,
+  and the arrows from that Consumer to it are drawn thick in a warning colour, because the
+  Consumer has to move off it.
 </p>
 
 <h3>The main view</h3>
@@ -506,7 +1119,11 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   />
   <figcaption>The main view: trunk versions and trunk pins.</figcaption>
 </figure>
-<p>The main view surfaces what the dev view cannot see:</p>
+<p>
+  The main view shows problems the dev view cannot see. It compares each pin, the exact version of
+  a Producer's API that a Consumer's builds use, with the Producer's trunk version (the one its
+  default-branch build last published) and with the time of the Consumer's last trunk build:
+</p>
 <figure class="screenshot">
   <img
     src="../assets/images/graph_legend_main_crop.png"
@@ -516,30 +1133,70 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
   <figcaption>The legend of the main view.</figcaption>
 </figure>
 <ul>
-  <li><strong>Red edge</strong>: the pin lags the Producer's trunk version by a major.</li>
   <li>
-    <strong>Amber dashed edge (stale)</strong>: the pin was not refreshed since half the
-    <a href="../start/glossary.html#trunk-ttl">trunk TTL</a>, a forgotten build about to age out.
+    <strong>Red arrow</strong> (major conflict): the pin is a whole major version behind the
+    Producer's trunk version.
   </li>
   <li>
-    <strong>Orange dotted edge (dangling)</strong>: the pinned version was deleted. It heals when
-    the number is re-provided.
+    <strong>Amber dashed arrow</strong> (stale): no trunk build has renewed the pin for half the
+    <a href="../start/glossary.html#trunk-ttl">trunk TTL</a> (time to live): the time after which a
+    pin that no default-branch build renewed leaves the main view, 90 days unless the operator set
+    another, so 45 days. The build was
+    probably forgotten, and the pin will soon age out.
   </li>
-  <li><strong>Snapshot-pinned</strong>: the pin is served from an overwritable snapshot.</li>
+  <li>
+    <strong>Orange dotted arrow</strong> (dangling): the pinned version was deleted. It heals when
+    the same number is published again.
+  </li>
+  <li>
+    <strong>Snapshot-pinned</strong>: the pin is on a snapshot, a pre-release version whose content
+    its Producer may still overwrite, unlike a released (GA) version, which never changes.
+  </li>
 </ul>
 
 <h3>Branches, the timeline and compare</h3>
 <p>
-  Pick a branch in the toolbar to render its graph. The main and branch views carry a timeline
-  slider over a range of UTC days, the last 3 months unless you pick another start and end. Its
-  ticks are the instants the graph changed, spaced by time; drag it, or step with the arrow keys, to
-  see the graph as it was, and, with the releaser role, <strong>Create branch here</strong> cuts a
-  branch at that instant. The page's address carries the view, the branch, the range, the instant
-  and the display switches, so a copied link opens the same graph. The
-  <strong>Compare</strong> panel diffs any two selections, release against release or against main,
-  either side optionally at a past instant, as services added or removed and pins added, removed or
-  changed. Exports (SVG, PNG, mermaid) are stamped with view, branch and instant. The
-  <a href="release-graphs.html">Release graphs</a> chapter has the model behind these.
+  Pick a sanshain-branch under <strong>Branch…</strong> in the View panel, the panel behind the
+  View button beside the graph, to draw its graph. A sanshain-branch is not a git branch: it is a
+  release's own dependency graph, kept in Sanshain under a name. It starts as a copy of the main
+  graph (which service uses which, as the builds of each repository's default branch recorded it)
+  at one moment, and after that only builds that name it as their tag change it.
+</p>
+<p>
+  The main view (the dependency graph that default-branch builds recorded) and the view of a
+  sanshain-branch (a release's own dependency graph, kept in Sanshain under a name, not a git
+  branch) have a timeline slider, to see which service used which on an earlier day; looking
+  back changes nothing. It spans UTC days, the last 3 months
+  unless you pick another start and end in the date fields at its two ends. Its ticks mark the
+  moments the graph changed. Drag the slider, or step with the arrow keys or <kbd>[</kbd> and
+  <kbd>]</kbd>.
+</p>
+<p>
+  With the releaser role, the role allowed to release versions and cut releases,
+  <strong>Create branch here</strong> asks for a name and saves a sanshain-branch under it: a
+  named copy of the dependency graph, kept in Sanshain for a release (not a git branch), as the
+  graph was at the moment the slider shows.
+</p>
+<p>
+  The page's address carries the view (dev, main or branch), the name of the sanshain-branch (a
+  release's own dependency graph, kept in Sanshain under a name, not a git branch), the
+  timeline's date range, the moment the slider shows and the
+  display switches of the Layout panel (direction, density, colours), so a copied link opens the
+  same graph.
+</p>
+<p>
+  The <strong>Compare</strong> panel shows the difference between any two dependency graphs, the
+  pictures of which service uses which: release against release, or release against main, either
+  side at a past moment if you like. It lists the services added or removed and the pins added,
+  removed or changed; a pin is the exact API version one service builds against on another.
+</p>
+<p>
+  <strong>Export</strong>, a button in the column of controls beside the graph, copies the
+  Mermaid code (a text format for diagrams) or downloads the drawing as SVG or PNG. The SVG and
+  PNG name the view, the branch and the moment in a corner of the picture and in the file name.
+  The
+  <a href="release-graphs.html">Release graphs</a> page explains the model behind the views,
+  branches and timeline.
 </p>
 <figure class="screenshot">
   <img
@@ -560,54 +1217,131 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart?tag=release-2026-10&amp;version=$
 
 <h2>Reports</h2>
 <p>
-  <code>/reports.html</code> is the statistics page, for architects, management and maintainers.
-  It needs the <code>view_statistics</code> permission (role <code>report_viewer</code>, or
-  <code>admin</code>); the Reports link shows only to who holds it. One tab per topic: Landscape,
-  Activity, Versions and releases, Tags and branches, Users and access, and Catalog. Each panel
-  names its audience. One range for the page: the last 30 days, 90 days (the default), 12 months,
-  or from–to. The address carries the tab and the range, so <strong>Copy link</strong> shares
-  exactly what is on the screen.
+  <code>/reports.html</code> is the statistics page: charts and tables about your service
+  landscape for architects, management and maintainers. It needs the <code>view_statistics</code>
+  permission, which the <code>report_viewer</code> and <code>admin</code> roles hold. The Reports
+  link in the menu shows only to those who hold it.
 </p>
 <p>
-  Each panel has its own exports: <strong>CSV</strong> for its data, <strong>SVG</strong> and
-  <strong>PNG</strong> for its chart (for slides), and <strong>Print</strong>, which prints that
-  panel alone; printing the page leaves out the header and the controls. The numbers are counted on
-  the server and carry no person's name: activity is counted per system and rolled up to its
-  Backstage owner. The data is <code>GET /admin/statistics/{tab}?from=&amp;to=</code>.
+  The page has one tab per topic: Landscape (which services exist and who uses whom), Activity
+  (what was published and fetched when), Versions and releases, Tags and branches, Users and
+  access, and Catalog (what each service's catalog file says: the <code>catalog-info.yaml</code>
+  of the Backstage developer portal, with owner, description and links, that its build sent to
+  Sanshain). Each panel, one chart or table,
+  names the readers it is for, such as architects or management.
 </p>
 <p>
-  The charts over time band every second week when they count per day, and a range longer than 92
-  days is counted per week. Both start the week on the
-  <a href="../operator/administration.html#week-start">first day of the week</a> an admin sets
-  (Monday until then). The sankey <strong>Dependencies between domains</strong> draws each domain
-  in its graph colour on both sides, each flow in the colour of its source, and the systems
-  without a domain in grey.
+  One date range applies to every tab of the page: the last 30 days, 90 days (the default), 12 months, or
+  a custom from–to. The address carries the tab and the range, so <strong>Copy link</strong>
+  shares exactly what is on the screen.
+</p>
+<p>Each panel, one chart or table under its own title, has its own exports:</p>
+<ul>
+  <li><strong>CSV</strong> for its data;</li>
+  <li><strong>SVG</strong> and <strong>PNG</strong> for its chart, for slides;</li>
+  <li>
+    <strong>Print</strong>, which prints that panel alone. Printing the whole page leaves out the
+    header and the controls.
+  </li>
+</ul>
+<p>
+  The numbers carry no person's name: the server counts them before they reach the page. Activity
+  is counted per service and added up per owner, the team named in the service's
+  <code>catalog-info.yaml</code>, the file in which the Backstage developer portal describes a
+  service and which its build sends to Sanshain. The data comes from
+  <code>GET /admin/statistics/{tab}?from=&amp;to=</code>, where <code>{tab}</code> is
+  <code>landscape</code>, <code>activity</code>, <code>versions</code>, <code>branches</code>,
+  <code>access</code> or <code>catalog</code> and the dates are <code>YYYY-MM-DD</code>. It takes
+  a signed-in browser session with <code>view_statistics</code> (held by the <code>admin</code> and
+  <code>report_viewer</code> roles), not an API token.
 </p>
 <p>
-  Catalog lists every Producer and Consumer with its sheet, filtered by owner, domain, Product,
-  tag, and by <strong>catalog</strong>: <em>yes</em> keeps the systems that pushed a
-  <code>catalog-info.yaml</code>, <em>no</em> the ones that still need one. The address keeps the
-  filters, and <strong>Print all filtered</strong> prints a sheet for each listed system.
+  Charts over a range of up to 92 days count per day, and shade every second week. A longer range
+  is counted per week. Weeks start on the
+  <a href="../operator/administration.html#week-start">first day of the week</a> an administrator
+  sets, Monday by default.
 </p>
 <p>
-  The former Producer isolation report and full dependency report are panels of Landscape:
-  <strong>Producer isolation</strong> (who talks to whom, AsyncAPI through <code>KAFKA</code>) with
-  sortable columns, and <strong>Every dependency</strong> (each Consumer's Pin on each endpoint)
-  with sortable columns and a filter; CSV exports what the filter shows. Both read the dev graph.
-  The same data for any <a href="../start/glossary.html#report-scope">graph scope</a> stays
-  <code>GET /report</code>, <code>/report/markdown</code> and <code>/report/isolation</code> with
-  <code>?scope=main[@instant]</code> or <code>?scope=&lt;branch&gt;[@instant]</code>; a read-only
-  token may read them.
+  The sankey diagram <strong>Dependencies between domains</strong>, a flow chart whose band widths
+  are counts, puts the Consumers' domains on the left and the Producers' domains on the right. A
+  domain is a group of services, named by an administrator or in the description file
+  (<code>catalog-info.yaml</code>) that a service's build sends to Sanshain. Each flow counts the
+  distinct pairs of a Consumer whose builds use a Producer's API and takes the colour of the
+  Consumer's domain it starts from. Each domain has the same colour as in the dependency graph, and
+  services without a domain are grey.
+</p>
+<p>
+  The Catalog tab lists every Producer (a service that publishes an API spec to Sanshain) and
+  Consumer (a service that uses endpoints of one), each with a sheet: one page of what Sanshain
+  knows about it. Filter it by owner, domain, Product (a named group of services an administrator
+  defines), tag, and by <strong>catalog</strong>: <em>yes</em> keeps the services whose builds
+  sent Sanshain their catalog file (<code>catalog-info.yaml</code>, the file in which the Backstage
+  developer portal describes a service), <em>no</em> those that never did.
+</p>
+<p>
+  The page's web address keeps the Catalog filters, so a copied link shows the same list.
+  <strong>Print all filtered</strong> opens the browser's print dialog with one printed page per
+  listed service, holding that service's sheet: its owner, domain, Products, tags and links, the
+  APIs it provides with their latest versions, the APIs it uses and the services that use it.
+</p>
+<p>
+  The Landscape tab has two tables of who uses whom. Both show every dependency that builds of
+  any git branch recorded within the last 30 days (unless the operator set another limit), the
+  set the graph page calls the dev view, and both sort by any column:
+</p>
+<ul>
+  <li>
+    <strong>Producer isolation</strong>: which service talks to which, and over which protocol,
+    so for each Producer you see the Consumers a change to it would reach.
+    AsyncAPI traffic is shown as going through <code>KAFKA</code>.
+  </li>
+  <li>
+    <strong>Every dependency</strong>: each Consumer's pin on each endpoint, the exact API version
+    it builds against, with a filter. CSV
+    exports what the filter shows.
+  </li>
+</ul>
+<p>
+  The same data for the main graph (default-branch builds) or a sanshain-branch (not a git branch:
+  a copy of the main graph that a releaser saved in Sanshain under a name for one release), also
+  as it was at a past moment, comes from the API: <code>GET /report</code>
+  (JSON), <code>/report/markdown</code> (the same as Markdown) and <code>/report/isolation</code>
+  (as plain text: for each Producer, a service that publishes an API spec, the Consumers, services
+  using its API, that a change to it would affect) with <code>?scope=main[@instant]</code> or
+  <code>?scope=&lt;branch&gt;[@instant]</code>, the instant an RFC 3339 time such as
+  <code>2026-03-01T00:00:00Z</code> (see
+  <a href="../start/glossary.html#report-scope">report scope</a>). A read-only API token may read
+  them.
 </p>
 
 <h2>The audit timeline</h2>
 <p>
-  <code>/audit.html</code> is the <a href="../start/glossary.html#audit">audit timeline</a>, every
-  spec update and administrative action with a side-by-side diff, filtered by date, action, service
-  or version wildcard and <a href="../start/glossary.html#stream">stream</a>. It needs the
-  <code>view_audit</code> permission, held by the admin and viewer roles: the link is hidden from
-  everyone else and the data behind it is restricted. When a Producer's snapshot you pinned changed
-  under you, someone with that permission can tell you who provided it.
+  <code>/audit.html</code> is the <a href="../start/glossary.html#audit">audit timeline</a>: every
+  publish of a spec, every fetch of endpoints by the build of a Consumer (a service that uses
+  another's API), every catalog push (a build sending its catalog file, the
+  <code>catalog-info.yaml</code> in which the Backstage developer portal describes a service) and
+  every administrative action, with who
+  did it. Where an action changed
+  a spec, a side-by-side diff shows the change.
+</p>
+<p>
+  You filter the timeline by date, by kind (read, write, admin, rejected), by Producer (the service
+  that published the spec) and version (<code>%</code> is a wildcard), and by
+  <a href="../start/glossary.html#stream">stream</a>, the kind of build a call came from:
+  <code>trunk</code> for builds of the default branch, or, for a release build, the release name
+  it gave as its tag. That name is a sanshain-branch: not a git branch, but a copy of the
+  dependency graph that a releaser saved in Sanshain for that release.
+</p>
+<p>
+  The audit timeline needs the <code>view_audit</code> permission, which the <code>admin</code> and
+  <code>viewer</code> roles hold. The link is hidden from everyone else, and the server refuses
+  them the data.
+</p>
+<p>
+  When a snapshot you build against changed under you (a snapshot is a pre-release version of an
+  API whose Producer, the service that publishes that API, may still replace its content under the
+  same version number), someone with <code>view_audit</code> (the <code>admin</code> and
+  <code>viewer</code> roles) can look up in the audit timeline who published it.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>
