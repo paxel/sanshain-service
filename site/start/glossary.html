@@ -8,21 +8,27 @@
 <dl class="glossary">
   <dt id="sanshain" data-terms="Sanshain">Sanshain</dt>
   <dd>
-    The registry itself: the server that stores the API specifications services publish and hands each service only the endpoints it calls. Where a
-    longer name is needed, <em>Sanshain Service</em>.
+    The registry itself: the server where services publish their API specifications and from which the builds of other services download the parts of those specs they call. Where a longer name is needed, <em>Sanshain Service</em>.
   </dd>
 
   <dt id="producer" data-terms="Producer|Producers|producer|producers">Producer</dt>
   <dd>
-    A system that publishes an API spec to Sanshain. On the wire it is named by
-    <code>producername</code>. A role, not an entity type: one system is usually a Producer and a
-    Consumer at once.
+    A service whose build publishes its complete API spec (OpenAPI, AsyncAPI or gRPC) to Sanshain, the API spec registry, for other services to fetch the endpoints they call. On the wire it is named by <code>producername</code>. A role, not an entity type: one system is usually a Producer and a Consumer at once.
   </dd>
 
   <dt id="consumer" data-terms="Consumer|Consumers|consumer|consumers">Consumer</dt>
   <dd>
     A service that fetches the endpoints it calls from another service's published API spec, and is recorded as depending on them. Named by
     <code>consumername</code>.
+  </dd>
+
+  <dt id="external-producer" data-terms="External Producer|External Producers|external Producer|external Producers">External Producer</dt>
+  <dd>
+    A published API the company does not maintain itself, such as a vendor's, marked
+    <em>external</em> by an administrator; the dependency graph (who calls whom) draws it with a light grey fill. A spec an
+    administrator uploads on the admin page creates its Producer marked external; the
+    <strong>External</strong> switch on each row of the admin list sets it by hand
+    (<code>PUT /admin/producers/{name}/external</code>, <code>manage_producers</code>).
   </dd>
 
   <dt id="system" data-terms="system|systems|System|Systems|!retired system|!retired systems|!operating system|!file system|!build system|!CI system|!CI systems">System</dt>
@@ -52,16 +58,15 @@
 
   <dt id="permission" data-terms="permission|permissions">Permission</dt>
   <dd>
-    One thing an actor may do; what every authorisation check tests. For example
-    <code>release_ga</code> is the permission that publishing a GA version needs.
+    One named right the server checks before a user or an API token may do something, such as <code>release_ga</code> to publish a final (GA) version. Roles are fixed bundles of permissions.
   </dd>
 
   <dt id="releaser" data-terms="releaser|releasers|Releaser">Releaser</dt>
   <dd>
-    The role, granted by administrators, to publish final (GA) versions, withdraw a service's OpenAPI, AsyncAPI or gRPC spec, and cut a release's own copy of the service dependency map. That copy is a sanshain-branch, kept on the server, not in git. It holds the permission <code>release_ga</code>; retiring an API type means a Producer stops offering its OpenAPI, AsyncAPI or gRPC spec. The admin role and root, the account named in the configuration, hold every permission, this one included.
+    The role that may publish final (GA) versions of API specs, withdraw a service's spec of one kind (OpenAPI, AsyncAPI or gRPC), and save one release's copy of the map of who calls whom; administrators grant it. That copy is a sanshain-branch, kept on the server, not in git. The role holds the permission <code>release_ga</code>. The admin role and root, the account named in the configuration, hold every permission, this one included.
   </dd>
 
-  <dt id="maintainer" data-terms="maintainer|maintainers|Maintainer">Maintainer</dt>
+  <dt id="maintainer" data-terms="maintainer|maintainers|Maintainer|!Product Maintainer|!Product Maintainers">Maintainer</dt>
   <dd>
     An account in charge of some Producers (services that publish API specs), with powers over those alone: delete one of their versions, declare they no longer publish one spec type (OpenAPI, AsyncAPI, gRPC), manage their webhooks. A user who holds <code>manage_roles</code> (an admin or a user manager) assigns it per Producer and can take it back.
   </dd>
@@ -81,10 +86,7 @@
 
   <dt id="root" data-terms="root user|root users|root account|root accounts">Root</dt>
   <dd>
-    An account whose authority comes from configuration rather than from stored grants, so it cannot
-    be revoked from inside Sanshain. <code>SANSHAIN_ROOT_USERS</code>, when set, alone names the
-    root accounts; otherwise the initial admin (<code>INITIAL_ADMIN_USERNAME</code>, default
-    <code>root</code>) is root. Holds every permission.
+    An account that holds every permission because the service's configuration names it, not because of a role granted in the web UI, so no one can take its rights away from inside the service. <code>SANSHAIN_ROOT_USERS</code>, when set, alone names the root accounts; otherwise the initial admin (<code>INITIAL_ADMIN_USERNAME</code>, default <code>root</code>) is root.
   </dd>
 
   <dt id="approval">Approval</dt>
@@ -96,9 +98,7 @@
 
   <dt id="service-account" data-terms="service account|service accounts|Service account|Service accounts">Service account</dt>
   <dd>
-    An account an administrator creates for automation, such as <code>jenkins</code>. It has no
-    password and never signs in; holders of <code>manage_users</code> issue, see and revoke its API
-    tokens.
+    An account kept by Sanshain, the API spec registry, itself, not in LDAP or the identity provider, for a build or other automation: no password, no sign-in, it acts only through its API tokens. An example is <code>jenkins</code>. Holders of <code>manage_users</code> create it and issue, see and revoke those tokens.
   </dd>
 </dl>
 
@@ -135,15 +135,12 @@
 
   <dt id="ga" data-terms="GA">GA</dt>
   <dd>
-    A version in its immutable state. Re-providing identical content is a no-op; different content
-    is rejected with a proposed next version. A GA permanently claims its number: no snapshot may
-    ever exist for it again, and cleanup never removes it.
+    General availability: the final state of a published version, whose content never changes again. Re-providing identical content is a no-op; different content is rejected with a proposed next version. A GA permanently claims its number: no snapshot may ever exist for it again, and cleanup never removes it.
   </dd>
 
   <dt id="promotion" data-terms="promotion|Promotion">Promotion</dt>
   <dd>
-    The GA provide of a number that existed as a snapshot. The entry becomes GA in place and the
-    snapshot content is gone. The response says <code>"promoted": true</code>.
+    Publishing as final (GA) a version number that so far existed only as a snapshot, a draft that may still change: the stored version becomes GA in place. The snapshot content is gone, and the response says <code>"promoted": true</code>.
   </dd>
 
   <dt id="proposed-version" data-terms="proposed version|proposed versions|Proposed version">Proposed version</dt>
@@ -151,6 +148,16 @@
     The <code>proposed_version</code> field of a <code>409</code> that refused a provide: one minor
     above the highest version of the same major, or, for a breaking change, the highest major of
     the line plus one. Never a patch. Set it in the spec file and republish.
+  </dd>
+
+  <dt id="maintenance-branch" data-terms="maintenance branch|maintenance branches|Maintenance branch|Maintenance branches">Maintenance branch</dt>
+  <dd>
+    A git branch that ships fixes for an older release, such as <code>release/2.6</code>: when the
+    server refuses a version built there, it proposes the next patch (<code>2.6.1</code>) instead
+    of a new minor. A build counts as one when the <code>kind</code> the administrator's branch
+    patterns read from its branch name is a maintenance kind (default <code>release</code>,
+    <code>bugfix</code>, <code>hotfix</code>), when the optional maintenance pattern matches the
+    name, or when it sends a stream tag. A breaking change still gets a new major.
   </dd>
 
   <dt id="breaking-change" data-terms="breaking change|breaking changes|Breaking change|Breaking changes">Breaking change</dt>
@@ -176,10 +183,7 @@
 
   <dt id="retire-system" data-terms="retire a system|retired system|retired systems|retiring a system|Retire system|Retiring a system">Retire system</dt>
   <dd>
-    An administrator's act on a whole system, both roles: it answers calls that change nothing,
-    refuses every change with <code>409 system_retired</code>, and hides the system from the graph
-    and the lists. It is meant for a system that is gone but that a sanshain-branch still names, so that deleting it would be refused. An administrator can undo it
-    (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
+    A service marked as gone by an administrator or its maintainer: the spec registry still answers the service's calls that change nothing, refuses its every change (<code>409 system_retired</code>) and hides it from the dependency graph and lists. It is meant for a system that a sanshain-branch still names, so that deleting it would be refused. An administrator or a maintainer of that Producer retires it and can undo it (<a href="../operator/administration.html#retire-system">Retiring a system</a>).
   </dd>
 
   <dt id="snapshot-expiry" data-terms="snapshot expiry|Snapshot expiry">Snapshot expiry</dt>
@@ -207,9 +211,7 @@
 
   <dt id="snippet" data-terms="snippet|snippets|Snippet|Snippets">Snippet</dt>
   <dd>
-    The part of a spec Sanshain cuts out for one endpoint: one OpenAPI operation with the schemas it
-    references and what the spec says around it (security, the path's parameters, its tags), one AsyncAPI channel with its messages, one proto service with one rpc and the
-    messages it needs.
+    The piece of a published API spec that Sanshain, the API spec registry, cuts out for one endpoint, with everything that endpoint needs, and hands to the builds that fetch it. For OpenAPI one operation with the schemas it references and what the spec says around it (security, the path's parameters, its tags), for AsyncAPI one channel with its messages, for proto one service with one rpc and the messages it needs.
   </dd>
 
   <dt id="require" data-terms="require|Require">Require</dt>
@@ -304,8 +306,7 @@
 
   <dt id="validator" data-terms="validator|Validator">Validator</dt>
   <dd>
-    <code>POST /validate</code> and the form on the landing page: the provide-side checks (version
-    extraction, splitting) on any document, without authentication and without storing anything.
+    A check of any API spec document, open to everyone and storing nothing, that shows whether Sanshain, the API spec registry, can read its version and split it into its endpoints. It is <code>POST /validate</code> and the form on the landing page; the rules that compare it with earlier versions need a real provide.
   </dd>
 </dl>
 
@@ -383,9 +384,7 @@
 
   <dt id="timeline" data-terms="timeline|Timeline|!audit timeline|!Audit timeline">Timeline</dt>
   <dd>
-    Trunk and branch writes are append-only, so the main graph and every branch can be rendered as
-    they were at any past instant. The slider's ticks are the instants the graph changed within the
-    chosen range of days.
+    The graph page's slider that shows the map of which service calls which, as the default-branch builds recorded it or as saved for a release, at any past instant; every change is kept with its date. The slider's ticks are the instants the graph changed within the chosen range of days.
   </dd>
 
   <dt id="peripheral-resource" data-terms="peripheral resource|peripheral resources|Peripheral resource|periphery">Peripheral resource</dt>
@@ -397,9 +396,7 @@
 
   <dt id="catalog-push" data-terms="catalog push|catalog pushes|Catalog push">Catalog push</dt>
   <dd>
-    <code>PUT /catalog/{systemname}</code> with the system's Backstage
-    <code>catalog-info.yaml</code>, once per build. Sanshain reads the Component named like the
-    system and of it the periphery and the catalog context; everything else is ignored.
+    A build's upload of its <code>catalog-info.yaml</code>, the file that describes a service to the Backstage developer portal, to Sanshain, the API spec registry, which reads from it the owner, description, links, tags and the databases and queues the service uses. The call is <code>PUT /catalog/{systemname}</code>, once per build. Sanshain reads the Component named like the system: the resources are its periphery, the rest its catalog context; everything else is ignored.
   </dd>
 
   <dt id="missing-component" data-terms="missing component|missing components|Missing component|Missing components">Missing component</dt>
@@ -430,10 +427,7 @@
 
   <dt id="catalog-context" data-terms="catalog context|Catalog context">Catalog context</dt>
   <dd>
-    What the catalog push records besides the periphery: the system's owner, description, source
-    location, links and tags. Shown on the graph's node panel and on the Producer and Consumer
-    pages; a tag also focuses the graph (<code>tag:&lt;name&gt;</code>). One present-day fact per
-    system, not tracked per stream.
+    What Sanshain, the API spec registry, keeps about a service from its Backstage <code>catalog-info.yaml</code> (the service-catalog file in its repository) besides the resources it depends on: owner, description, source location, links and tags, shown on its pages. Shown on the graph's node panel and on the Producer and Consumer pages; a tag also focuses the graph (<code>tag:&lt;name&gt;</code>). One present-day fact per system, not tracked per stream.
   </dd>
 
   <dt id="report-scope" data-terms="report scope|Report scope">Report scope</dt>
@@ -445,9 +439,7 @@
 
   <dt id="audit" data-terms="audit log|audit timeline|Audit timeline|audit trail">Audit timeline</dt>
   <dd>
-    The log of every provide, require and administrative action, with a diff viewer and filters by
-    date, action, service and stream. For holders of the <code>view_audit</code> permission: the
-    admin and viewer roles.
+    The record of every action on Sanshain, the API spec registry, and who took it: each API spec a build published, each endpoint fetch, each Backstage catalog file pushed and each administrator's change. Filters by date, type, service, version and stream, the kind of build a call came from (ordinary, default branch or release). For holders of the <code>view_audit</code> permission: the admin and viewer roles.
   </dd>
 </dl>
 
@@ -466,41 +458,41 @@
 
   <dt id="scope" data-terms="token scope|token scopes|Token scope">Token scope</dt>
   <dd>
-    Decided when a token is created, fixed afterwards. <code>full</code> may do everything its
-    owner may; <code>read_only</code> may read reports, versions, the web UI's live update stream (server-sent events, <code>/api/sse/updates</code>) and the MCP endpoint, whose tools only read whatever the token. It is refused with <code>403</code> on the three calls a build makes: publishing a spec (provide), fetching an endpoint's snippet (require) and pushing a catalog file. No API token, whatever its scope, can make the administrative changes of the web UI; those need a signed-in session.
+    What an API token may do, chosen when it is created and never changed: <code>full</code> may do everything its owner may, <code>read_only</code> may only read. A <code>read_only</code> token may read reports, versions, the web UI's live update stream (server-sent events, <code>/api/sse/updates</code>) and the MCP endpoint, whose tools only read. It is refused with <code>403</code> on the three calls a build makes: publishing a spec (provide), fetching an endpoint's snippet (require) and pushing a catalog file. No API token, whatever its scope, can make the administrative changes of the web UI; those need a signed-in session.
   </dd>
 
-  <dt id="webhook" data-terms="webhook|webhooks|Webhook|Webhooks">Webhook</dt>
+  <dt id="webhook" data-terms="webhook|webhooks|Webhook|Webhooks|hook|hooks">Webhook</dt>
   <dd>
-    A signed <code>POST</code> Sanshain sends to a registered URL for every fact it records and
-    every provide it rejects: <code>version.published</code>, <code>provide.rejected</code>,
-    <code>version.deprecated</code>, <code>dependency.recorded</code>, <code>branch.cut</code>,
-    <code>catalog.recorded</code>. Registered globally by an administrator, or per Producer and
-    Consumer on their pages.
+    A signed HTTP <code>POST</code> that Sanshain, the API spec registry, sends to a registered URL whenever it stores a change or refuses an uploaded spec, such as a new version or a newly recorded dependency. The events: <code>version.published</code> (a version stored), <code>provide.rejected</code> (a publish refused), <code>version.deprecated</code> (a version newly marks endpoints deprecated), <code>dependency.recorded</code> (a build fetched endpoints it did not depend on yet), <code>branch.cut</code> (a release's copy of the graph made) and <code>catalog.recorded</code> (a Backstage catalog file pushed); <code>webhook.test</code> comes only from a hook's test button. Registered globally by an administrator, or per Producer and Consumer on their pages.
+  </dd>
+
+  <dt id="outbox" data-terms="outbox|Outbox">Outbox</dt>
+  <dd>
+    The table in the service's database where each webhook message waits until a background worker sends it, written in the same transaction as the change it reports, so no event is lost while the receiving URL is down. Which hooks get an event is decided when it is written. Delivered and given-up rows are
+    removed after 30 days.
+  </dd>
+
+  <dt id="delivery" data-terms="delivery|deliveries|Delivery|Deliveries">Delivery (webhook)</dt>
+  <dd>
+    One webhook message (an HTTP POST about one event to one registered URL), sent by a background worker of the service and retried until answered with 2xx, or given up as dead 24 hours after the event. Each
+    hook keeps a log of its deliveries, where one can be sent again (redeliver).
   </dd>
 
   <dt id="mcp" data-terms="MCP">MCP</dt>
   <dd>
-    The Model Context Protocol endpoint <code>POST /mcp</code>: eleven read-only tools that let an AI
-    assistant list and describe services, find an endpoint, read a spec, walk the graph, diff two versions,
-    blame a spec (which version brought each line), show an endpoint's structure, review a spec before it is published, and set up a
-    project (the setup guide and a drafted <code>sanshain.yaml</code>). API tokens only, sent as <code>Authorization: Bearer</code>; 60 calls per minute per token, 64 KiB per answer.
+    The Model Context Protocol endpoint, <code>POST /mcp</code>, through which an AI assistant reads Sanshain, the API spec registry: its services, their API specs and versions and the graph of who calls whom. Eleven read-only tools: list and describe services, find an endpoint, read a spec, read the graph, diff two versions, blame a spec (which version brought each line), show an endpoint's structure, review a spec before it is published, and set up a project (the setup guide and a drafted <code>sanshain.yaml</code>). API tokens only, sent as <code>Authorization: Bearer</code>; 60 calls per minute per token, 64 KiB per answer.
   </dd>
 
   <dt id="dev-mode" data-terms="developer mode|Developer mode|dev mode">Developer mode</dt>
   <dd>
-    An auth mode for a laptop: publishing specs, fetching endpoints, catalog pushes and the AI assistant endpoint (MCP) work without a token, and only
-    administrators sign in. It needs both the mode and the
-    <code>ALLOW_INSECURE_DEV_MODE=true</code> safety gate; without the gate the service starts in Off
-    and its log says why.
+    An auth mode for trying the service on a laptop: builds upload their API specs and fetch others' endpoints without any token, and only administrators sign in to the web UI. Catalog pushes and the AI assistant endpoint (MCP) need no token either. It needs both the mode and the <code>ALLOW_INSECURE_DEV_MODE=true</code> safety gate. A first start with <code>INITIAL_AUTH_MODE=dev</code> but without the gate starts in Off and its log says why; a stored Dev mode found at a start without the gate is switched to Local.
   </dd>
 
-  <dt id="maintenance">Off (maintenance)</dt>
+  <dt id="maintenance" data-terms="Off mode|Off (maintenance)|maintenance mode|Off for maintenance">Off (maintenance)</dt>
   <dd>
-    The auth mode for backups, restores and directory work: the API answers <code>503</code> and
-    only administrators sign in. A fresh instance starts in it unless <code>INITIAL_AUTH_MODE</code>
+    The authentication mode Off, which an administrator sets on the admin page's Sign-in tab during maintenance such as backups, restores and LDAP directory work: while it is set, the API answers <code>503</code> and only administrators sign in. A fresh instance starts in it unless <code>INITIAL_AUTH_MODE</code>
     names another mode.
   </dd>
 </dl>
 
-<p class="checked">Checked against v2.25.2.</p>
+<p class="checked">Checked against v2.25.3.</p>
