@@ -1,6 +1,6 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.2 to 2.25.3, sorted by who notices it: what to know before the upgrade, and the reworked Developer chapter." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.2 to 2.25.3, sorted by who notices it: what to know before the upgrade, and the reworked Developer and Operator chapters." -->
 <p class="lede">
-  2.25.3 changes only the documentation: the <a href="../developer/index.html">Developer chapter</a> is reworked for developers and architects. This page is the short version of the <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted by who notices a change.
+  2.25.3 changes only the documentation: the <a href="../developer/index.html">Developer chapter</a> is reworked for developers and architects, and the <a href="../operator/index.html">Operator chapter</a> for the people who run Sanshain. This page is the short version of the <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
@@ -75,6 +75,48 @@
         Sanshain's answer listing which pinned versions can move, from which
         <code>upgrade</code> works. In the Conan client, a <code>--tag</code> of only spaces sends
         no tag. The clients already did this; only their documentation was out of date.
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<h2>For operators</h2>
+<ul>
+  <li>
+    The <a href="../operator/index.html">Operator chapter</a>, the pages for the people who run
+    Sanshain, is rewritten: every term is explained where it first stands, and every page was
+    checked against 2.25.3, its Helm chart and its Kubernetes files. Where a page and the code
+    disagreed, the page now says what the code does. The service did not change: each item below corrects a page, and Sanshain behaved as the item says before 2.25.3 and still does. These are the corrections that change what you would do:
+    <ul>
+      <li>
+        Changing a password ends only the session it was changed in. The account's other sessions
+        stay valid until they expire, 7 days after their sign-in. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Saving the LDAP form on the admin page turns StartTLS (<code>use_tls</code>, for
+        <code>ldap://</code> addresses) back off, and saving the OIDC form puts the default scopes
+        back. Neither has a control in the form, so after a form save set them again with
+        <code>PUT /admin/auth-config</code>. Every save of the form resets them. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Tracing: an OTLP endpoint that starts with <code>https://</code> stops the service from
+        starting, because the exporter has no TLS. So does an endpoint without a scheme, which is read
+        as <code>https</code> unless <code>OTEL_EXPORTER_OTLP_INSECURE=true</code>. Use
+        <code>http://</code>. The compression, protocol and traces-endpoint variables have no
+        effect. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        An empty <code>DATABASE_URL</code> puts the SQLite file in the working directory, outside
+        the <code>/data</code> volume, so it is lost with the container. <code>helm uninstall</code>
+        deletes the chart's data volume claim. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        A restored backup needs the same <code>SANSHAIN_SECRET_KEY</code> as the instance it came
+        from; with another key, LDAP and OIDC sign-in and webhook deliveries stop. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Restrict <code>/metrics</code> at the ingress: Sanshain always serves it to anyone who reaches
+        the port, with no setting to close it. The audit export holds only the newest 1000 entries, a fixed number no setting changes. Sanshain already did this before 2.25.3; only the documentation was out of date.
       </li>
     </ul>
   </li>
