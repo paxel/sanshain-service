@@ -125,6 +125,13 @@ void test("a body without terms, or no terms at all, is left as it is", () => {
   assert.equal(markTerms("<p>snapshot</p>", [], HREF), "<p>snapshot</p>");
 });
 
+void test("parseGlossary leaves no tag start in a hover, even from a broken tag", () => {
+  const source =
+    '<dl><dt id="x" data-terms="x">X</dt><dd>A <scr<b>ipt>x &lt;b&gt; thing.</dd></dl>';
+  const [term] = parseGlossary(source);
+  assert.equal(term?.hover, "A ipt>x <b> thing.");
+});
+
 void test("the site's glossary gives every marked term a hover that ends a sentence", () => {
   const source = fs.readFileSync(path.join(REPO, "site", GLOSSARY_URL), "utf8");
   const terms = parseGlossary(source);

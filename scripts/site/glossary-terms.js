@@ -71,18 +71,22 @@ const NAMED = /** @type {Record<string, string>} */ ({
  * @returns {string}
  */
 function plainText(html) {
-  return html
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, /** @type {string} */ ref) => {
-      if (ref.startsWith("#")) {
-        const code =
-          ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
-        return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-      }
-      return NAMED[ref.toLowerCase()] ?? whole;
-    })
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    html
+      .replace(/<[^>]*>/g, "")
+      // A "<" left over is the start of a broken tag, never text: text writes it as &lt;.
+      .replace(/</g, "")
+      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, /** @type {string} */ ref) => {
+        if (ref.startsWith("#")) {
+          const code =
+            ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+          return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+        }
+        return NAMED[ref.toLowerCase()] ?? whole;
+      })
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 /**
