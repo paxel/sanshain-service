@@ -207,9 +207,9 @@
     <p>
       After the <code>users</code> table is emptied, the next start creates the initial admin
       again (named <code>root</code> unless <code>INITIAL_ADMIN_USERNAME</code> says otherwise),
-      with
-      <code>INITIAL_ADMIN_PASSWORD</code>, or with a new random password in the file
-      <code>initial-admin-password</code> beside the database
+      with <code>INITIAL_ADMIN_PASSWORD</code> when that variable is set. When it is unset, the
+      start writes a new random password to the file <code>initial-admin-password</code> beside
+      the database
       (under <code>/data</code> on PostgreSQL).
     </p>
     <p>
