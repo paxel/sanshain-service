@@ -71,22 +71,66 @@ const NAMED = /** @type {Record<string, string>} */ ({
  * @returns {string}
  */
 function plainText(html) {
-  return (
-    html
-      .replace(/<[^>]*>/g, "")
-      // A "<" left over is the start of a broken tag, never text: text writes it as &lt;.
-      .replace(/</g, "")
-      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, /** @type {string} */ ref) => {
-        if (ref.startsWith("#")) {
-          const code =
-            ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
-          return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-        }
-        return NAMED[ref.toLowerCase()] ?? whole;
-      })
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+  return withoutTags(html)
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, /** @type {string} */ ref) => {
+      if (ref.startsWith("#")) {
+        const code =
+          ref[1] === "x" || ref[1] === "X"
+            ? Number.parseInt(ref.slice(2), 16)
+            : Number(ref.slice(1));
+        return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+      }
+      return NAMED[ref.toLowerCase()] ?? whole;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Splits HTML into comments, tags and text, in order. A comment runs to its
+ * `-->`, a tag to its `>`; a `<` that no `>` closes is the start of a broken
+ * tag, never text (text writes it as `&lt;`), and is dropped. A scan, not a
+ * regular expression, so a long broken comment costs no backtracking.
+ * @param {string} html
+ * @returns {string[]}
+ */
+export function htmlTokens(html) {
+  /** @type {string[]} */
+  const tokens = [];
+  let i = 0;
+  while (i < html.length) {
+    if (html[i] !== "<") {
+      const next = html.indexOf("<", i);
+      const end = next === -1 ? html.length : next;
+      tokens.push(html.slice(i, end));
+      i = end;
+      continue;
+    }
+    const commentEnd = html.startsWith("<!--", i) ? html.indexOf("-->", i + 4) : -1;
+    if (commentEnd !== -1) {
+      tokens.push(html.slice(i, commentEnd + 3));
+      i = commentEnd + 3;
+      continue;
+    }
+    const close = html.indexOf(">", i);
+    if (close === -1) {
+      i += 1;
+      continue;
+    }
+    tokens.push(html.slice(i, close + 1));
+    i = close + 1;
+  }
+  return tokens;
+}
+
+/**
+ * @param {string} html
+ * @returns {string}
+ */
+function withoutTags(html) {
+  return htmlTokens(html)
+    .filter((t) => !t.startsWith("<"))
+    .join("");
 }
 
 /**
@@ -234,10 +278,7 @@ export function markTerms(body, terms, href) {
   /** @type {string[]} */
   const skipping = [];
   let out = "";
-  const re = /<!--[\s\S]*?-->|<[^>]*>|[^<]+/g;
-  let m;
-  while ((m = re.exec(body)) !== null) {
-    const token = m[0];
+  for (const token of htmlTokens(body)) {
     if (!token.startsWith("<")) {
       out += skipping.length > 0 ? token : markText(token, terms, used, href);
       continue;

@@ -6,7 +6,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { firstSentence, markTerms, parseGlossary } from "../../scripts/site/glossary-terms.js";
+import {
+  firstSentence,
+  htmlTokens,
+  markTerms,
+  parseGlossary,
+} from "../../scripts/site/glossary-terms.js";
 import { GLOSSARY_URL, collectPages } from "../../scripts/build-site.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -123,6 +128,18 @@ void test("comments, void and self-closing elements do not start or end a skippe
 void test("a body without terms, or no terms at all, is left as it is", () => {
   assert.equal(markTerms("<p>plain</p>", TERMS, HREF), "<p>plain</p>");
   assert.equal(markTerms("<p>snapshot</p>", [], HREF), "<p>snapshot</p>");
+});
+
+void test("htmlTokens splits comments, tags and text and drops an unclosed tag start", () => {
+  assert.deepEqual(htmlTokens('<!-- a > b --><p class="x">Hi</p>'), [
+    "<!-- a > b -->",
+    '<p class="x">',
+    "Hi",
+    "</p>",
+  ]);
+  assert.deepEqual(htmlTokens("<!-- open <b>x"), ["<!-- open <b>", "x"]);
+  assert.deepEqual(htmlTokens("a < b"), ["a ", " b"]);
+  assert.deepEqual(htmlTokens(""), []);
 });
 
 void test("parseGlossary leaves no tag start in a hover, even from a broken tag", () => {
