@@ -61,6 +61,11 @@
     One named right the server checks before a user or an API token may do something, such as <code>release_ga</code> to publish a final (GA) version. Roles are fixed bundles of permissions.
   </dd>
 
+  <dt id="global-permission" data-terms="global permission|global permissions|Global permission">Global permission</dt>
+  <dd>
+    A permission a user holds for every Producer (a service that publishes its API spec here) and every Product (a named group of systems) at once, through a role such as <code>admin</code> or <code>releaser</code> that an administrator grants. An action that needs a global permission refuses everyone else with <code>403</code>. An action on one Producer also lets in that Producer's Maintainer, and an action on one Product that Product's Product Maintainer: accounts put in charge of that one Producer or Product alone.
+  </dd>
+
   <dt id="releaser" data-terms="releaser|releasers|Releaser">Releaser</dt>
   <dd>
     The role that may publish final (GA) versions of API specs, withdraw a service's spec of one kind (OpenAPI, AsyncAPI or gRPC), and save one release's copy of the map of who calls whom; administrators grant it. That copy is a sanshain-branch, kept on the server, not in git. The role holds the permission <code>release_ga</code>. The admin role and root, the account named in the configuration, hold every permission, this one included.
@@ -486,6 +491,11 @@
   <dt id="dev-mode" data-terms="developer mode|Developer mode|dev mode">Developer mode</dt>
   <dd>
     An auth mode for trying the service on a laptop: builds upload their API specs and fetch others' endpoints without any token, and only administrators sign in to the web UI. Catalog pushes and the AI assistant endpoint (MCP) need no token either. It needs both the mode and the <code>ALLOW_INSECURE_DEV_MODE=true</code> safety gate. A first start with <code>INITIAL_AUTH_MODE=dev</code> but without the gate starts in Off and its log says why; a stored Dev mode found at a start without the gate is switched to Local.
+  </dd>
+
+  <dt id="sign-in-mode" data-terms="sign-in mode|sign-in modes|Sign-in mode|authentication mode|authentication modes|Authentication mode|auth mode">Sign-in mode</dt>
+  <dd>
+    The way the server decides who may sign in and call the API, set on the admin page's Sign-in tab. There are five: Off (only administrators sign in and the API answers <code>503</code>), Developer (builds need no token), Local (accounts with a password stored in Sanshain), LDAP (accounts from your directory) and OpenID Connect (accounts from your identity provider). In Local, LDAP and OpenID Connect, builds and scripts send an API token.
   </dd>
 
   <dt id="maintenance" data-terms="Off mode|Off (maintenance)|maintenance mode|Off for maintenance">Off (maintenance)</dt>
