@@ -97,12 +97,17 @@
     </p>
     <p>
       From the directory <code>EXTRA_CA_CERTS_DIR</code> names, the service reads only the files
-      ending in <code>.pem</code>, <code>.crt</code> or <code>.cer</code>; it skips every other file
-      without an error. Two other messages follow the same
-      <code>Can't build the TLS trust store:</code>.
-      <code>Could not read CA certificate directory '…': …</code> means the service's user may not
-      read the directory. <code>Could not read CA certificate file '…': …</code> means one of those
-      files is not in PEM format, or holds no certificate.
+      ending in <code>.pem</code>, <code>.crt</code> or <code>.cer</code>. A PEM certificate file with
+      any other ending, such as <code>ca.txt</code>, is skipped without a message, so its CA stays
+      untrusted: rename the file to one of those endings.
+    </p>
+    <p>
+      The directory can exist and the start still stop with
+      <code>Can't build the TLS trust store:</code>, followed by one of two other texts.
+      <code>Could not read CA certificate directory '…': …</code>: the service's user (UID 1000)
+      may not read the directory; fix its permissions. <code>Could not read CA certificate file
+      '…': …</code>: the file it names is not in PEM format or holds no certificate; replace it
+      with the PEM form of the CA certificate.
     </p>
   </dd>
   <dt><code>ERROR: Failed to initialize OpenTelemetry tracing: …</code></dt>
