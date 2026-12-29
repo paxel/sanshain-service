@@ -807,9 +807,8 @@
     <code>409 A database snapshot is already being produced; retry when it has finished</code>
   </dt>
   <dd>
-    Only one backup download runs at a time. The other one ends by itself when its file has been
-    sent or its client disconnects. Nothing shows or cancels it, short of a restart of the service:
-    retry after a few minutes.
+    Only one backup download runs at a time. Nothing shows or cancels the running one short of a
+    restart of the service, so retry later.
   </dd>
   <dt>The backup CronJob fails with <code>401</code> or <code>403</code></dt>
   <dd>
