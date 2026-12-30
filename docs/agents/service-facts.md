@@ -377,6 +377,9 @@ Upkeep). Glossary: `CONTEXT.md`. User docs: `site/` (built by `scripts/build-sit
 - `site/`: user docs per release; site tests in `tests/site/`; tables of config and permissions are
   checked (`tests/site_config_table_test.rs`, `tests/site_permissions_table_test.rs`; break kinds of
   `site/developer/compatibility.html` vs `BreakKind::ALL`: `tests/site_break_kinds_table_test.rs`).
+- Glossary hovers (san-1111, `scripts/site/glossary-terms.js`): the build links the first use per
+  h2 section of each term whose `dt` in `site/start/glossary.html` has `data-terms` (spellings,
+  `!phrase` blocks), title = the entry's first sentence; authored pages only; `data-no-term` opts out.
 - Screenshots/walkthroughs: `just screenshots`, `just record-walkthroughs` (writes
   `site/evidence/`).
 

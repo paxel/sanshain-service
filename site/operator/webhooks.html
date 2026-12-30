@@ -1,35 +1,57 @@
 <!-- page: title="Webhooks" track="operator" order=6 summary="Hooks in three scopes, the event catalogue, the JSON envelope and the Slack and Teams bodies, the HMAC signature and how to verify it, the receiver allow-list, the outbox, the retry schedule and the 24-hour cutoff, redelivery, the delivery log, the variables and the metrics." -->
 <p class="lede">
-  A <a href="../start/glossary.html#webhook">webhook</a> is a signed <code>POST</code> Sanshain
-  sends to a URL for every fact it records and every provide it rejects. This chapter is both sides:
-  what an administrator registers and allows, and what a receiver gets and how it checks the
-  signature.
+  Sanshain is the registry where your teams' builds publish their API specifications and fetch the
+  parts of other teams' specifications they call. A webhook is a signed HTTP <code>POST</code> with
+  a JSON body that Sanshain sends to a registered URL each time it records such a change or refuses
+  one, for example to a Slack or Teams channel or to your own automation.
+</p>
+<p>
+  This page has both sides of a webhook: what an administrator registers and allows, and what a
+  receiver gets and how it checks the signature.
 </p>
 
 <h2>Hooks in three scopes</h2>
+<p>
+  A hook is one receiver URL registered with Sanshain. Where it is registered decides which events
+  reach it:
+</p>
 <ul>
   <li>
-    <strong>Global hooks</strong> (admin page, <strong>Webhooks</strong> section;
-    <code>/admin/webhooks…</code>, <code>manage_settings</code>) receive every event, narrowed by an
-    optional event-type set and an optional Producer-name glob (<code>payments-*</code>,
-    <code>*</code> and <code>?</code> only).
+    <strong>Global hooks</strong> receive every event. They are registered on the admin page, in its
+    <strong>Webhooks</strong> section, by holders of the <code>manage_settings</code> permission.
   </li>
   <li>
-    <strong>A Producer's hooks</strong> (its page, <em>Webhooks</em> card;
-    <code>/admin/producers/{name}/webhooks…</code>) receive that Producer's events.
+    <strong>A Producer's hooks</strong> receive the events about that one Producer. They are registered on
+    the Producer's page, in its <strong>Webhooks</strong> card.
   </li>
   <li>
-    <strong>A Consumer's hooks</strong> (its page; <code>/admin/consumers/{name}/webhooks…</code>)
-    receive the events of every Producer the Consumer currently requires, in the dev or the trunk
-    graph. The hook follows the require graph, so a new dependency needs no hook change.
+    <strong>A Consumer's hooks</strong> receive the events about every Producer the Consumer
+    currently depends on. They are registered on the Consumer's page, in its
+    <strong>Webhooks</strong> card.
   </li>
 </ul>
 <p>
-  System hooks are managed by anyone with <code>manage_producers</code> and by the
-  <a href="../start/glossary.html#maintainer">maintainers</a> of the Producer; for a Consumer, the
-  maintainers of the Producer of the same name (the "same system" rule). The card is only shown to
-  callers who may manage it. A hook on an unknown Producer or Consumer answers <code>404</code>
-  <code>Producer 'x' is unknown</code>.
+  A Consumer's hook needs no change when the Consumer starts to depend on another Producer. For each
+  event, Sanshain looks up which Consumers depend on the Producer at that moment, in the dependencies their builds recorded.
+</p>
+<p>
+  Producer and Consumer hooks are managed by holders of the <code>manage_producers</code> permission
+  and by the maintainers of the Producer.
+</p>
+<p>
+  A Consumer's hooks are managed by the maintainers of the Producer with the same name, because
+  maintainers are assigned per Producer and one service is usually both. This is the "same system"
+  rule.
+</p>
+<p>
+  The <strong>Webhooks</strong> card on a Producer or Consumer page is shown only to those who may
+  manage its hooks.
+</p>
+<p>
+  For a holder of <code>manage_producers</code>, a hook for a name Sanshain does not know is refused
+  with <code>404</code>:
+  <code>Producer 'x' is unknown</code> on a Producer's routes, <code>Consumer 'x' is unknown</code>
+  on a Consumer's.
 </p>
 <figure class="screenshot">
   <img
@@ -48,13 +70,38 @@
   <figcaption>A Producer's own hooks, on its page.</figcaption>
 </figure>
 <p>
-  Registering (<code>POST</code> on the scope's collection) takes the receiver URL, the body
-  <code>format</code> (<code>json</code>, default, <code>slack</code> or <code>teams</code>), the
-  <code>event_types</code> (none means every event) and optionally a <code>producer_glob</code> (at
-  most 200 characters; useful on global hooks). The answer carries the signing secret
-  <strong>once</strong>, with a copy button in the UI; it is stored for signing and never readable
-  again, the listing shows a short hint of it. Per hook:
+  Registering a hook is a <code>POST</code> to the collection of its scope:
+  <code>/admin/webhooks</code>, <code>/admin/producers/{name}/webhooks</code> or
+  <code>/admin/consumers/{name}/webhooks</code>. The body takes four fields:
 </p>
+<ul>
+  <li><code>url</code>: the receiver, an <code>http://</code> or <code>https://</code> URL.</li>
+  <li>
+    <code>format</code>: the shape of the body, <code>json</code> (the default), <code>slack</code>
+    or <code>teams</code> (see <a href="#formats">Formats</a>).
+  </li>
+  <li>
+    <code>event_types</code>: the events to send. Empty or left out, the hook receives every event.
+  </li>
+  <li>
+    <code>producer_glob</code> (optional, at most 200 characters): only events about a Producer whose
+    name matches, with <code>*</code> and <code>?</code> as the only wildcards
+    (<code>payments-*</code>). Most useful on global hooks.
+  </li>
+</ul>
+<p>
+  The answer carries the hook's signing secret, and this is the only time it is shown. The UI shows
+  it with a <strong>Copy</strong> button.
+</p>
+<p>
+  Sanshain keeps the secret to sign deliveries and never returns it again. The hook list shows a
+  hint in its place, the first 8 hex characters of the secret's SHA-256.
+</p>
+<p>
+  With <code>SANSHAIN_SECRET_KEY</code> set, the stored secret is encrypted; without it, the secret
+  is stored in clear text. See <a href="configuration.html#secret-key">The secret key</a>.
+</p>
+<p>Each hook is then managed under its own id:</p>
 <table>
   <thead>
     <tr>
@@ -74,7 +121,8 @@
       <td>
         <code>PATCH /admin/webhooks/{id}</code> with <code>paused</code>,
         <code>event_types</code> and/or <code>producer_glob</code> (<code>null</code> clears it). A
-        paused hook's deliveries stay pending and go out on resume.
+        paused hook's deliveries stay pending; they go out on the first worker pass after resume, unless
+        24 hours have passed since their event.
       </td>
     </tr>
     <tr>
@@ -88,8 +136,8 @@
       <td>Send test</td>
       <td>
         <code>POST /admin/webhooks/{id}/test</code> queues a <code>webhook.test</code> event for
-        that hook alone, delivered like any other, so the receiver, the secret and the allow-list
-        are all exercised. Subscribing to <code>webhook.test</code> is refused.
+        that hook alone. It is delivered like any other, so it tests the receiver, the secret and
+        the allow-list. A hook cannot subscribe to <code>webhook.test</code>.
       </td>
     </tr>
     <tr>
@@ -106,73 +154,118 @@
   </tbody>
 </table>
 <p>
-  Creation, deletion, pause, resume, rotation and redelivery are audit entries
-  (<code>WEBHOOK_CREATED</code>, <code>WEBHOOK_DELETED</code>, <code>WEBHOOK_PAUSED</code>,
-  <code>WEBHOOK_RESUMED</code>, <code>WEBHOOK_SECRET_ROTATED</code>,
-  <code>WEBHOOK_REDELIVERED</code>, type <code>ADMIN</code>, with the system's name in
-  <code>service</code> for system hooks).
+  Six acts on a hook are entries in the audit log, of type <code>ADMIN</code>:
+  <code>WEBHOOK_CREATED</code>, <code>WEBHOOK_DELETED</code>, <code>WEBHOOK_PAUSED</code>,
+  <code>WEBHOOK_RESUMED</code>, <code>WEBHOOK_SECRET_ROTATED</code> and
+  <code>WEBHOOK_REDELIVERED</code>.
+</p>
+<p>Changing a hook's filters and sending a test are not audited.
+</p>
+<p>
+  For a Producer's or a Consumer's hook, the entry's <code>service</code> field holds the service's
+  name, so the audit log filtered by that service shows it.
+</p>
+<p>
+  An entry names the hook, its scope and the receiver's host, never the URL. For Slack and Teams
+  hooks, the path of the URL is itself the credential.
 </p>
 
 <h2 id="the-allow-list">The allow-list</h2>
 <p>
-  Sanshain runs inside the cluster, and a hook URL is caller-supplied: a <code>POST</code> from
-  inside reaches the Kubernetes API, the metadata service and every internal endpoint a maintainer
-  could not otherwise touch. So a hook can only point at a host the administrator approved:
-  <strong>Allowed receiver hosts</strong> on the admin page, one per line, setting
-  <code>webhook_allowed_hosts</code> (<code>GET</code>/<code
-    >POST /admin/settings/webhook-allowed-hosts</code
-  >, <code>manage_settings</code>, audited as <code>SET_WEBHOOK_ALLOWED_HOSTS</code>).
+  A hook can only point at a host an administrator approved. The approved hosts are the field
+  <strong>Allowed receiver hosts</strong> on the admin page, one per line.
+</p>
+<p>
+  The list guards the requests Sanshain sends out for hooks; it has nothing to do with the API
+  specifications Sanshain stores. Maintainers choose the hook URLs, and the requests leave from
+  Sanshain inside your cluster. Without the list, a maintainer could make Sanshain
+  <code>POST</code> to the Kubernetes API, a cloud metadata service or any internal endpoint the
+  maintainer cannot reach directly.
+</p>
+<p>
+  The field is the setting <code>webhook_allowed_hosts</code>. Scripts read it with
+  <code>GET /admin/settings/webhook-allowed-hosts</code> and replace the whole list with a
+  <code>POST</code> to the same route, body <code>{"hosts": [...]}</code>. Both need
+  <code>manage_settings</code>.
+</p>
+<p>Each change to the list is an audit entry, <code>SET_WEBHOOK_ALLOWED_HOSTS</code>.
 </p>
 <ul>
   <li>
-    A pattern is a host name with <code>*</code> and <code>?</code> wildcards
-    (<code>hooks.slack.com</code>, <code>*.webhook.office.com</code>) and admits
-    <code>https://</code> to matching hosts. Prefixed with
-    <code>http://</code> (<code>http://n8n.corp.internal</code>) it also admits plain HTTP to that
-    host, for in-cluster receivers. Ports are not part of the match; patterns are lower-cased.
-    Anything else is refused:
+    A pattern is a host name with <code>*</code> and <code>?</code> as wildcards
+    (<code>hooks.slack.com</code>, <code>*.webhook.office.com</code>). It admits
+    <code>https://</code> URLs to the hosts it matches.
+  </li>
+  <li>
+    A pattern that starts with <code>http://</code> (<code>http://n8n.corp.internal</code>) also
+    admits plain HTTP to that host, for receivers inside the cluster.
+  </li>
+  <li>
+    Ports play no part: a pattern holds none, and the port of a hook URL is ignored when matching.
+  </li>
+  <li>
+    A pattern with anything else in it (a path, a port, another scheme) refuses the whole save with
+    <code>400</code>
     <code
       >'…' is not a host pattern: use a host name with optional `*`/`?` wildcards, prefixed
       `http://` only to allow plain HTTP to it</code
     >.
   </li>
   <li>
-    A URL outside the list is refused at registration with <code>403</code>
+    A hook URL whose host is not on the list is refused at registration with <code>403</code>
     <code
       >the host 'x' is not in the webhook allow-list — ask an administrator to allow it, or use one
       of: hooks.slack.com, …</code
-    >
-    (with <code>(plain http:// needs a pattern that says http:// itself)</code> for an
-    <code>http://</code> URL).
+    >. For an <code>http://</code> URL the message adds
+    <code>(plain http:// needs a pattern that says http:// itself)</code>.
   </li>
   <li>
-    With an <strong>empty</strong> list only administrators may register: a maintainer gets
-    <code>403</code>
+    While the list is <strong>empty</strong>, only holders of <code>manage_settings</code> can
+    register a hook. Anyone else gets <code>403</code>
     <code
       >no hosts are allowed for webhooks yet — an administrator has to add the receiver's host to
       the allow-list (admin page, Webhooks) first</code
-    >. A fresh install is therefore safe before anyone has thought about it.
+    >.
   </li>
   <li>
-    Hooks registered by a caller with <code>manage_settings</code> are exempt, at registration and
-    at every delivery, for as long as they exist; the listing marks them <em>exempt</em>. The list
-    therefore binds maintainers, not administrators, who could change it anyway.
+    A hook registered by a holder of <code>manage_settings</code> is exempt from the list, at
+    registration and at every delivery, for as long as the hook exists. The hook list marks it
+    <em>exempt</em>.
   </li>
   <li>
-    The list is evaluated again at every delivery: removing a host stops deliveries to it with a
-    failed attempt and the reason
-    <code>the hook's host is not in the allow-list (webhook_allowed_hosts) any more</code>; the
-    attempts continue on the backoff schedule until the host is allowed again or the 24-hour window
-    closes.
+    The list therefore binds maintainers, not administrators: an administrator could change the list
+    anyway.
+  </li>
+  <li>
+    Sanshain checks the list again at every delivery. A hook whose host was removed gets a failed
+    attempt with the reason
+    <code>the hook's host is not in the allow-list (webhook_allowed_hosts) any more</code>.
+  </li>
+  <li>
+    Those failed attempts are retried like any failed delivery (see
+    <a href="#retries-the-cutoff-and-redelivery">Retries</a>): they are delivered once the host is
+    allowed again. 24 hours after the event itself, not after the last attempt, they are given up.
   </li>
 </ul>
-<p>Redirects are never followed, so a receiver cannot walk the signed body to another host.</p>
+<p>
+  Sanshain never follows a redirect when it delivers. A receiver that answers with a redirect gets
+  a failed attempt, and the signed body never reaches a host that is not on the list.
+</p>
 
 <h2>Events</h2>
 <p>
-  Every event is a graph fact or a rejection; there are no admin or audit events, the audit log is
-  their record. Dry runs emit nothing. A global hook narrowed to a Producer glob never receives
-  <code>branch.cut</code>, which is about no Producer.
+  Each event reports one thing Sanshain recorded or refused about the services' specs and their
+  dependencies. The table lists the seven types.
+</p>
+<p>
+  Administrative changes, such as users, settings and hooks, send no event. The audit log records
+  them.
+</p>
+<p>A dry run sends no event, since it stores nothing.</p>
+<p>
+  A hook filtered by Producer name (<code>producer_glob</code>) never receives
+  <code>branch.cut</code>, the event of a new sanshain-branch, because that event is about no
+  Producer.
 </p>
 <table>
   <thead>
@@ -186,8 +279,8 @@
     <tr>
       <td><code>version.published</code></td>
       <td>
-        A provide succeeded: a new version, an overwritten snapshot or a promotion. The
-        <a href="../start/glossary.html#idempotent-no-op">idempotent no-op</a> emits nothing.
+        A provide succeeded: a new version, a replaced snapshot or a promotion to GA. A provide of
+        byte-identical content is a no-op and sends nothing.
       </td>
       <td>
         <code>producer</code>, <code>api_type</code> (<code>openapi</code>, <code>asyncapi</code>,
@@ -197,27 +290,32 @@
         <code>compatibility</code> (<code>null</code>, or
         <code>{"against": "&lt;previous GA&gt;", "impact": "none|patch|minor|major"}</code> on a GA
         provide with a previous GA), <code>origin</code> (<code>build_url</code>,
-        <code>change_url</code>, <code>tickets</code>, <code>note</code>, each absent when the build
-        said nothing, and <code>trunk_build</code>, true when the build link came from the trunk
-        build).
+        <code>change_url</code>, <code>note</code>, <code>git_branch</code>,
+        <code>git_target_branch</code>, each <code>null</code> when the build sent none,
+        <code>tickets</code>, a list, and <code>trunk_build</code>, true when the build link came
+        from the trunk build), <code>annotations</code> (the version's
+        <code>{"name","value"}</code> pairs the provide sent).
       </td>
     </tr>
     <tr>
       <td><code>provide.rejected</code></td>
-      <td>A provide was refused by a version rule.</td>
+      <td>
+        A version rule refused a provide. Sent only for a Producer Sanshain already knows.
+      </td>
       <td>
         <code>producer</code>, <code>api_type</code>, <code>version</code> (the attempted one),
         <code>rule</code> (<code>immutable_ga</code>, <code>snapshot_on_ga</code>,
-        <code>breaking_without_major</code>, <code>message_contract_conflict</code>,
-        <code>ga_requires_releaser</code>), <code>message</code>, <code>proposed_version</code> (or
-        <code>null</code>), <code>actor</code>.
+        <code>snapshot_owned</code>, <code>breaking_without_major</code>,
+        <code>message_contract_conflict</code>, <code>ga_requires_releaser</code>,
+        <code>system_retired</code>), <code>message</code>, <code>proposed_version</code>
+        (<code>null</code> for the last three rules), <code>actor</code>.
       </td>
     </tr>
     <tr>
       <td><code>version.deprecated</code></td>
       <td>
-        A provide marked an element deprecated that was not deprecated in the previous GA (every
-        deprecated element when there is no previous GA).
+        A provide marked an element deprecated that was not deprecated in the previous GA. With no
+        previous GA, every deprecated element counts.
       </td>
       <td>
         <code>producer</code>, <code>api_type</code>, <code>version</code>, <code>stability</code>,
@@ -228,21 +326,18 @@
     <tr>
       <td><code>dependency.recorded</code></td>
       <td>
-        A require recorded an edge the Consumer did not hold yet: Consumer, Producer, endpoint,
-        pinned version, stream. Re-recording an existing edge emits nothing.
+        A Consumer's build fetched endpoints, and Sanshain recorded a dependency the Consumer did
+        not hold yet. Fetching what is already recorded sends nothing.
       </td>
       <td>
         <code>consumer</code>, <code>producer</code>, <code>api_type</code>, <code>version</code>,
         <code>stability</code>, <code>snapshot_pinned</code> (bool), <code>stream</code>,
-        <code>endpoints</code> (the endpoints new to the edge, <code>{"path","method"}</code>).
+        <code>endpoints</code> (the endpoints new to the dependency, <code>{"path","method"}</code>).
       </td>
     </tr>
     <tr>
       <td><code>branch.cut</code></td>
-      <td>
-        A <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a> was created. Global
-        hooks only.
-      </td>
+      <td>A sanshain-branch was created. Sent to global hooks only.</td>
       <td>
         <code>name</code>, <code>source</code> (<code>trunk</code> or the source branch),
         <code>as_of</code>, <code>cut_at</code>, <code>actor</code>.
@@ -251,25 +346,32 @@
     <tr>
       <td><code>catalog.recorded</code></td>
       <td>
-        A catalog push ran, whether or not Sanshain could read the file. Delivered to the system's
-        hooks (as a Producer and as a Consumer) and to global hooks.
+        A catalog push ran, whether or not Sanshain could read the file. Sent to the service's own
+        hooks, as a Producer and as a Consumer, and to global hooks.
       </td>
       <td>
         <code>system</code>, <code>trunk</code> (bool), <code>recorded</code> (bool),
         <code>warning</code> (the reason when <code>recorded</code> is false, else
-        <code>null</code>), <code>resources</code> (peripheral resources recorded).
+        <code>null</code>), <code>resources</code> (how many peripheral resources were recorded).
       </td>
     </tr>
     <tr>
       <td><code>webhook.test</code></td>
-      <td>The hook's Send test. Sent to that hook alone; cannot be subscribed to.</td>
+      <td>The hook's <strong>Send test</strong>. Sent to that hook alone; no hook can subscribe to it.</td>
       <td><code>hook_id</code>, <code>message</code>.</td>
     </tr>
   </tbody>
 </table>
 
 <h2>The envelope</h2>
-<p>Every delivery carries the same envelope; the <code>json</code> format sends it as the body:</p>
+<p>
+  Every delivery, whatever its event and format, is built from one JSON envelope with the same
+  fields: <code>id</code>, <code>type</code>, <code>occurred_at</code>,
+  <code>sanshain_version</code>, <code>data</code> (its fields depend on the event type, see the
+  table above) and, when Sanshain knows its own address, <code>links</code>. A hook in the
+  <code>json</code> format gets the envelope itself as the body. Here it is for a
+  <code>version.published</code> event:
+</p>
 <pre><code>{
   "id": "6f1c0c7e-8d3a-4b86-9e8e-2f3c0a1d5b77",
   "type": "version.published",
@@ -300,14 +402,17 @@
 }</code></pre>
 <ul>
   <li>
-    <code>id</code> is a UUID, unique per event; a redelivery carries the same <code>id</code>, so
-    receivers can de-duplicate on it.
+    <code>id</code> is a UUID, unique per event. A redelivery carries the same <code>id</code>, so a
+    receiver can drop duplicates by it.
   </li>
-  <li><code>occurred_at</code> is RFC 3339, UTC, second precision.</li>
+  <li><code>occurred_at</code> is RFC 3339, UTC, to the second.</li>
   <li>
-    <code>links</code> holds deep links into the UI and is <strong>omitted</strong> when Sanshain
-    does not know its public base URL: <code>PUBLIC_BASE_URL</code>, else the origin of the OIDC
-    redirect URL. Per type: <code>producer</code>, <code>version</code> and <code>graph</code> for
+    <code>links</code> holds links into Sanshain's web UI. It is <strong>left out</strong> when
+    Sanshain does not know the address people open it at: <code>PUBLIC_BASE_URL</code>, else the
+    scheme and host of the OIDC redirect URL.
+  </li>
+  <li>
+    The links per type: <code>producer</code>, <code>version</code> and <code>graph</code> for
     <code>version.published</code> and <code>version.deprecated</code>; <code>producer</code> and
     <code>audit</code> for <code>provide.rejected</code>; <code>consumer</code>,
     <code>producer</code>, <code>version</code> and <code>graph</code> for
@@ -316,7 +421,7 @@
     <code>catalog.recorded</code>; <code>admin</code> for <code>webhook.test</code>.
   </li>
 </ul>
-<p>Three headers accompany every delivery, in every format:</p>
+<p>Three headers come with every delivery, in every format:</p>
 <table>
   <thead>
     <tr>
@@ -343,17 +448,28 @@
   </tbody>
 </table>
 <p>
-  <code>Content-Type</code> is <code>application/json</code>, <code>User-Agent</code> is
-  <code>Sanshain/2.6.0</code>. There are no custom headers and no bearer tokens: the signature is
-  the authentication.
+  Each delivery Sanshain sends carries <code>Content-Type: application/json</code> and
+  <code>User-Agent: Sanshain/</code> followed by the version of the Sanshain server that sent it,
+  such as <code>Sanshain/2.25.3</code>.
+</p>
+<p>
+  A hook cannot add headers or a bearer token: the signature is the only authentication.
 </p>
 
 <h2>Verifying the signature</h2>
 <p>
-  The secret (<code>whsec_</code> and 64 hex characters) is shown once at creation or rotation.
-  Compute HMAC-SHA256 over the timestamp, a dot and the <strong>raw</strong> body, compare in
-  constant time, and reject timestamps older than five minutes to defeat replays:
+  The secret is <code>whsec_</code> and 64 hex characters, shown once at registration or rotation.
+  The whole string, <code>whsec_</code> included, is the HMAC key.
 </p>
+<p>To verify a delivery:</p>
+<ol>
+  <li>Split <code>Sanshain-Signature</code> at the comma into <code>t</code> and <code>v1</code>.</li>
+  <li>
+    Compute HMAC-SHA256 with the secret over <code>t</code>, a dot and the <strong>raw</strong> body.
+  </li>
+  <li>Compare the hex result with <code>v1</code> in constant time.</li>
+  <li>Reject a <code>t</code> more than five minutes away from now, so a recorded delivery cannot be replayed.</li>
+</ol>
 <p class="example-caption">Node.js (Express with the raw body kept)</p>
 <pre><code>const crypto = require("node:crypto");
 
@@ -376,17 +492,27 @@ def verify(headers, raw_body: bytes, secret: str) -&gt; bool:
         return False
     expected = hmac.new(secret.encode(), f"{t}.".encode() + raw_body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, parts.get("v1", ""))</code></pre>
-<p>Sign the body bytes exactly as received; do not re-serialise the JSON first.</p>
+<p>
+  Compute over the body bytes exactly as received. JSON parsed and serialised again gives a
+  different signature.
+</p>
 
 <h2>Formats</h2>
 <p>
-  A hook's <code>format</code> picks the body shape; headers and signature are the same for all
-  three. Formats are body shapes, not connectors: every one is a signed <code>POST</code> to the URL
-  you give. The text is one line per event (for the example above:
+  A hook's <code>format</code> decides the shape of the body. Headers and signature are the same in
+  all three formats.
+</p>
+<p>
+  A format is a body shape, not a connector: every one is a signed <code>POST</code> to the URL you
+  give.
+</p>
+<p>
+  <code>slack</code> and <code>teams</code> send one line of text per event and one link, the most
+  specific link Sanshain knows. For the example above the line is
   <code
     >Producer orders published as GA: openapi 2.0.0 on trunk (major change against 1.4.0), by
     alice</code
-  >), and the link is the most specific one Sanshain knows.
+  >.
 </p>
 <p class="example-caption">
   <code>slack</code>: what a Slack incoming webhook accepts, mrkdwn with <code>&amp;</code>,
@@ -428,7 +554,7 @@ def verify(headers, raw_body: bytes, secret: str) -&gt; bool:
     }
   ]
 }</code></pre>
-<p>Without a known base URL the Slack link and the Teams <code>actions</code> are left out.</p>
+<p>Without a known base URL, the Slack link and the Teams <code>actions</code> are left out.</p>
 
 <h2>The outbox and the worker</h2>
 <figure class="diagram" style="--diagram-min-width: 680px">
@@ -535,53 +661,112 @@ def verify(headers, raw_body: bytes, secret: str) -&gt; bool:
   </figcaption>
 </figure>
 <p>
-  Every event is written to the outbox in the same database transaction as the fact it describes,
-  with its fan-out already decided, so a receiver outage loses nothing and a hook registered later
-  does not receive history. Two events have no fact to join and go to the outbox on their own:
-  <code>provide.rejected</code> and a <code>catalog.recorded</code> for a file Sanshain could not
-  read. <code>WEBHOOKS_ENABLED=false</code> turns the outbox off at the source: nothing is written,
-  so enabling it later does not replay a backlog.
+  Each event is written to an outbox table in Sanshain's database, in the same transaction as the
+  change it reports. Either both are stored or neither is.
 </p>
 <p>
-  The worker runs one pass every <code>WEBHOOK_WORKER_INTERVAL_SECS</code> (5): it claims up to 50
-  due deliveries with a lease sized for the worst-case pass (50 × the delivery timeout + 60 s), so a
-  pass that dies mid-send loses nothing for good and a slow one is never overtaken, and an outcome
-  is recorded only while the row still carries that pass's lease. On PostgreSQL the claim is
-  <code>FOR UPDATE SKIP LOCKED</code>, so two processes never claim one delivery; SQLite has one
-  writer. The log says <code>Webhook pass: 3 delivered, 1 failed, 0 dead</code>
-  after a pass that did something.
+  A receiver that is down loses no events: its deliveries wait in the outbox and are retried.
+</p>
+<p>
+  Which hooks receive an event is decided when the event is written. A hook registered later does
+  not receive earlier events.
+</p>
+<p>
+  Two events report no stored change and are written on their own: a refused publish
+  (<code>provide.rejected</code>), and a catalog push whose <code>catalog-info.yaml</code> Sanshain
+  could not read (<code>catalog.recorded</code> with <code>recorded: false</code>).
+</p>
+<p>
+  <code>WEBHOOKS_ENABLED=false</code> stops events at the source: nothing is written to the outbox.
+  Setting it back to <code>true</code> sends no backlog.
+</p>
+<p>
+  A worker inside the service sends the deliveries. Every
+  <code>WEBHOOK_WORKER_INTERVAL_SECS</code> (5 seconds by default) it runs one pass: it claims up to 50
+  deliveries whose next attempt is due, marking them as its own so no other pass takes them, and
+  sends each one.
+</p>
+<p>
+  If the service stops in the middle of a pass, the deliveries it claimed are sent again once the
+  claim runs out. A claim lasts 50 × <code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code> + 60 seconds, 560
+  seconds by default, longer than the slowest possible pass.
+</p>
+<p>
+  A pass that took longer than its claim cannot overwrite a newer pass's result. Its outcome is
+  dropped with the warning
+  <code
+    >Webhook delivery outcome discarded: the lease expired and another pass re-claimed the row</code
+  >.
+</p>
+<p>
+  Two passes never claim the same delivery: on PostgreSQL the claim uses
+  <code>FOR UPDATE SKIP LOCKED</code>, and SQLite has a single writer.
+</p>
+<p>
+  After a pass that did something, the log says
+  <code>Webhook pass: 3 delivered, 1 failed, 0 dead</code>: deliveries that went through, deliveries
+  whose attempt failed and that wait for their next retry, and deliveries given up for good (see
+  <a href="#retries-the-cutoff-and-redelivery">Retries</a>).
 </p>
 
 <h2>Retries, the cutoff and redelivery</h2>
 <ul>
   <li>
-    A <code>2xx</code> answer is a delivery; the body of the answer is never read. Any other status
-    (<code>the receiver answered HTTP 500</code>), a connection error or the
-    <code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code> (10) timeout is a failed attempt.
+    A <code>2xx</code> answer means delivered. Sanshain never reads the body of the answer.
   </li>
   <li>
-    Failed attempts are retried with exponential backoff: 30 s after the first failure, 1 min, 2
-    min, 4 min, 8 min, 16 min, 32 min, then every hour,
-    <strong>until 24 hours after the event occurred</strong>; a retry that would fall past that
-    point is not scheduled and the delivery is <code>dead</code>. The window is measured from the
-    event, not from the first attempt, so a hook paused for a day finds its deliveries dead on
-    resume, with the reason <code>given up: 24 hours have passed since the event</code>.
+    Any other status is a failed attempt (reason <code>the receiver answered HTTP 500</code>), and so
+    are a connection error and no answer within <code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code> (10
+    seconds).
   </li>
   <li>
-    <strong>Redeliver</strong> resets one delivery, a dead one included, for one more attempt with
-    the same <code>id</code> and delivery id; it keeps the attempt count and is attempted even past
-    the cutoff, once. A delivery a worker holds at that moment answers <code>409</code>
+    When <code>SANSHAIN_SECRET_KEY</code> is set, Sanshain stores each hook's secret encrypted
+    (sealed) with that key. A hook whose secret cannot be decrypted is never sent unsigned. Each attempt fails with the
+    reason
+    <code
+      >the hook's secret cannot be read: SANSHAIN_SECRET_KEY is missing or not the key it was sealed
+      with</code
+    >.
+  </li>
+  <li>
+    A failed attempt is retried 30 seconds after the first failure, then after 1, 2, 4, 8, 16 and 32
+    minutes, then every hour.
+  </li>
+  <li>
+    Retries end <strong>24 hours after the event occurred</strong>. A retry that would fall later is
+    not scheduled, and the delivery is <code>dead</code>.
+  </li>
+  <li>
+    The 24 hours count from the event, not from the first attempt. A hook paused for a day finds its
+    deliveries dead on resume, with the reason
+    <code>given up: 24 hours have passed since the event</code>.
+  </li>
+  <li>
+    <strong>Redeliver</strong> gives one delivery, a dead one included, one more attempt, with the
+    same <code>id</code> and delivery id.
+  </li>
+  <li>
+    The attempt a redelivery grants is made even when more than 24 hours have passed since the
+    event. If it fails then, the delivery is dead again: a redelivery grants exactly one attempt.
+  </li>
+  <li>Redeliver keeps the delivery's attempt count; it does not start again at 0.
+  </li>
+  <li>
+    Redelivering a delivery a worker is sending at that moment is refused with <code>409</code>
     <code
       >delivery 12 is in flight — a worker is attempting it right now; try again after that
       attempt</code
     >.
   </li>
   <li>
-    The delivery log (<strong>Deliveries</strong> on a hook) shows the newest deliveries with the
-    event type, when it occurred, the status (<code>pending</code>, <code>delivered</code>,
+    The delivery log (<strong>Deliveries</strong> on a hook) shows the newest deliveries. Each row
+    has the event type, when it occurred, the status (<code>pending</code>, <code>delivered</code>,
     <code>failed</code>, <code>dead</code>), the attempt count, the next attempt, the last response
-    code and the last error. Delivered and dead rows older than 30 days are removed by the cleanup
-    pass.
+    code and the last error.
+  </li>
+  <li>
+    The cleanup pass removes delivered and dead deliveries that last changed more than 30 days ago,
+    counted from their last attempt or redelivery, not from the event.
   </li>
 </ul>
 
@@ -610,30 +795,47 @@ def verify(headers, raw_body: bytes, secret: str) -&gt; bool:
     <tr>
       <td><code>WEBHOOK_WORKER_INTERVAL_SECS</code></td>
       <td><code>5</code></td>
-      <td>Seconds between worker passes.</td>
+      <td>Seconds between worker passes. Must be greater than 0.</td>
     </tr>
     <tr>
       <td><code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code></td>
       <td><code>10</code></td>
-      <td>Seconds one <code>POST</code> may take; also sizes the lease.</td>
+      <td>
+        Seconds one <code>POST</code> may take; also sizes the claim. Must be greater than 0.
+      </td>
     </tr>
     <tr>
       <td><code>PUBLIC_BASE_URL</code></td>
       <td>unset</td>
-      <td>Base of the deep links; falls back to the OIDC redirect URL's origin.</td>
+      <td>
+        Base of the links into the UI; must start with <code>http://</code> or
+        <code>https://</code>. Unset, the scheme and host of the OIDC redirect URL.
+      </td>
+    </tr>
+    <tr>
+      <td><code>EXTRA_CA_CERTS_DIR</code></td>
+      <td>unset</td>
+      <td>
+        Directory of PEM certificates added to the platform trust store, for a receiver behind a private CA. See
+        <a href="configuration.html#additional-ca-certificates">Additional CA certificates</a>.
+      </td>
     </tr>
   </tbody>
 </table>
 <p>
-  The Prometheus exposition carries
+  The Prometheus metrics (<code>/metrics</code>) carry the counter
   <code>sanshain_webhook_deliveries_total{outcome}</code> (<code>delivered</code>,
   <code>failed</code>, <code>dead</code>) and the gauge
-  <code>sanshain_webhook_outbox_pending</code>, refreshed after every pass. A pending gauge that
-  climbs while <code>failed</code> climbs is a receiver that is down or a host that left the
-  allow-list; one that climbs without attempts is a worker that is not running (<code
-    >WEBHOOKS_ENABLED=false</code
-  >
-  leaves the outbox empty instead).
+  <code>sanshain_webhook_outbox_pending</code>, the deliveries still to send. The worker refreshes
+  the gauge after every pass.
+</p>
+<p>
+  A pending gauge that climbs together with <code>failed</code> means a receiver that is down, a
+  host removed from the allow-list or a secret that cannot be decrypted.
+</p>
+<p>
+  A pending gauge that climbs while neither <code>delivered</code> nor <code>failed</code> moves
+  means paused hooks: the worker does not attempt their deliveries.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

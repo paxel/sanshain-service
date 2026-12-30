@@ -1,23 +1,123 @@
-<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.1 to 2.25.2, sorted by who notices it: what to know before the upgrade, and the reworked Start chapter." -->
+<!-- page: title="What's new" track="start" order=4 summary="What changed from 2.25.2 to 2.25.3, sorted by who notices it: what to know before the upgrade, and the reworked Developer and Operator chapters." -->
 <p class="lede">
-  2.25.2 changes only the documentation: <a href="getting-started.html">Getting started</a>, <a href="concepts.html">Concepts</a> and the <a href="glossary.html">Glossary</a> are reworked for developers and architects. This page is the short version of the <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted by who notices a change.
+  2.25.3 changes only the documentation: the <a href="../developer/index.html">Developer chapter</a> is reworked for developers and architects, and the <a href="../operator/index.html">Operator chapter</a> for the people who run Sanshain. This page is the short version of the <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a>, sorted by who notices a change.
 </p>
 
 <h2>Before you upgrade</h2>
-<p>Nothing to prepare. The service behaves exactly as 2.25.1; only the documentation changed.</p>
+<p>Nothing to prepare. The service behaves exactly as 2.25.2; only the documentation changed.</p>
 
 <h2>For developers and architects</h2>
 <ul>
   <li>
-    <a href="getting-started.html">Getting started</a>, the twenty-minute path from a fresh
-    container to a first dependency, is rewritten: each step says what it gets you, and the admin page tabs and the developer-mode safety gate are described as 2.25.2 behaves. Developer mode lets anyone call Sanshain without an API token, so it starts only with <code>ALLOW_INSECURE_DEV_MODE=true</code> set, and is meant for a local trial. Without that setting the service starts with its API switched off. The service already behaved this way before 2.25.2; only the page was behind.
+    Every page now explains the Sanshain terms it uses where they stand. In each section of a page,
+    the first use of a term such as <em>snapshot</em> or <em>sanshain-branch</em> has a dotted
+    underline. Pointing at it with the mouse shows the term's one-sentence definition from the
+    <a href="glossary.html">Glossary</a>; clicking or tapping it opens the full entry. A reader who
+    lands in the middle of a page no longer has to look the term up.
   </li>
   <li>
-    <a href="concepts.html">Concepts</a>, the core model on one page, is rewritten: every term is
-    explained where it first stands, and each section names the switch, file or page that does
-    the thing.
+    The <a href="../developer/index.html">Developer chapter</a>, the pages for the people who
+    connect builds to Sanshain, is rewritten: every term is explained where it first stands, and
+    every page was checked against 2.25.3 and against the client release it describes. Where a
+    page and the code disagreed, the page now says what the code does. The service and the clients
+    already behaved this way; only the pages were behind. The corrections that change what you
+    would do:
+    <ul>
+      <li>
+        Version rules: a snapshot that breaks the latest GA (changes it in a way that can break the
+        builds fetching it) without a new major is refused with
+        <code>409 breaking_without_major</code>, like a GA. A GA is a released version that never
+        changes; a snapshot is a version that can still be overwritten. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Patch proposals: when Sanshain refuses a version and proposes another, it proposes a patch
+        only for a build marked as maintenance by any one of these: the admin's branch naming
+        patterns, the admin's <code>maintenance_pattern</code> (a regular expression matched
+        against the build's git branch), or a release tag: a release name that a
+        release or hotfix pipeline declares to Sanshain with <code>SANSHAIN_TAG</code> or the
+        client's tag option (any value counts; not a git tag). A build on
+        <code>release/2.6</code> with none of them is proposed a minor. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Catalog push (the build sending its Backstage <code>catalog-info.yaml</code> to Sanshain):
+        only the <code>catalog</code> command sends it; a build that does not run that command
+        sends none. Instead of <code>trunk</code> (a build of the default branch), the push can
+        carry a <code>tag</code> (<code>SANSHAIN_TAG</code> or the client's tag option): the name
+        of a Sanshain branch, a named copy of Sanshain's dependency graph kept for a release, not a
+        git branch. The branch must exist already: Sanshain never creates one, and an unknown tag
+        records the push only in the dev graph (everything any build recorded), with a warning.
+        Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        API tokens: a call with no token is refused with an empty <code>403</code>; a call with
+        an invalid token gets <code>401</code>. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        The spec validator in the web interface only reads the version and cuts the spec into
+        endpoints. It does not apply the version rules (which version numbers may be published,
+        and when a change needs a new major); a dry run of the publish does: it runs every check of
+        a real publish, answers as the real publish would, and stores nothing (Maven
+        <code>-Dsanshain.dry.run=true</code>, JavaScript CLI <code>provide --dry-run</code>). Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        The AI assistant endpoint <code>/mcp</code> (MCP, the Model Context Protocol, through which
+        AI assistants call tools) answers <code>POST</code> only, and only
+        <code>list_services</code>, <code>describe_service</code> and <code>get_graph</code> take a
+        scope: which dependency graph to read, <code>dev</code> (the default), <code>main</code> or
+        a Sanshain branch. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Clients: best effort (which turns failures into warnings) does not cover
+        <code>upgrade</code> (the command that moves the pinned versions in
+        <code>sanshain.yaml</code> to newer compatible ones) in the Maven plugin and the Rust
+        client: a failed <code>upgrade</code> still fails the build. Strict mode in the Go client
+        (which fails the build on Sanshain's warnings) ignores the warnings of the upgrade plan,
+        Sanshain's answer listing which pinned versions can move, from which
+        <code>upgrade</code> works. In the Conan client, a <code>--tag</code> of only spaces sends
+        no tag. The clients already did this; only their documentation was out of date.
+      </li>
+    </ul>
   </li>
+</ul>
+
+<h2>For operators</h2>
+<ul>
   <li>
-    The <a href="glossary.html">Glossary</a> is checked against 2.25.2: out-of-date entries are corrected. For example: a snapshot can be replaced only by the user who last provided it; a read-only API token is refused when a build publishes a spec or fetches an endpoint; and the AI assistant endpoint (MCP) offers eleven tools, not eight. The service already behaved this way before 2.25.2; only the Glossary was behind.
+    The <a href="../operator/index.html">Operator chapter</a>, the pages for the people who run
+    Sanshain, is rewritten: every term is explained where it first stands, and every page was
+    checked against 2.25.3, its Helm chart and its Kubernetes files. Where a page and the code
+    disagreed, the page now says what the code does. The service did not change: each item below corrects a page, and Sanshain behaved as the item says before 2.25.3 and still does. These are the corrections that change what you would do:
+    <ul>
+      <li>
+        Changing a password ends only the session it was changed in. The account's other sessions
+        stay valid until they expire, 7 days after their sign-in. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Saving the LDAP form on the admin page turns StartTLS (<code>use_tls</code>, for
+        <code>ldap://</code> addresses) back off, and saving the OIDC form puts the default scopes
+        back. Neither has a control in the form, so after a form save set them again with
+        <code>PUT /admin/auth-config</code>. Every save of the form resets them. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Tracing: an OTLP endpoint that starts with <code>https://</code> stops the service from
+        starting, because the exporter has no TLS. So does an endpoint without a scheme, which is read
+        as <code>https</code> unless <code>OTEL_EXPORTER_OTLP_INSECURE=true</code>. Use
+        <code>http://</code>. The compression, protocol and traces-endpoint variables have no
+        effect. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        An empty <code>DATABASE_URL</code> puts the SQLite file in the working directory, outside
+        the <code>/data</code> volume, so it is lost with the container. <code>helm uninstall</code>
+        deletes the chart's data volume claim. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        A restored backup needs the same <code>SANSHAIN_SECRET_KEY</code> as the instance it came
+        from; with another key, LDAP and OIDC sign-in and webhook deliveries stop. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+      <li>
+        Restrict <code>/metrics</code> at the ingress: Sanshain always serves it to anyone who reaches
+        the port, with no setting to close it. The audit export holds only the newest 1000 entries, a fixed number no setting changes. Sanshain already did this before 2.25.3; only the documentation was out of date.
+      </li>
+    </ul>
   </li>
 </ul>

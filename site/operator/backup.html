@@ -1,65 +1,117 @@
 <!-- page: title="Backup and restore" track="operator" order=7 summary="Everything is one database: the SQLite snapshot endpoint and its CronJob, pg_dump for PostgreSQL, the Helm backup values, retention, and the restore steps for both engines." -->
 <p class="lede">
-  Sanshain keeps everything in one database, so a backup is a copy of that database and a restore is
-  putting the copy back. How the copy is taken depends on the engine: on SQLite the service produces
-  it, on PostgreSQL <code>pg_dump</code> does.
+  Sanshain keeps all its data in one database, either SQLite or PostgreSQL. A backup is a copy of
+  that database, and a restore puts the copy back.
+</p>
+<p>
+  On SQLite, Sanshain makes the copy itself, on request over HTTP. On PostgreSQL you make it with
+  <code>pg_dump</code>. The Helm chart can run either one as a scheduled CronJob.
 </p>
 
-<h2>What is in the database</h2>
+<h2 id="what-is-in-the-database">What is in the database</h2>
 <p>
-  Specs and their endpoint snippets, version lines, dependencies, branches and timeline, users,
-  password hashes, sessions, API tokens, the authentication configuration including the LDAP bind
-  password and the OIDC client secret, webhook secrets and the delivery log, the audit log, every
-  setting. A backup is as sensitive as the instance; keep it where only operators can read it.
+  The database holds everything Sanshain knows: the API specifications the teams' builds have
+  published, every version of them, and the record of which service uses which endpoint.
+</p>
+<p>
+  It also holds the accounts: users, password hashes, sessions, and the hashes of API tokens.
+</p>
+<p>
+  It also holds the configuration: every setting, the sign-in configuration, the webhooks with their
+  delivery log, and the audit log.
+</p>
+<p>
+  It also holds three secrets that Sanshain passes on to other servers: the LDAP bind password, the
+  OIDC client secret, and each webhook's signing secret.
+</p>
+<p>
+  Those three secrets are stored in clear text unless <code>SANSHAIN_SECRET_KEY</code> is set. A
+  backup is therefore as sensitive as the running instance. Keep it where only operators can read it.
+</p>
+<p>
+  The secret key, the value of <code>SANSHAIN_SECRET_KEY</code> that encrypts those three secrets,
+  is not in the database. When it is set, a restored database needs the same key. Without it, LDAP and OIDC sign-in and webhook deliveries stop. See <a href="configuration.html#secret-key">The secret key</a>.
 </p>
 
-<h2>SQLite</h2>
+<h2 id="sqlite">SQLite</h2>
 <p>
-  Do not copy <code>sanshain.db</code> from the volume while the service runs: with the write-ahead
-  log open a file copy can be inconsistent. Sanshain produces the copy itself:
+  On SQLite, take the backup over HTTP from the running service. Do not copy
+  <code>sanshain.db</code> off the volume while the service runs.
+</p>
+<p>
+  SQLite keeps recent writes in a separate file, the write-ahead log. A copy of
+  <code>sanshain.db</code> taken while the service runs can therefore be inconsistent.
+</p>
+<p>
+  This command saves a consistent copy as <code>sanshain-backup.db</code>. <code>$SANSHAIN</code>
+  is the address of your instance, and <code>$SANSHAIN_TOKEN</code> is an API token, described
+  below:
 </p>
 <pre><code>curl -fsS -H "Authorization: Bearer $SANSHAIN_TOKEN" \
   -o sanshain-backup.db "$SANSHAIN/admin/backup/sqlite"</code></pre>
 <ul>
   <li>
-    The engine writes the snapshot (<code>VACUUM INTO</code>) to a temporary file next to the
-    database, streams it as <code>application/vnd.sqlite3</code> with
-    <code>Content-Length</code> and
-    <code>Content-Disposition: attachment; filename="sanshain-2.6.0-20261018T020000Z.db"</code>
-    (instance version, UTC timestamp), and removes the file when the download ends, also when the
-    client disconnects. The data volume needs room for one extra copy.
+    The token for this download must be an API token with the scope <code>full</code>, not
+    <code>read_only</code>, of an account with the
+    <code>run_destructive_operations</code> permission: an account with the <code>admin</code> role,
+    or one of the root users. Create it on <code>/account.html</code> while signed in as that
+    account.
   </li>
   <li>
-    The route needs <code>run_destructive_operations</code> (admins and root). It is the one
-    administrative route that admits an API token: a <code>full</code> token of such an account
-    works, a <code>read_only</code> token answers <code>403</code>. Mint it on
-    <code>/account.html</code>; it is the only credential the job holds.
+    A token with the scope <code>read_only</code> is refused on this download with <code>403</code>,
+    even when its account is an admin.
   </li>
   <li>
-    One snapshot at a time: a second request answers <code>409</code>
+    This backup download is the only <code>/admin/*</code> route that accepts an API token. Every other one takes
+    only a browser session.
+  </li>
+  <li>
+    The data volume needs free space for one extra copy of the database. Sanshain writes the copy to
+    a temporary file next to <code>sanshain.db</code> (with SQLite's <code>VACUUM INTO</code>).
+  </li>
+  <li>
+    The temporary file is removed when the download ends, also when the download is broken off.
+  </li>
+  <li>
+    The answer is <code>application/vnd.sqlite3</code> with a <code>Content-Length</code> and the
+    file name
+    <code>Content-Disposition: attachment; filename="sanshain-2.25.3-20261018T020000Z.db"</code>:
+    the version of Sanshain that made it, then the time in UTC.
+  </li>
+  <li>
+    Only one copy is made at a time. A second request while one runs answers <code>409</code>
     <code>A database snapshot is already being produced; retry when it has finished</code>.
   </li>
   <li>
-    On PostgreSQL the route answers <code>409</code>
+    Every download is written to the audit log as <code>DATABASE_SNAPSHOT</code>, with the account,
+    the file name and the size.
+  </li>
+  <li>
+    On a PostgreSQL instance the route answers <code>409</code>
     <code
       >This instance runs PostgreSQL, which has no snapshot download; take backups with pg_dump (see
       the deployment guide, Backup and restore)</code
-    >, and the button is absent.
-  </li>
-  <li>
-    Every download is a <code>DATABASE_SNAPSHOT</code> audit entry with the acting user, the file
-    name and the size.
+    >.
   </li>
 </ul>
 <p>
-  The same snapshot is <strong>Download database snapshot</strong> under
-  <strong>Database Configuration</strong> on the admin page.
+  To take the same copy as the backup download by hand, open the admin page, tab <strong>General</strong>, section
+  <strong>Database Configuration</strong>, and press <strong>Download database
+  <span data-no-term>snapshot</span></strong>. The button shows only on SQLite, and only to accounts
+  with <code>run_destructive_operations</code>, the permission for the operations that delete
+  data, such as deleting every Producer or the whole database. The <code>admin</code> role and the
+  root users have it.
 </p>
 
 <h3 id="the-helm-cronjob">The Helm CronJob</h3>
 <p>
-  With <code>backup.enabled</code> the chart renders one CronJob that fetches the snapshot to a
-  backup volume and keeps the newest <code>retain</code> files:
+  With <code>backup.enabled: true</code> the Helm chart renders a CronJob that saves a backup on a
+  schedule, and a PersistentVolumeClaim of its own that the backups go to. To use a claim you
+  already have instead, name it in <code>backup.existingClaim</code>.
+</p>
+<p>
+  On SQLite the job needs a Kubernetes Secret holding the API token described above. The values for
+  a nightly SQLite backup, with the command that creates the Secret:
 </p>
 <pre><code>backup:
   enabled: true
@@ -86,15 +138,15 @@
     <tr>
       <td><code>backup.schedule</code></td>
       <td><code>"0 2 * * *"</code></td>
-      <td>Cron schedule; <code>concurrencyPolicy: Forbid</code>.</td>
+      <td>Cron schedule, cluster time zone; <code>concurrencyPolicy: Forbid</code>.</td>
     </tr>
     <tr>
       <td><code>backup.engine</code></td>
       <td><code>""</code></td>
       <td>
-        <code>sqlite</code> or <code>postgres</code>; empty derives it from
-        <code>secrets.databaseUrl</code> (<code>postgres://</code> or <code>postgresql://</code>
-        means PostgreSQL).
+        <code>sqlite</code> or <code>postgres</code>. Empty: <code>postgres</code> when
+        <code>secrets.databaseUrl</code> starts with <code>postgres://</code> or
+        <code>postgresql://</code>, else <code>sqlite</code>.
       </td>
     </tr>
     <tr>
@@ -128,66 +180,100 @@
   </tbody>
 </table>
 <p>
-  The SQLite job calls the service inside the cluster
-  (<code>http://&lt;release&gt;:&lt;service.port&gt;/admin/backup/sqlite</code>), writes
-  <code>/backup/sanshain-&lt;UTC timestamp&gt;.db</code> through a <code>.part</code> file, then
-  prunes. Kustomize users find the same job, with its claim and the Secret command, as a commented
-  example in <code>deploy/kubernetes/backup-cronjob-sqlite.yaml</code>; uncomment it and add the
-  file to <code>resources</code>.
+  The SQLite job calls the service inside the cluster, at
+  <code>http://&lt;fullname&gt;:&lt;service.port&gt;/admin/backup/sqlite</code>.
+  <code>&lt;fullname&gt;</code> is the chart's full name: the release name, with
+  <code>-sanshain</code> appended unless the release name already contains it.
+</p>
+<p>
+  The job saves the file as <code>/backup/sanshain-&lt;UTC time&gt;.db</code> on the backup volume.
+  It writes to a <code>.part</code> file first and renames it when the download is complete, so a
+  failed run leaves no half file among the backups.
+</p>
+<p>
+  Without Helm: <code>deploy/kubernetes/backup-cronjob-sqlite.yaml</code> holds the same job and
+  its PersistentVolumeClaim, all commented out, with the <code>kubectl</code> command that creates
+  the Secret for the token in a comment at the top. Uncomment it and add the file to
+  <code>resources</code> in <code>kustomization.yaml</code>.
 </p>
 
-<h3>Restore</h3>
+<h3 id="restore">Restore</h3>
 <ol>
-  <li>Scale Sanshain to zero (<code>kubectl scale statefulset sanshain --replicas=0</code>).</li>
   <li>
-    On the data volume replace <code>sanshain.db</code> with the snapshot and delete
-    <code>sanshain.db-wal</code> and <code>sanshain.db-shm</code> if present.
+    Stop Sanshain: <code>kubectl scale statefulset &lt;name&gt; --replicas=0</code>.
+    <code>&lt;name&gt;</code> is <code>sanshain</code> with the Kustomize files, the chart's full
+    name with Helm.
   </li>
   <li>
-    Scale back up. The migration runner brings the snapshot's schema up to the running version, so a
-    snapshot from an older instance version restores; a snapshot from a <em>newer</em>
-    version does not.
+    On the data volume (<code>/data</code> in the container), replace <code>sanshain.db</code> with
+    the backup file.
   </li>
+  <li>
+    Delete <code>sanshain.db-wal</code> and <code>sanshain.db-shm</code> next to it, if present.
+  </li>
+  <li>Start Sanshain again: <code>--replicas=1</code>.</li>
 </ol>
+<p>
+  A backup from an older version of Sanshain restores into a newer one: at start the service brings
+  the database up to its own version.
+</p>
+<p>
+  A backup from a newer version does not restore into an older one: the service refuses to start on
+  a database that has changes it does not know.
+</p>
 
-<h2>PostgreSQL</h2>
+<h2 id="postgresql">PostgreSQL</h2>
+<p>On PostgreSQL, take the backup with <code>pg_dump</code>, like any other PostgreSQL database:</p>
 <pre><code>pg_dump --format=custom --file=sanshain.dump "$DATABASE_URL"</code></pre>
 <p>
-  With Helm, the same <code>backup</code> section renders a <code>pg_dump</code> CronJob when the
-  engine is <code>postgres</code>; it reads <code>DATABASE_URL</code> from the chart's own Secret,
-  so no further credential is needed, and writes
-  <code>/backup/sanshain-&lt;UTC timestamp&gt;.dump</code>:
+  With Helm, the same <code>backup</code> values render a CronJob that runs <code>pg_dump</code>
+  when the engine is <code>postgres</code>. It needs no token: it reads <code>DATABASE_URL</code>
+  from the chart's own Secret.
 </p>
+<p>The job saves each dump as <code>/backup/sanshain-&lt;UTC time&gt;.dump</code>.</p>
 <pre><code>backup:
   enabled: true
   schedule: "0 2 * * *"
   retain: 7</code></pre>
 <p>
-  Kustomize: <code>deploy/kubernetes/backup-cronjob-postgres.yaml</code>, commented like the SQLite
-  one.
+  Without Helm: <code>deploy/kubernetes/backup-cronjob-postgres.yaml</code> holds the same job,
+  commented out like the SQLite one.
 </p>
 <p>
-  <code>pg_dump</code> refuses a server newer than itself, so the job image must be at least the
-  database's major version: the default <code>postgres:18-alpine</code> dumps PostgreSQL 18 and
-  older. Set <code>backup.images.postgres</code> when the database is newer.
+  The image of the backup job, the container that runs <code>pg_dump</code>, must be at least the
+  database server's major version.
+  <code>pg_dump</code> refuses a server newer than itself. The default <code>postgres:18-alpine</code> dumps
+  PostgreSQL 18 and older. For a newer server, set <code>backup.images.postgres</code>.
 </p>
-<h3>Restore</h3>
+<h3 id="restore-2">Restore</h3>
 <ol>
-  <li>Scale Sanshain to zero.</li>
+  <li>Stop Sanshain: <code>kubectl scale statefulset &lt;name&gt; --replicas=0</code>.</li>
   <li>
-    <code>pg_restore --clean --if-exists --dbname="$DATABASE_URL" sanshain.dump</code>, with a
-    <code>pg_restore</code> of the same major version as the job image (18 for the default): an
-    older one may refuse an archive written by a newer <code>pg_dump</code>.
+    Run
+    <code>pg_restore --clean --if-exists --dbname="$DATABASE_URL" sanshain.dump</code>.
   </li>
-  <li>Scale back up; migrations run on start as above.</li>
+  <li>Start Sanshain again: <code>--replicas=1</code>.</li>
 </ol>
-
-<h2>Before an upgrade or a reset</h2>
 <p>
-  Take a backup before changing the image tag and before anything in the
-  <a href="administration.html#the-danger-zone">Danger Zone</a>: migrations are forward-only and the
-  resets have no undo. See
+  Use a <code>pg_restore</code> of the same major version as the image of the backup job
+  (<code>backup.images.postgres</code>), 18 for the default. An
+  older <code>pg_restore</code> may refuse a dump written by a newer <code>pg_dump</code>.
+</p>
+<p>
+  As on SQLite, a dump from an older version of Sanshain restores into a newer one, and not the
+  other way round.
+</p>
+
+<h2 id="before-an-upgrade-or-a-reset">Before an upgrade or a reset</h2>
+<p>
+  Take a backup before you change the image tag. After an upgrade, the only way back to the older
+  version is to restore the backup taken before it. See
   <a href="deployment.html#upgrades-and-migrations">Upgrades and migrations</a>.
 </p>
+<p>
+  Take a backup before you use anything in the
+  <a href="administration.html#the-danger-zone">Danger Zone</a> of the admin page. Its operations
+  delete data, and only a backup brings it back.
+</p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

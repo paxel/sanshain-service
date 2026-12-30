@@ -1,37 +1,48 @@
 <!-- page: title="API lifecycle" track="developer" order=4 summary="How a version line evolves: iterate on snapshots, promote to GA, let the server propose the next number, deprecate before removing, and keep multi-producer AsyncAPI topics safe with message contracts." -->
 <p class="lede">
-  The unit of evolution is the <a href="../start/glossary.html#version-line">version line</a>: the
-  ordered <code>MAJOR.MINOR.PATCH</code> versions one
-  <a href="../start/glossary.html#producer">Producer</a> has published for one API type. This
-  chapter is what happens on that line, with the exact messages a refusal carries.
+  Sanshain stores the API specifications of your services and hands each caller only the endpoints
+  it uses. This page follows one API through its life there: work in progress, release, next
+  version, removal. What evolves is a
+  <a href="../start/glossary.html#version-line">version line</a>: all
+  <code>MAJOR.MINOR.PATCH</code> versions that one
+  <a href="../start/glossary.html#producer">Producer</a>, the service that publishes the spec, has
+  published for one API type (OpenAPI, AsyncAPI or proto). Where Sanshain refuses a version, the
+  page quotes its exact message.
 </p>
 
 <h2>In short</h2>
 <ol>
   <li>
-    <strong>Iterate</strong> on <a href="../start/glossary.html#snapshot">snapshots</a>:
-    overwritable by their provider, checked against the GA below them, expire when unused.
+    <strong>Iterate</strong> on <a href="../start/glossary.html#snapshot">snapshots</a>. A snapshot
+    is a version still in work: its author may publish the same number again with new content.
+    Sanshain checks it against the release below it. It deletes the snapshot after 30 days in which nobody publishes it again and no Consumer fetches it.
   </li>
   <li>
-    <strong>Release</strong> the same number as <a href="../start/glossary.html#ga">GA</a>: it is
-    <a href="../start/glossary.html#promotion">promoted</a> in place and becomes immutable.
+    <strong>Release</strong>: publish the same number again, this time as <a href="../start/glossary.html#ga">GA</a> (generally available), with the client's ga switch set (a setting such as <code>SANSHAIN_GA=true</code> that marks this publish as a release). The snapshot becomes the release in place; this is called
+    <a href="../start/glossary.html#promotion">promotion</a>. From then on its content never
+    changes.
   </li>
   <li>
-    <strong>Bump</strong> when a GA provide is refused with <code>409</code>: the body carries the
-    <a href="../start/glossary.html#proposed-version">proposed version</a>; set it in the spec and
-    republish.
+    <strong>Bump</strong> the version when Sanshain refuses it with <code>409</code>. The answer
+    carries a <a href="../start/glossary.html#proposed-version">proposed version</a>. Write that number into the spec's version field (<code>info.version</code> in OpenAPI and AsyncAPI, the <code>// sanshain-version:</code> comment in proto) and publish again the same way.
   </li>
   <li>
-    <strong>Deprecate</strong> an element in the spec before removing it; a removal of a deprecated
-    element is not breaking.
+    <strong>Deprecate</strong> an element in the spec before you remove it. Removing an element is not a breaking change when the last GA below the new version already marked it deprecated.
   </li>
   <li>
-    <strong>Keep</strong> old GA versions: they serve pinned Consumers until those move their
-    <a href="../start/glossary.html#pin">pin</a>. The graph shows who still depends on what.
+    <strong>Keep</strong> old releases. A Consumer, a service that fetches parts of your spec,
+    names the one exact version it builds against, its <a href="../start/glossary.html#pin">pin</a>.
+    It keeps getting that version until it changes the pin. The dependency graph shows which
+    Consumer still uses which version.
   </li>
 </ol>
 
 <h2>The rules of a version line</h2>
+<p>
+  A provide is the call that publishes one version of a spec to Sanshain. The figure shows the line
+  of a Producer <code>orders</code> (OpenAPI) with two releases and one snapshot. Below it are six
+  provides and what Sanshain answers to each.
+</p>
 <figure class="diagram">
   <svg viewBox="0 0 720 366" role="img" aria-labelledby="fig-line-title fig-line-desc">
     <title id="fig-line-title">The version-line rules</title>
@@ -124,64 +135,82 @@
 
 <h2>1. Iterating on snapshots</h2>
 <p>
-  While an API is in flux, provide it as a snapshot, which is the default: every build publishes a
-  snapshot unless the ga switch is set (<a href="sanshain-yaml.html#how-stability-is-decided"
-    >how stability is decided</a
-  >).
+  While an API still changes, publish it as a snapshot. Builds do this by default: a client
+  publishes a snapshot unless its ga switch is set (<code>SANSHAIN_GA=true</code>, <code>--ga</code> or <code>-Dsanshain.ga=true</code>, depending on the client), and CI sets that switch on release pipelines only (<a href="sanshain-yaml.html#how-stability-is-decided">how stability is decided</a>).
 </p>
 <ul>
   <li>
-    <strong>Overwritable by its provider</strong>: re-providing the same snapshot number replaces it
-    wholesale when the Provide comes from the user who last provided it; every overwrite is audited.
-    Different content from anyone else is refused <strong>409</strong> <code>snapshot_owned</code>,
-    naming the provider and proposing one minor above the highest version of the major, so two developers who both picked 1.3.0
-    cannot break each other's Consumer builds. Identical bytes from anyone (CI rebuilding the commit
-    its developer already provided) stay a no-op. An administrator deletes the snapshot to free the
-    number.
+    <strong>Only its provider changes it</strong>: publishing the same snapshot number with new
+    content replaces the snapshot when it comes from the user who published it last. Different
+    content from any other user is refused with <strong>409</strong> <code>snapshot_owned</code>.
+    The answer names that user and proposes a free number, one minor above the highest version of
+    that major. So two developers who both picked <code>1.3.0</code> cannot overwrite each other's
+    work. Identical bytes from anyone are a no-op, so CI rebuilding a commit its developer already
+    published passes. To free the number, an administrator or a
+    <a href="../start/glossary.html#maintainer">maintainer</a> of the Producer deletes the
+    snapshot.
   </li>
-  <li><strong>Checked against the GA below</strong> (since 2.22.0): a snapshot that breaks the highest GA below it in the same major without bumping the major is refused <code>409 breaking_without_major</code> with the next major proposed, as a GA would be. Without a GA below there is nothing to break, and between overwrites of the same snapshot nothing is compared.</li>
   <li>
-    <strong>Consumers may opt in</strong>: a Consumer that pins your snapshot builds against work in
-    progress; the graph flags it as
+    <strong>Checked against the GA below</strong> (since 2.22.0): a snapshot that breaks the
+    highest GA below its number, in the same major, is refused with
+    <code>409 breaking_without_major</code>. The answer proposes the next major, as it would for a
+    GA. A snapshot with no GA below it is not checked. Two uploads of the same snapshot are not
+    compared with each other.
+  </li>
+  <li>
+    <strong>Consumers may opt in</strong>: a Consumer can pin a snapshot. It then builds against
+    work in progress, and the dependency graph marks it
     <a href="../start/glossary.html#snapshot-pinned">snapshot-pinned</a>.
   </li>
   <li>
-    <strong>Expiry</strong>: a snapshot neither provided nor required for
-    <code>snapshot_max_age_days</code> (default 30) is cleaned up. Use keeps it alive.
+    <strong>Expiry</strong>: a snapshot that nobody publishes again and no Consumer fetches for 30
+    days is deleted. An administrator sets the days (<code>snapshot_max_age_days</code>; 0 turns
+    expiry off). Every provide and every fetch of the snapshot starts the days again.
   </li>
   <li>
-    <strong>Origin</strong>: a provide may say why. <code>build_url</code>,
-    <code>change_url</code> (the pull or merge request), <code>tickets</code> (ids) and
-    <code>note</code> (one line) are stored with the version as its
-    <a href="../start/glossary.html#origin">origin</a>; the latest provide that carries any of them
-    wins, and a no-op re-provide of identical bytes only fills an empty one, so CI rebuilding what a
-    laptop provided adds the references without erasing them. Shown on the version row, in the diff
-    and the blame, answered by the MCP and carried by the <code>version.published</code>
-    webhook.
+    <strong>Origin</strong>: every provide, snapshot or GA, can say why the version exists. Its
+    <a href="../start/glossary.html#origin">origin</a> holds <code>build_url</code> (the CI run),
+    <code>change_url</code> (the pull or merge request), <code>tickets</code> (ticket ids),
+    <code>note</code> (one line), <code>git_branch</code> and <code>git_target_branch</code> (the
+    branch built and the branch it merges into). Every field is optional. The clients fill these from the CI's variables; a field the CI does not give stays empty. Which variables each CI gives is listed in <a href="ci-integration.html">CI integration</a> (Why: the origin of a build).
+    The version row, the diff and the blame show the origin; the answers of Sanshain's MCP server (the interface AI assistants query) and the <code>version.published</code> webhook carry it.
+  </li>
+  <li>
+    <strong>Which origin a version keeps</strong> (the origin is the build link, change link, tickets, note and branches stored with a version): a provide that changes the content replaces the
+    stored origin, even with an empty one, which is what a provide without an origin sends. A promotion that sends no origin keeps the snapshot's. A
+    provide of identical bytes changes nothing stored, with two exceptions: it fills an origin where
+    none is stored, and a build of the default branch replaces a branch build's
+    <code>build_url</code>, because branch builds' links die after the merge.
   </li>
 </ul>
 
 <h2>2. Going GA</h2>
-<p>When the version is ready, provide the same number with <code>stability: ga</code>:</p>
+<p>
+  When the version is ready, provide the same number again with <code>stability: ga</code>. The Producer's release build sends that when its client's ga switch is set (<code>SANSHAIN_GA=true</code>, <code>--ga</code> or <code>-Dsanshain.ga=true</code>, depending on the client). The switch only marks a provide; it has no effect on what Consumers fetch. GA means released:
+</p>
 <ul>
   <li>
-    <strong>Promotion in place</strong>: the snapshot entry becomes GA, the snapshot content is
-    gone, and the response says <code>"promoted": true</code>. A byte-identical promotion keeps the
-    snapshot's provider on the released version.
+    <strong>Promotion in place</strong>: a GA provide of a number that exists as a snapshot turns that snapshot into the GA. The GA holds the content this provide sends, not necessarily the snapshot's bytes, and the answer says <code>"promoted": true</code>. When the bytes are identical, the
+    release keeps the snapshot's provider as the user who published it.
   </li>
   <li>
-    <strong>Immutable forever</strong>: re-providing identical content is a no-op; different content
-    is refused with a proposed next version.
+    <strong>Immutable forever</strong>: providing identical content again is a no-op. Different
+    content is refused with <code>409 immutable_ga</code> and a proposed version.
   </li>
   <li>
-    <strong>The number is claimed</strong>: no snapshot may ever exist for a GA number again. Lower
-    numbers that never went GA stay legal, so preparing a hotfix <code>1.2.1</code> while
-    <code>1.3.0</code> is GA works.
+    <strong>The number is claimed</strong>: no snapshot may use a GA number again
+    (<code>409 snapshot_on_ga</code>). Lower numbers that never went GA stay free, so you can
+    prepare a hotfix <code>1.2.1</code> while <code>1.3.0</code> is GA.
   </li>
-  <li><strong>Never age-culled</strong>: GA versions survive until deliberately deleted.</li>
   <li>
-    <strong>A role</strong>: GA needs the <a href="../start/glossary.html#releaser">releaser</a>
-    role, also for a promotion and even for the idempotent re-provide. Without it:
+    <strong>Never expires</strong>: a GA stays until someone deletes it on purpose (see
+    <a href="#5-removal-and-retirement">Removal and retirement</a>).
+  </li>
+  <li>
+    <strong>A role</strong>: publishing GA needs the
+    <a href="../start/glossary.html#releaser">releaser</a> role, which an administrator grants.
+    This holds for a promotion and for a no-op provide of an existing GA too. Without the role,
+    Sanshain answers <code>403</code> and stores nothing:
   </li>
 </ul>
 <pre><code>HTTP/1.1 403 Forbidden
@@ -189,26 +218,32 @@
 
 <h2>3. Choosing the next version: the server proposes</h2>
 <p>
-  You never guess the bump. A provide is refused with <code>409 Conflict</code> and a
-  <code>proposed_version</code> when:
+  You do not work out the next version number yourself. When Sanshain refuses a provide with
+  <code>409 Conflict</code>, the answer carries <code>proposed_version</code>, a number it would
+  accept. Four refusals carry one:
 </p>
 <ul>
   <li>
-    <strong>You forgot to bump</strong>: the number is GA with different content. The proposal is
-    one minor above the highest version of the same major; a breaking change, read against the
-    highest GA of the major, goes to the highest major of the line plus one. Outside a maintenance
-    branch a patch is never proposed.
+    <strong>You forgot to bump</strong> (<code>immutable_ga</code>): the number is a GA, and the
+    content differs. Sanshain proposes one minor above the highest version of that major. When the
+    change breaks the highest GA of that major, it proposes the highest major of the line plus one.
+    It never proposes a patch, except on a maintenance branch (below).
   </li>
   <li>
-    <strong>The semver is a lie</strong>: the changes relative to the highest GA below the new
-    number are breaking without a major bump. The proposal is the highest major of the line plus
-    one.
+    <strong>The version number hides a break</strong> (<code>breaking_without_major</code>): the
+    change breaks the highest GA below the new number, but the major stays the same. Sanshain
+    refuses the provide with <code>409</code> and proposes the highest major of the version line (all versions of this Producer and API type) plus one. Snapshots and GAs are both checked.
   </li>
   <li>
-    <strong>You reused a released number as a snapshot</strong>: pick the proposed next number.
+    <strong>You reused a released number as a snapshot</strong> (<code>snapshot_on_ga</code>):
+    Sanshain proposes a number by the same rule as for <code>immutable_ga</code>.
+  </li>
+  <li>
+    <strong>The snapshot is someone else's</strong> (<code>snapshot_owned</code>): Sanshain
+    proposes one minor above the highest version of that major.
   </li>
 </ul>
-<p>The three messages, verbatim:</p>
+<p>Three of the messages, verbatim:</p>
 <pre><code>{ "error": "version 1.1.0 of openapi 'orders' is GA and immutable, but the submitted content differs — did you forget to increment info's version? Publish as 1.3.0 instead",
   "proposed_version": "1.3.0" }
 
@@ -218,26 +253,60 @@
 { "error": "version 1.3.0 of openapi 'orders' is breaking relative to GA 1.1.0 but does not bump the major — publish as 2.0.0 instead: &lt;what broke&gt;",
   "proposed_version": "2.0.0" }</code></pre>
 <p>
-  Since 2.22.0 the body also names the refusing rule, <code>"rule": "immutable_ga"</code>,
-  <code>"snapshot_on_ga"</code>, <code>"snapshot_owned"</code> or
-  <code>"breaking_without_major"</code>, so a build can react without reading the message.
+  The fourth, <code>snapshot_owned</code>, names the user who owns the snapshot:
+  <code
+    >version 1.2.0 of openapi 'orders' is a snapshot provided by 'alice' — only they may change it;
+    publish your work as 1.3.0 instead, or ask an administrator to delete the snapshot</code
+  >.
 </p>
 <p>
-  What counts as breaking for each API type, and what is not checked, is on
-  <a href="compatibility.html">Backward compatibility</a>.
+  Since 2.22.0 the <code>409</code> body also carries <code>rule</code>, the name of the refusal:
+  <code>"immutable_ga"</code>, <code>"snapshot_on_ga"</code>, <code>"snapshot_owned"</code> or
+  <code>"breaking_without_major"</code>. A build can react to it without parsing the message.
+</p>
+<p>
+  When the bytes differ but no endpoint changed, the <code>immutable_ga</code> and
+  <code>snapshot_on_ga</code> messages add a hint:
+  <em
+    >(no endpoint content changed — the difference may be whitespace or comments; documents are
+    compared byte-for-byte after line endings and a leading BOM are normalized)</em
+  >. Line endings and a leading BOM are not content. Whitespace, indentation and comments are, so a GA file that differs only in them is still refused and needs a new number.
+</p>
+<p>
+  What counts as a <a href="../start/glossary.html#breaking-change">breaking change</a> depends on
+  the API type. Examples: a removed path or a new required request field in OpenAPI, a removed
+  payload property in AsyncAPI, a changed field number in proto. The full list, and what is not
+  checked, is on <a href="compatibility.html">Backward compatibility</a>.
+</p>
+<p>
+  Removing an element is not breaking when the GA it is compared with marked it deprecated. That
+  GA is the highest GA below the new version. With the
+  <a href="../operator/administration.html#patch-lines">patch lines</a> setting on, it is the
+  nearest GA in the version's own release line.
+</p>
+<p>
+  A new version never breaks a Consumer that stays on its pin. The checks keep the numbers honest,
+  so a Consumer that moves from <code>2.4.0</code> to <code>2.5.0</code> can trust that nothing it
+  uses broke.
 </p>
 <h3 id="compatibility-report">Every break at once: the compatibility report</h3>
 <p>
-  The 409 names the first change that breaks. <code>POST /compatibility-report</code> takes the same
-  document (<code>producername</code>, <code>api_type</code>, <code>content</code>,
-  <code>stability</code>) and answers every change that breaks a Consumer of the GA it is compared
-  against, sorted, each with its <code>kind</code>, its <code>location</code> and the sentence the
-  409 would carry. It also names that GA (<code>baseline</code>), the level of the change against
-  it (<code>impact</code>: major, minor or patch) and, in <code>explanation</code>, why the
-  proposal is a minor or a major. After <code>immutable_ga</code> the GA compared against is the
-  highest GA of the major, the one the proposal is read against; otherwise it is the highest GA
-  below the version. The report runs the provide as a dry run and records nothing, so a read-only
-  token may ask.
+  A <code>409</code> names only the first change that breaks. To see all of them, send the same
+  document to <code>POST /compatibility-report</code>, with <code>producername</code>,
+  <code>api_type</code>, <code>content</code> and <code>stability</code>. The answer lists every
+  change that breaks a Consumer of the GA it compares against, sorted. Each entry has its
+  <code>kind</code>, its <code>location</code> and the sentence the <code>409</code> would carry.
+  The answer also names that GA (<code>baseline</code>), the level of the change against it
+  (<code>impact</code>: major, minor or patch), and in <code>explanation</code> why the proposal
+  is a minor or a major. Every client's <code>compatibility</code> command prints this report.
+</p>
+<p>
+  The report compares against the same GA that a provide of this document would be checked against. After <code>immutable_ga</code> or
+  <code>snapshot_on_ga</code> that is the highest GA of the major. Otherwise it is the highest GA
+  below the version. The report runs the provide as a dry run and stores nothing, so a read-only
+  token may ask. It ignores git branch and stream tag, so it does not know about maintenance branches. On a
+  maintenance branch, the <code>proposed_version</code> in the provide's own <code>409</code> wins over
+  the report's explanation.
 </p>
 <pre><code>{ "rule": "breaking_without_major", "proposed_version": "2.0.0",
   "baseline": { "version": "1.0.0", "stability": "ga" }, "impact": "major",
@@ -248,18 +317,11 @@
       "message": "Property 'name' was removed from schema 'User'" } ] }</code></pre>
 <h3 id="keep-the-endpoint">Keeping a broken endpoint: the v2 proposal</h3>
 <p>
-  For OpenAPI the report goes one step further when something breaks: <code>proposals</code>
-  holds, per broken operation, a way to ship the change without a new major. The operation stays
-  as the GA has it, marked <code>deprecated: true</code> with an
-  <code>x-sanshain-replaced-by</code>, and the changed operation goes to a new path:
-  <code>/v1/orders</code> becomes <code>/v2/orders</code>, a path without a version segment gets
-  <code>/v2</code> in front, and a path the document already has is skipped for the next number. A
-  schema that broke comes back as the GA has it, and the changed shape takes a new name
-  (<code>User</code> becomes <code>UserV2</code>) that only the new path uses. A break in a shared
-  schema is proposed for every operation that reaches it. An operation the document dropped only
-  stays, deprecated; once a GA carried the deprecation, a later version may remove it. Each
-  proposal carries a sentence and the YAML to copy into the document; Consumers of the old path
-  keep working and are moved by their <a href="#free-moves">upgrade</a>.
+  For OpenAPI, when a provide is refused for a break, the report also holds
+  <code>proposals</code>: per broken operation, a way to ship the change without a new major. The
+  operation stays as the GA has it, marked <code>deprecated: true</code>, with an
+  <code>x-sanshain-replaced-by</code> that names its replacement. The changed operation goes to a
+  new path. Each proposal carries a sentence and the YAML to paste into the document:
 </p>
 <pre><code>paths:
   /v1/orders:
@@ -270,77 +332,82 @@
   /v2/orders:
     get:
       # … the changed operation</code></pre>
+<p>
+  Sanshain builds each proposal itself, by these rules. The new path raises the version segment: <code>/v1/orders</code> becomes
+  <code>/v2/orders</code>. A path without a version segment gets <code>/v2</code> in front. When
+  the document already has that path, the next free number is taken. A schema that broke stays as
+  the GA has it, and the changed shape gets a new name (<code>User</code> becomes
+  <code>UserV2</code>) that only the new path uses. A break in a shared schema gets a proposal for
+  every operation that reaches it.
+</p>
+<p>
+  An operation the document dropped is only kept, deprecated. Once a GA carried the deprecation, a
+  later version may remove it. Consumers of the old path keep working, and their
+  <a href="#free-moves">upgrade</a> moves them to the new path.
+</p>
 <h3 id="maintenance-branches">On a maintenance branch: a patch in the same minor</h3>
 <p>
-  A release, bugfix or hotfix branch is a side line of semver (2.18.0). When a refused provide comes
-  from one, the proposal stays in the refused <code>MAJOR.MINOR</code>, one patch above its highest
-  version. With <code>2.6.0</code> and <code>2.23.0</code> released, a hotfix on
-  <code>release/2.6</code> that changes <code>2.6.0</code> is told <code>2.6.1</code>, not
-  <code>2.24.0</code>, which would put the fix on top of seventeen minors it never had:
+  A maintenance branch is a release, bugfix or hotfix branch: a side line of the version history
+  (since 2.18.0). When a provide from one is refused, the proposal stays in the refused
+  <code>MAJOR.MINOR</code>, one patch above its highest version. Example: with
+  <code>2.6.0</code> and <code>2.23.0</code> released, a hotfix on <code>release/2.6</code> that
+  changes <code>2.6.0</code> is told <code>2.6.1</code>. The normal proposal, <code>2.24.0</code>,
+  would put the fix on top of seventeen minors it never had:
 </p>
 <pre><code>{ "error": "version 2.6.0 of openapi 'orders' is GA and immutable, but the submitted content differs — did you forget to increment info's version? Publish as 2.6.1 instead",
   "proposed_version": "2.6.1" }</code></pre>
 <p>
-  An additive change on a side line is proposed a patch too: it is still only a recommendation.
-  A breaking change still gets a new major, because Sanshain never proposes a number it would then
-  refuse as breaking without a major bump. A provide is on a maintenance branch when any one of
-  these holds: its <code>git_branch</code> has a <code>kind</code> the administrator listed
-  (<code>release</code>, <code>bugfix</code> and <code>hotfix</code> by default, read by the
-  <a href="../operator/administration.html#branch-names">branch naming patterns</a>), the
-  administrator's maintenance pattern matches the branch, or the build sends a Sanshain stream
-  <code>tag</code>. <code>main</code>, <code>master</code>, every other branch and a provide without
-  a branch keep the rule above.
+  An additive change on a maintenance branch is proposed a patch too; a proposal is only a
+  recommendation. A breaking change still gets a new major, because Sanshain never proposes a
+  number it would then refuse as breaking.
 </p>
 <p>
-  When the bytes differ but no endpoint the splitter sees changed, the first two messages add
-  <em
-    >(no endpoint content changed — the difference may be whitespace or comments; documents are
-    compared byte-for-byte after line endings and a leading BOM are normalized)</em
-  >. Line endings and a BOM are not content; whitespace, indentation and comments are.
-</p>
-<p>
-  The <a href="../start/glossary.html#breaking-change">breaking-change</a> classifier covers all
-  three API types:
+  A provide counts as from a maintenance branch, and so gets the patch proposal, when any one of these holds (the administrator sets the patterns under Administration, branch names):
 </p>
 <ul>
   <li>
-    <strong>OpenAPI</strong>: removed paths, methods or response codes, removed parameters or schema
-    properties, parameter and property type changes, new required request fields, new required
-    parameters or optional ones made required, request enums that lose a value or become an enum.
-    Schemas are compared at every nesting depth, in components and in inline request and response
-    bodies. A new enum value in a response is not breaking;
-    <code>allOf</code>/<code>oneOf</code>/<code>anyOf</code> compositions are not analysed.
+    The build sends a Sanshain stream <code>tag</code>, the name of a release branch kept in
+    Sanshain (<a href="release-graphs.html">Release graphs</a>).
   </li>
   <li>
-    <strong>AsyncAPI</strong>: removed messages, removed payload properties, payload property type
-    (or <code>$ref</code>) changes. Enum and <code>required</code> changes are not analysed.
+    The administrator's
+    <a href="../operator/administration.html#branch-names">branch naming patterns</a> read a
+    <code>kind</code> from the provide's <code>git_branch</code>, and that kind is a maintenance
+    kind (<code>release</code>, <code>bugfix</code> and <code>hotfix</code> by default).
   </li>
-  <li>
-    <strong>gRPC/proto</strong>: removed rpcs or messages, removed fields, field number, type or
-    <code>repeated</code> label changes, rpc signature changes. Enum changes are not analysed.
-  </li>
+  <li>The administrator's maintenance pattern matches the <code>git_branch</code>.</li>
 </ul>
 <p>
-  Elements marked deprecated in the previous GA are exempt: removing them is not breaking. Pinned
-  Consumers are never broken by a new version; the checks keep the numbers honest so that a Consumer
-  reading <code>2.4.0 → 2.5.0</code> can trust the upgrade.
+  A new instance has no naming patterns and no maintenance pattern. A stream <code>tag</code> needs no setting and works from the start; until an administrator sets the patterns, it is the only thing that makes a maintenance branch. Every other provide, with or
+  without a branch, gets the normal proposal.
 </p>
 
 <h3 id="free-moves">Free moves for Consumers</h3>
 <p>
-  A Consumer pins <code>1.5.0</code> and requires two endpoints. If neither breaks up to
-  <code>1.11.0</code>, it can move. Sanshain says so (2.18.0) on every require that pins
-  <code>1.5.0</code>, with the header <code>X-Sanshain-Upgrade: 1.11.0</code>, and on the Consumer
-  page. An endpoint may keep its shape (other descriptions and examples; for AsyncAPI and proto the
-  same text apart from the version), change only additively (OpenAPI, 2.20.0: a new response, for
-  example), or be deprecated with an <code>x-sanshain-replaced-by</code> this version has (2.20.0),
-  and then the Consumer moves to the replacement. Only the endpoints the Consumer requires count;
+  Sanshain tells a Consumer when it can move its pin to a newer version without breaking (since
+  2.18.0). Example: the Consumer <code>shop</code> pins <code>orders</code> <code>1.5.0</code> and
+  requires (fetches) two endpoints. When neither breaks in <code>1.11.0</code>, every require of
+  <code>shop</code> at <code>1.5.0</code> answers with the header
+  <code>X-Sanshain-Upgrade: 1.11.0</code>, and the Consumer page shows the same. The proposal is
+  the newest version in which none of those endpoints breaks.
+</p>
+<p>
+  An endpoint does not break when it keeps its shape, changes only additively, or is replaced.
+  Same shape: only descriptions or examples differ (for AsyncAPI and proto, the same text apart
+  from the version). Additive (OpenAPI, since Sanshain 2.20.0): for example a new response. Replaced (since Sanshain
+  2.20.0): the endpoint is deprecated with an <code>x-sanshain-replaced-by</code> that this version
+  has, and the Consumer moves to the replacement. Only the endpoints the Consumer requires count;
   new endpoints play no role.
-  The proposal looks at every endpoint the Consumer requires of that Pin, may cross a major (a
-  major that broke someone else's endpoints is no reason to wait), offers a GA Pin only GAs and a
-  snapshot Pin GAs and snapshots, and still proposes a version that deprecates one of the
-  endpoints, which the Consumer page then names. It is information only: what is served is still
-  the Pin, and it is not a <code>Sanshain-Warning</code>, so a strict build does not fail on it.
+</p>
+<p>
+  The proposal may cross a major: a major that broke other endpoints is no reason to wait. A GA pin
+  is offered only GAs; a snapshot pin is offered GAs and snapshots. A version that deprecates one
+  of the endpoints is still proposed, and the Consumer page names that endpoint.
+</p>
+<p>
+  The header is information only: Sanshain still serves the pinned version. It is not a
+  <code>Sanshain-Warning</code>, so a build in strict mode, which fails on every warning, does not
+  fail on it.
 </p>
 <pre><code>$ curl -si "$SANSHAIN_URL/require?consumername=shop&amp;producername=orders&amp;version=1.5.0&amp;path=/orders&amp;method=GET" \
     -H "Authorization: Bearer $SANSHAIN_TOKEN" | grep -i x-sanshain
@@ -349,10 +416,10 @@ x-sanshain-version: 1.5.0
 x-sanshain-stability: ga
 x-sanshain-upgrade: 1.11.0</code></pre>
 <p>
-  A client's <code>upgrade</code> command asks <code>POST /upgrade-plan</code> (2.20.0) for every
-  require of its <code>sanshain.yaml</code> at once and rewrites the pinned versions, and the
-  endpoints that move to a replacement, in the file. It records nothing and never commits: the
-  change is a diff to review and commit.
+  Every client has an <code>upgrade</code> command that moves the pins for you. It sends every
+  require of the project's <code>sanshain.yaml</code>, the file that lists what the project
+  fetches, to <code>POST /upgrade-plan</code> (since Sanshain 2.20.0) at once, and gets back each pin's free move: the newest version in which nothing it requires breaks. Then it rewrites the pinned versions in the file, and the endpoints that move to a replacement. It records nothing and never
+  commits: you review the diff and commit it.
 </p>
 <pre><code>$ curl -s -X POST "$SANSHAIN_URL/upgrade-plan" -H "Authorization: Bearer $SANSHAIN_TOKEN" \
     -H "Content-Type: application/json" \
@@ -362,7 +429,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   "upgrade": "1.11.0", "stability": "ga", "replaced": [], "deprecated": []}]}</code></pre>
 
 <h2>4. Deprecation and migration</h2>
-<p>Once a new major is GA, move Consumers off the old elements:</p>
+<p>To retire an element of your API, mark it deprecated first and move its Consumers off it:</p>
 <ul>
   <li>
     <strong>Annotate</strong> in the spec, per element. OpenAPI: <code>deprecated: true</code> on
@@ -372,26 +439,26 @@ x-sanshain-upgrade: 1.11.0</code></pre>
     <code>[deprecated = true]</code> on a field.
   </li>
   <li>
-    <strong>At the level of the thing you remove</strong>. There is no whole-spec switch: a
+    <strong>At the level of the thing you remove</strong>. There is no switch for the whole spec: a
     root-level <code>deprecated: true</code> or a file-level <code>option deprecated</code> is
-    ignored. Deleting an operation or rpc needs the marker on it; removing a message, property or
+    ignored. Deleting an operation or rpc needs the marker on it. Removing a message, property or
     field needs the marker on that message, property or field. Deprecating an operation does not
-    exempt removing fields from its payload; deprecating proto <code>Outer</code> does not cover
+    allow removing fields from its payload. Deprecating proto <code>Outer</code> does not cover
     <code>Outer.Inner</code>.
   </li>
   <li>
-    <strong>Monitor</strong> the graph's <a href="../start/glossary.html#outdated">Outdated</a>
-    highlight and the Producer page's consumer counts to see who still pins the old versions.
+    <strong>Monitor</strong> who still uses old versions. The graph's
+    <a href="../start/glossary.html#outdated">Outdated</a> highlight marks pins below the latest
+    GA. The version strip on the Producer page shows, per version, how many Consumers pin it; a
+    click names them.
   </li>
   <li>
-    <strong>Consumers notice</strong>: a require that is answered from a deprecated endpoint carries
-    the header <code>X-Sanshain-Deprecated: true</code>.
+    <strong>Consumers notice</strong>: when a Consumer's build fetches (requires) the snippet of a deprecated endpoint from Sanshain, Sanshain's answer carries the header <code>X-Sanshain-Deprecated: true</code>. The header is on Sanshain's answer, not on your service's runtime traffic.
   </li>
   <li>
-    <strong>Name the replacement</strong> (OpenAPI, 2.20.0): <code>x-sanshain-replaced-by</code> on
-    the deprecated operation names the one that replaces it, and the upgrade moves a Consumer onto
-    it. The provide refuses a replacement this same version does not have; a review finds one on
-    an operation that is not deprecated.
+    <strong>Name the replacement</strong> (OpenAPI, since Sanshain 2.20.0): <code>x-sanshain-replaced-by</code>
+    on the deprecated operation names the operation that replaces it, and the clients' <code>upgrade</code> command moves a Consumer's pin onto it. A provide whose replacement is missing from the same published version of the document is refused with
+    <code>400</code>. A review reports a replacement on an operation that is not deprecated.
 <pre><code>/v1/orders:
   get:
     deprecated: true
@@ -400,90 +467,99 @@ x-sanshain-upgrade: 1.11.0</code></pre>
 </ul>
 
 <h2>5. Removal and retirement</h2>
-<p>Removing an element is always two GA releases within the line:</p>
+<p>Removing an element takes two GA releases of the line:</p>
 <ol>
   <li>
     Publish a version with the deprecation marker: an ordinary compatible update, a minor bump.
   </li>
   <li>
-    Publish a later version without the element. Because it was deprecated in the previous GA, the
-    removal is not breaking, so a minor bump suffices.
+    Publish a later version without the element. The previous GA marked it deprecated, so the
+    removal is not breaking, and a minor bump is enough.
   </li>
 </ol>
 <p>
-  Old GA versions stay available by default; a pin never rots out from under a Consumer. The escape
-  hatch is the audited delete-version action on the Producer page (admins and the Producer's
-  <a href="../start/glossary.html#maintainer">maintainers</a>): it frees the number, Consumers still
-  pinned to it fail <code>404</code> on their next require, and a sanshain-branch that references it
-  shows a dangling edge until the number is re-provided. The confirmation lists both before asking.
-  Dropping a whole protocol family is a different act,
-  <a href="sanshain-yaml.html#retire-api-type">retiring</a>.
+  Old GA versions stay available: a pin never disappears under a Consumer by itself.
+</p>
+<p>
+  The exception is the delete-version action on the Producer page, for administrators and the
+  Producer's <a href="../start/glossary.html#maintainer">maintainers</a>. It is audited and frees
+  the number. Consumers still pinned to the version get <code>404</code> on their next require. A
+  sanshain-branch, a copy of the dependency graph kept for a release, that references the version
+  shows a dangling edge until the number is provided again. Before it asks, the confirmation lists
+  both the pinned Consumers and the sanshain-branches.
+</p>
+<p>
+  To stop offering a whole API type, such as all AsyncAPI of a Producer, you <a href="sanshain-yaml.html#retire-api-type">retire</a> it instead: a provide with <code>retired: true</code> and no document. The versions already published stay, and Consumers pinned to them still get their files; Sanshain closes the type's pins in the main graph (the dependency graph of default-branch builds) and frees its AsyncAPI message names. Retiring needs the releaser role or a maintainer grant on the Producer (the maintainer role, given per Producer). Retiring stores no lock: a later ordinary provide of the type offers it again.
 </p>
 
 <h2>6. Multi-producer topics: AsyncAPI message contracts</h2>
 <p>
-  REST paths belong to one service; Kafka topic names live in a global namespace, and an audit log
-  or a dead-letter queue legitimately has many producers. Sanshain therefore tracks AsyncAPI
-  compatibility per <strong>message</strong>, not per channel. On a GA provide, every named
-  <code>publish</code> message registers a
-  <a href="../start/glossary.html#message-contract">message contract</a> keyed by channel and
+  A REST path belongs to one service. A topic (an AsyncAPI channel, such as a Kafka topic) is a
+  global name, and an audit log or a dead-letter queue rightly gets messages from many services.
+  So Sanshain checks AsyncAPI compatibility per message, not per channel. On a GA provide, every
+  named message the service publishes registers a
+  <a href="../start/glossary.html#message-contract">message contract</a>, keyed by channel and
   message name:
 </p>
 <ul>
   <li>
-    <strong>Identity</strong> is the message <code>name</code>, falling back to <code>title</code>.
-    A message with neither has no cross-service identity: it is skipped and is unsuitable for a
-    shared topic. Name your messages.
+    <strong>Identity</strong> is the message <code>name</code>, else its <code>title</code>. A
+    message with neither has no identity across services: it registers no contract, so it does not
+    suit a shared topic. Name your messages.
   </li>
   <li>
     <strong>Ownership</strong>: the first Producer to publish a channel and message name owns it.
+    Other Producers may still publish the same name, but only with the owner's schema (below). When the owner drops the message from a later GA, or the owner Producer no longer exists, the name is free again.
   </li>
   <li>
-    <strong>The owner may widen</strong> its message (add properties, add messages); a breaking
-    payload change, a removed non-deprecated property or a type change, is refused with
-    <code>409</code>.
+    <strong>The owner may widen</strong> its message: add properties, add messages. A breaking
+    payload change, such as a removed property that was not deprecated or a changed type, is
+    refused with <code>409</code>.
   </li>
   <li>
-    <strong>A different Producer</strong> publishing the same channel and message name is accepted
-    only with a semantically identical payload schema; otherwise <code>409</code> naming the owner.
-    Align the schema or rename your message: one owner per message name.
+    <strong>A different Producer</strong> may publish the same channel and message name only with a payload schema that means the same: Sanshain compares the two schemas as parsed YAML, so formatting and key order do not count, but every property, type and description does. Otherwise it gets <code>409</code> naming the owner. Align
+    the schema or rename your message: one owner per message name.
   </li>
 </ul>
 <p>
-  Contracts are enforced on GA provides only; snapshots are never contract-checked. Requiring the
-  owner's snippet and <code>$ref</code>-ing it from your own spec keeps a consumer's copy aligned.
-  Sanshain reads 2.x <code>publish</code>/<code>subscribe</code> from the application's perspective
-  (<a href="sanshain-yaml.html#asyncapi-the-perspective-convention">the convention</a>); only
-  <code>publish</code>/<code>send</code> registers a contract.
+  Contracts are checked on GA provides only. A snapshot never registers or checks one, so one
+  developer's work in progress cannot block another Producer's release.
+</p>
+<p>
+  A Consumer keeps its copy of a message aligned with the owner's: its build fetches (requires) the owner's channel snippet from Sanshain into its source tree, at the exact version named in the <a href="sanshain-yaml.html#requires"><code>requires</code> section</a> of its <code>sanshain.yaml</code>, and its own spec <code>$ref</code>s that file instead of copying the schema.
+</p>
+<p>
+  Only the messages your service sends register a contract, for your service. In AsyncAPI 3.x those are the <code>send</code> operations. In 2.x put them under <code>publish</code>: Sanshain reads 2.x <code>publish</code> as "this service publishes", the reverse of the 2.x specification's own wording (<a href="sanshain-yaml.html#asyncapi-the-perspective-convention">why Sanshain reads it this way</a>).
 </p>
 
 <h3>Subscribe operations become consumer edges</h3>
 <p>
-  The mirror of publishing is subscribing. When a provided AsyncAPI document has
-  <code>subscribe</code> (2.x) or <code>receive</code> (3.x) operations, Sanshain harvests them on
-  every provide as version-less consumer edges, so a channel your own spec says you read needs no
-  hand-written require. Each
+  A channel your own spec says you read needs no hand-written require. When a provided AsyncAPI
+  document has <code>subscribe</code> (2.x) or <code>receive</code> (3.x) operations, Sanshain
+  turns each into an edge from your service to the channel's publisher in the dependency graph, an
+  edge without a version. This happens on every provide without a stream <code>tag</code>. Each
   <a href="../start/glossary.html#harvested-subscription">harvested subscription</a>:
 </p>
 <ul>
   <li>
-    <strong>resolves its provider</strong> through the channel's contract. Without a GA provider it
-    is recorded as unfulfilled and drawn as an edge to a dashed node <code>&lt;channel&gt; ?</code>.
+    <strong>finds its publisher</strong> through the channel's message contract. Without a GA
+    publisher it is recorded as unfulfilled and drawn as an edge to a dashed node
+    <code>&lt;channel&gt; ?</code>.
   </li>
   <li>
-    <strong>inherits the provide's stream</strong>: a trunk provide's subscriptions show in the main
-    view, a plain snapshot's only in the dev view.
+    <strong>follows the provide's stream</strong>: the subscriptions of a trunk provide (from the
+    default branch's CI) show in the main graph, those of any other provide only in the dev graph,
+    which shows all activity.
   </li>
   <li>
-    <strong>is validated as an expectation</strong>: reading fewer fields than the contract
-    guarantees is fine; expecting a property or a type the contract does not guarantee is drift. On
-    a GA provide drift is refused with <code>409</code> naming channel, message and property; on a
-    snapshot it is reported in the provide response's <code>harvested_subscriptions</code> as a
-    <code>drift</code> note.
+    <strong>is checked as an expectation</strong> of the Consumer's own document against the publisher's contract: reading fewer fields than the contract
+    guarantees is fine. Expecting a property or a type the contract does not guarantee is drift. On the Consumer's GA provide, drift is refused with <code>409</code> naming channel, message and property. On a
+    snapshot it is reported as a <code>drift</code> note in the provide answer's
+    <code>harvested_subscriptions</code>.
   </li>
 </ul>
 <p>
-  Dropping a <code>subscribe</code> from a later provide retracts its edge. A subscription is never
+  Dropping a <code>subscribe</code> from a later provide removes its edge. A subscription is never
   a pin and never registers a contract.
 </p>
 
@@ -499,13 +575,16 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   </thead>
   <tbody>
     <tr>
-      <td>Any change, new or same snapshot number</td>
+      <td>New snapshot number, or your own snapshot again</td>
       <td>snapshot</td>
       <td>accepted</td>
-      <td>
-        iterate; only the provider overwrites, audited; others get <strong>409</strong>
-        <code>snapshot_owned</code>
-      </td>
+      <td>iterate; every provide is audited</td>
+    </tr>
+    <tr>
+      <td>Someone else's snapshot number, different content</td>
+      <td>snapshot</td>
+      <td><strong>409</strong> <code>snapshot_owned</code></td>
+      <td>publish again as the number in the answer's <code>proposed_version</code></td>
     </tr>
     <tr>
       <td>Same GA number, identical content</td>
@@ -517,11 +596,11 @@ x-sanshain-upgrade: 1.11.0</code></pre>
       <td>Same GA number, different content</td>
       <td>GA</td>
       <td><strong>409</strong> <code>immutable_ga</code></td>
-      <td>republish as <code>proposed_version</code></td>
+      <td>publish again as the number in the answer's <code>proposed_version</code></td>
     </tr>
     <tr>
       <td>Breaking change without a major bump</td>
-      <td>GA</td>
+      <td>snapshot or GA</td>
       <td><strong>409</strong> <code>breaking_without_major</code></td>
       <td>republish as the proposed major</td>
     </tr>
@@ -539,7 +618,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
     </tr>
     <tr>
       <td>Removing a deprecated element</td>
-      <td>GA</td>
+      <td>snapshot or GA</td>
       <td>accepted, minor</td>
       <td>deprecate first, remove one GA later</td>
     </tr>
@@ -558,8 +637,8 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   </tbody>
 </table>
 <p>
-  The code in the third column is the <code>rule</code> of the <code>provide.rejected</code>
-  webhook event.
+  The code in the Result column is the <code>rule</code> of the <code>provide.rejected</code>
+  webhook event. A <code>409</code> of the four version rules (<code>snapshot_owned</code>, <code>immutable_ga</code>, <code>snapshot_on_ga</code>, <code>breaking_without_major</code>) carries it in its body as well; the other refusals carry only the error message.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

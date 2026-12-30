@@ -1,54 +1,90 @@
-<!-- page: title="MCP for AI assistants" track="developer" order=8 summary="Let an AI assistant query the catalog over the Model Context Protocol: the token, the endpoint, client configuration for Claude Code, Cursor and VS Code, the tools, setting a system up, reviewing a spec, and the limits." -->
+<!-- page: title="MCP for AI assistants" track="developer" order=8 summary="Let an AI assistant read the catalog over the Model Context Protocol: the token, the endpoint, client configuration for Claude Code, Cursor and VS Code, the tools, setting a system up, reviewing a spec, and the limits." -->
 <p class="lede">
-  <a href="../start/glossary.html#sanshain">Sanshain</a> exposes its catalog to AI assistants over
-  the <a href="https://modelcontextprotocol.io">Model Context Protocol</a>. An assistant with the
-  endpoint configured answers "who provides the orders API and who depends on it?", "where is the
-  endpoint that creates an invoice?", "what changed in <code>payments</code> between 2.3.0 and
-  2.4.0?" or "show me the spec of <code>inventory</code>" straight from the catalog, helps set a
-  system up with Sanshain and reviews a spec before it is provided. Read-only, and only the catalog:
-  never users, roles, settings, authentication, audit or observability data.
+  <a href="../start/glossary.html#sanshain">Sanshain</a> stores the API specifications of your
+  services and records which service calls which endpoint of another, at which version. This store
+  is its catalog. An AI assistant such as Claude Code, Cursor or GitHub Copilot can read the
+  catalog over the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> (MCP), the
+  open standard these assistants use to call tools on a server. With Sanshain configured, the
+  assistant answers questions like "who publishes the orders API and who depends on it?", "where is
+  the endpoint that creates an invoice?" or "what changed in <code>payments</code> between 2.3.0
+  and 2.4.0?" straight from the catalog. It can also help connect a new service to Sanshain and
+  check a spec before the service publishes it.
+</p>
+<p>
+  An assistant connected over MCP, the Model Context Protocol, can only read. Sanshain's catalog holds the API specifications that services publish and a record of which service calls which endpoint of another. No tool changes either. No tool answers users, roles, settings, the sign-in configuration, the audit
+  log or monitoring data.
 </p>
 
 <h2>In short</h2>
 <ul>
   <li><strong>Endpoint</strong>: <code>POST /mcp</code>, Streamable HTTP, stateless.</li>
   <li>
-    <strong>Auth</strong>: <code>Authorization: Bearer &lt;API token&gt;</code>. Sessions are
-    refused. Mint a <a href="../start/glossary.html#scope">read-only</a> token.
+    <strong>Auth</strong>: <code>Authorization: Bearer &lt;API token&gt;</code>. A browser session
+    is refused. Create a <a href="../start/glossary.html#scope">read-only</a> token for the
+    assistant.
   </li>
   <li>
-    <strong>Tools</strong>: <code>list_services</code>, <code>describe_service</code>,
-    <code>find_endpoint</code>, <code>get_spec</code>, <code>get_graph</code>,
-    <code>diff_versions</code>, <code>blame</code>, <code>endpoint_structure</code>; for setting a
-    system up <code>setup_guide</code> and <code>draft_sanshain_yaml</code>; before a provide
+    <strong>Tools</strong>: eleven. To read the catalog: <code>list_services</code>,
+    <code>describe_service</code>, <code>find_endpoint</code>, <code>get_spec</code>,
+    <code>get_graph</code>, <code>diff_versions</code>, <code>blame</code>,
+    <code>endpoint_structure</code>. To connect a system: <code>setup_guide</code>,
+    <code>draft_sanshain_yaml</code>. To check a spec before it is published:
     <code>review_spec</code>.
   </li>
   <li>
-    <strong>Limits</strong>: 60 tool calls per minute per token, 64 KiB per answer; larger answers
-    come back as a summary with a hint.
+    <strong>Limits</strong>: 60 tool calls per minute per token, 64 KiB per answer. A larger answer
+    comes back as a summary with a hint.
   </li>
   <li>
-    <strong>Off switch</strong>: <code>MCP_ENABLED=false</code> leaves <code>/mcp</code> unmounted.
+    <strong>Off switch</strong>: with <code>MCP_ENABLED=false</code> the service has no
+    <code>/mcp</code> route.
   </li>
 </ul>
 
 <h2>The token</h2>
 <p>
-  The endpoint authenticates with <a href="../start/glossary.html#api-token">API tokens</a>, the
-  same tokens CI uses, and nothing else. Create one on <code>/account.html</code> and tick
-  <strong>Read-only (for AI / MCP clients)</strong>: a <code>read_only</code> token can query
-  everything the tools answer but is refused on every route that changes the catalog (provide,
-  retire, require, catalog push), so a misdirected assistant cannot publish or pin anything. A
-  <code>full</code> token works too; prefer read-only unless the same token also drives a build. The
-  token list on the account page shows when an assistant last used its token.
+  The assistant signs its calls with an <a href="../start/glossary.html#api-token">API token</a>,
+  a secret string you create in Sanshain's web UI. It sends the token in the header
+  <code>Authorization: Bearer &lt;token&gt;</code>. Builds use the same kind of token. Being signed
+  in to the web UI in a browser does not count: <code>/mcp</code> refuses a browser session.
+</p>
+<p>
+  To create the assistant's token, open <code>/account.html</code> in Sanshain, tick
+  <strong>Read-only (for AI / MCP clients)</strong> and create the token.
+</p>
+<p>
+  While MCP is on, the account page shows the new read-only token ready to paste: the
+  <code>claude mcp add</code> line for Claude Code and the <code>.vscode/mcp.json</code> for VS
+  Code, with this instance's address and the token filled in.
+</p>
+<p>
+  A read-only token can call every MCP tool. It is refused with <code>403</code> on every call
+  that changes the catalog: publishing a spec (a provide), retiring an API, fetching endpoints for
+  a build (a require, which records the build's dependency) and pushing Backstage catalog
+  information. An assistant that calls the wrong thing therefore cannot publish or record
+  anything.
+</p>
+<p>
+  A <code>full</code> token also works on <code>/mcp</code>, but it lets the assistant's token
+  publish too. Keep the assistant's token read-only and give each build its own
+  <code>full</code> token.
+</p>
+<p>
+  The token list on the account page shows, for each token, when it was last used. So you can see
+  when an assistant last called Sanshain.
 </p>
 
 <h2>The endpoint</h2>
 <p>
-  <code>/mcp</code> speaks MCP's Streamable HTTP transport in stateless mode: every request carries
-  the token, no session is kept, and a restart loses nothing a client could notice. JSON-RPC
-  requests are <code>POST</code>ed with <code>Accept: application/json, text/event-stream</code>;
-  the route also answers <code>GET</code> and <code>DELETE</code> as the transport requires.
+  <code>/mcp</code> speaks the Streamable HTTP transport of MCP in stateless mode. Every request
+  carries the token, and the server keeps no session between requests. A restart of Sanshain
+  therefore loses nothing a client could notice.
+</p>
+<p>
+  A client sends each JSON-RPC request as <code>POST /mcp</code> with the header
+  <code>Accept: application/json, text/event-stream</code>. Without both media types the request
+  is refused with <code>406</code>. Sanshain answers with plain JSON. <code>GET</code> and
+  <code>DELETE</code> on <code>/mcp</code> answer <code>405</code>.
 </p>
 <table>
   <thead>
@@ -59,11 +95,22 @@
   </thead>
   <tbody>
     <tr>
-      <td>No <code>Authorization</code> header</td>
-      <td><code>401</code> with <code>WWW-Authenticate: Bearer</code></td>
+      <td>Sign-in mode Off (the operator switched the API off)</td>
+      <td><code>503</code></td>
     </tr>
     <tr>
-      <td>A session token, or an unknown or expired API token</td>
+      <td>No <code>Authorization</code> header</td>
+      <td>
+        <code>401</code> with <code>WWW-Authenticate: Bearer realm="sanshain"</code>, telling you to
+        create a token on the account page
+      </td>
+    </tr>
+    <tr>
+      <td>An <code>Authorization</code> header that does not start with <code>Bearer </code></td>
+      <td><code>401</code> with <code>error="invalid_request"</code></td>
+    </tr>
+    <tr>
+      <td>A browser session token, or an unknown or expired API token</td>
       <td>
         <code>401</code>:
         <em>unknown or expired API token (session tokens are not accepted here)</em>
@@ -71,7 +118,10 @@
     </tr>
     <tr>
       <td><code>MCP_ENABLED=false</code></td>
-      <td><code>404</code>: the route is not mounted</td>
+      <td>
+        No <code>/mcp</code> route: <code>405</code> for a <code>POST</code>, <code>404</code> for
+        a <code>GET</code>
+      </td>
     </tr>
     <tr>
       <td>Over the rate limit</td>
@@ -85,20 +135,28 @@
       <td>That tool's summary and a hint on how to narrow the question</td>
     </tr>
     <tr>
-      <td>Unknown service, version or endpoint</td>
+      <td>Unknown service, version, endpoint or tool</td>
       <td>A tool result with <code>isError: true</code> and a message naming it</td>
     </tr>
   </tbody>
 </table>
 <p>
-  <a href="../start/glossary.html#dev-mode">Developer mode</a> substitutes the dev user when no
-  header is sent, exactly as the API does. Local only.
+  A local test instance can run without sign-in: the <a href="../start/glossary.html#dev-mode">Dev sign-in mode</a>, which the operator must allow with <code>ALLOW_INSECURE_DEV_MODE=true</code>. There a request without an <code>Authorization</code> header runs as the built-in dev user, which may do everything, publishing specs included, not only read. The rest of the API does the same.
 </p>
 
 <h2>Client configuration</h2>
+<p>
+  Each assistant registers Sanshain as an MCP server with two things: the address
+  <code>https://&lt;host&gt;/mcp</code> and the header
+  <code>Authorization: Bearer &lt;token&gt;</code>. Replace <code>&lt;host&gt;</code> with your
+  Sanshain's address and <code>&lt;token&gt;</code> with the read-only token.
+</p>
 <p><strong>Claude Code</strong></p>
 <pre><code>claude mcp add --transport http sanshain https://&lt;host&gt;/mcp --header "Authorization: Bearer &lt;token&gt;"</code></pre>
-<p><strong>Any stdio-only client</strong>, through the <code>mcp-remote</code> bridge:</p>
+<p>
+  <strong>Any client that only starts local programs</strong> (stdio) reaches <code>/mcp</code>
+  through the <code>mcp-remote</code> bridge, which <code>npx</code> downloads and runs:
+</p>
 <pre><code>{
   "mcpServers": {
     "sanshain": {
@@ -117,8 +175,9 @@
   }
 }</code></pre>
 <p>
-  <strong>VS Code</strong> (<code>.vscode/mcp.json</code>) spells the top-level key
-  <code>servers</code> and the transport <code>"type": "http"</code>:
+  <strong>VS Code</strong> (<code>.vscode/mcp.json</code>) differs from Cursor in two places: the
+  top-level key is <code>servers</code>, and each server names its transport with
+  <code>"type": "http"</code>.
 </p>
 <pre><code>{
   "servers": {
@@ -130,20 +189,50 @@
   }
 }</code></pre>
 <p>
-  Keep the token out of files you commit; most clients read it from an environment variable (<code
+  Keep the token out of files you commit. Put it in the environment variable
+  <code>SANSHAIN_TOKEN</code> and write the variable in the file instead: <code
     >${env:SANSHAIN_TOKEN}</code
   >
-  in VS Code, <code>${SANSHAIN_TOKEN}</code> in Cursor).
+  in VS Code, <code>${SANSHAIN_TOKEN}</code> in Cursor.
 </p>
 
 <h2>The tools</h2>
 <p>
-  Every tool answers compact JSON stamped with the <code>scope</code> (and <code>at</code>) it was
-  computed for. Scopes are the reports': <code>dev</code> (default) is everything ever provided or
-  required, <code>main</code> is what trunk builds currently pin, and a
-  <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a> name is a release cut;
-  <code>main</code> and branches take an <code>at</code> instant on <code>get_graph</code>. Unknown
-  names are refused with a message, never with a transport error.
+  Sanshain offers eleven tools, and all of them answer compact JSON. Eight read what Sanshain stores, the published API specifications and which service calls which endpoint; the next table lists them by name. Two help connect a system (<a href="#setting-a-system-up"
+    >Setting a system up</a
+  >). One checks a spec before it is published (<a href="#reviewing-a-spec">Reviewing a spec</a>).
+</p>
+<p>
+  The answers speak of two roles. A <a href="../start/glossary.html#producer">Producer</a> is a
+  service that publishes its API specification to Sanshain. A
+  <a href="../start/glossary.html#consumer">Consumer</a> is a service that calls endpoints of a
+  Producer and has recorded which ones, at which exact version (its
+  <a href="../start/glossary.html#pin">pin</a>). One service is often both.
+</p>
+<p>
+  <code>list_services</code>, <code>describe_service</code> and <code>get_graph</code> take a
+  <code>scope</code>, which picture of the dependencies to read, and repeat it in the answer:
+</p>
+<ul>
+  <li>
+    <code>dev</code> (the default): what every build recorded, feature builds included, for the last
+    <code>dependency_max_age_days</code> days (30 by default);
+  </li>
+  <li>
+    <code>main</code>: the exact versions (pins) that the CI builds of each service's default branch (its
+    <a href="../start/glossary.html#trunk">trunk</a>) currently use, the picture of production;
+  </li>
+  <li>
+    the name of a <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>: a copy of
+    <code>main</code> taken for a release and kept in Sanshain (not a git branch).
+  </li>
+</ul>
+<p>
+  <code>get_graph</code>, the tool that answers which service calls which, also takes <code>at</code>, an RFC 3339 instant, and then shows <code>main</code> or a sanshain-branch (a named copy of <code>main</code> that a releaser takes in Sanshain for a release) as it was at that moment. <code>dev</code> keeps no
+  history, so <code>dev</code> with <code>at</code> is refused.
+</p>
+<p>
+  The other read tools, <code>find_endpoint</code>, <code>get_spec</code>, <code>diff_versions</code>, <code>blame</code> and <code>endpoint_structure</code>, take no <code>scope</code>: they read the published specifications as they are now, and the choice between <code>dev</code>, <code>main</code> and a sanshain-branch does not apply to them. Their answer still says <code>"scope": "dev"</code>; it means nothing there.
 </p>
 <table>
   <thead>
@@ -158,19 +247,22 @@
       <td><code>list_services</code></td>
       <td><code>scope?</code></td>
       <td>
-        Producers (domain, icon, API types, version line per type, endpoint and consumer counts,
-        <code>unrequired</code>) and Consumers (what they require).
-        <em>Which services are in production?</em>
+        Every Producer (domain, icon, API types, its versions per API type with stability and when
+        each was last published, endpoint count, how many Consumers require it,
+        <code>unrequired</code> when none does) and every Consumer (how many endpoints it requires,
+        from which Producers). <em>Which services are in production?</em>
       </td>
     </tr>
     <tr>
       <td><code>describe_service</code></td>
       <td><code>name</code>, <code>scope?</code></td>
       <td>
-        One service: version lines (with <code>last_provided_at</code>, <code>superseded</code>,
-        <code>origin</code>), endpoints of the latest version per line with their one-line
-        <code>summary</code> from the spec, its consumers and what they pin, what it requires, its
-        periphery and who shares it, and its <code>context</code> from catalog-info, tags included.
+        One service: its versions (with <code>last_provided_at</code>, <code>superseded</code>,
+        <code>origin</code>, <code>annotations</code>), the endpoints of the latest version per API
+        type with their one-line <code>summary</code> from the spec, its Consumers and what they
+        pin, what it requires, its periphery (the databases, queues and buckets from its Backstage
+        catalog-info) and who shares it, its <code>context</code> from catalog-info (owner,
+        description, repository, links, tags) and its <code>annotations</code>.
         <em>Who owns <code>orders</code>, and where is its code?</em>
       </td>
     </tr>
@@ -181,8 +273,9 @@
       </td>
       <td>
         Endpoints across all Producers whose path, channel or method name contains
-        <code>query</code> (case-insensitive, <code>*</code> wildcard), latest versions by default,
-        each with its one-line <code>summary</code> from the spec and the consumer count.
+        <code>query</code> (case-insensitive, <code>*</code> wildcard), in the latest versions by
+        default. Each hit with its Producer, version, stability, deprecation, one-line
+        <code>summary</code> from the spec and how many Consumers pin it.
         <em>Where is the endpoint that cancels an order, and what does it do?</em>
       </td>
     </tr>
@@ -193,8 +286,8 @@
         <code>method?</code>, <code>offset?</code>, <code>limit?</code>
       </td>
       <td>
-        The stored document (latest version when <code>version</code> is omitted) or one endpoint's
-        snippet, paged by line with <code>offset</code>/<code>limit</code> and
+        The stored document (the latest version when <code>version</code> is omitted) or one
+        endpoint's part of it, paged by line with <code>offset</code>/<code>limit</code> and
         <code>next_offset</code>. <em>Show me the request body of <code>POST /orders</code>.</em>
       </td>
     </tr>
@@ -206,9 +299,10 @@
       </td>
       <td>
         Nodes (<code>producer</code>, <code>consumer</code>, <code>both</code>,
-        <code>missing</code>, <code>resource</code>) and edges (api_type, method, path, version,
-        stability, <code>outdated</code>, <code>superseded</code>, <code>harvested</code>,
-        <code>peripheral</code>). <em>What did the release graph look like on the 1st?</em>
+        <code>missing</code>, <code>resource</code>) and edges from Consumer to Producer (api_type,
+        method, path, version, stability, <code>outdated</code>, <code>superseded</code>,
+        <code>harvested</code>, <code>peripheral</code>).
+        <em>What did the release graph look like on the 1st?</em>
       </td>
     </tr>
     <tr>
@@ -218,9 +312,10 @@
         <code>ignore_whitespace?</code>, <code>path?</code>, <code>method?</code>
       </td>
       <td>
-        The unified diff (the UI's engine), the added and removed line counts and the origin of both
-        versions (<code>from_origin</code>, <code>to_origin</code>: build, change, tickets, note).
-        <em>What changed between 2.3.0 and 2.4.0 of <code>payments</code>, and why?</em>
+        The unified diff (the same as the web UI's), the added and removed line counts and the
+        origin of both versions (<code>from_origin</code>, <code>to_origin</code>: build, change,
+        tickets, note). <em>What changed between 2.3.0 and 2.4.0 of <code>payments</code>, and
+        why?</em>
       </td>
     </tr>
     <tr>
@@ -230,8 +325,8 @@
         <code>method?</code>
       </td>
       <td>
-        Blocks of lines with the version that last changed them, who provided it, when, and its
-        origin. <em>Since when has this field been required, and which change made it so?</em>
+        Blocks of lines, each with the version that last changed them, who published that version
+        and when. <em>Since when has this field been required?</em>
       </td>
     </tr>
     <tr>
@@ -243,9 +338,11 @@
       <td>
         One OpenAPI or AsyncAPI endpoint as the viewer's
         <a href="web-ui.html#the-structure-view">structure tree</a>: parameters, request body,
-        responses or messages, every <code>$ref</code> inlined, each node with type, flags,
-        description, values and <code>changed_in</code> (with <code>inside</code> for a newer change
-        below). <code>with_examples</code> adds a JSON <code>example</code> per body.
+        responses or messages, every <code>$ref</code> inlined. Each node has name, type,
+        description, <code>required</code>, <code>default</code>, <code>enum</code>, constraints,
+        example and <code>changed_in</code>, the version that last changed it
+        (<code>inside</code> when something below it changed later). <code>with_examples</code>
+        adds a JSON <code>example</code> per body.
         <em>What does <code>POST /orders</code> need, and since when is <code>currency</code> in
         it?</em>
       </td>
@@ -253,18 +350,40 @@
   </tbody>
 </table>
 <p>
-  <code>api_type</code> is <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>;
-  versions are <code>MAJOR.MINOR.PATCH</code>; <code>path</code> and <code>method</code> always go
-  together. Every schema refuses unknown parameters.
+  <code>api_type</code> is <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>.
+  Versions are written <code>MAJOR.MINOR.PATCH</code>, for example <code>2.4.0</code>.
+</p>
+<p>
+  <code>path</code> and <code>method</code> together name one endpoint, for example
+  <code>/orders</code> and <code>POST</code>. Give both, or neither for the whole document. One
+  without the other is refused.
+</p>
+<p>
+  A tool refuses a parameter it does not know. It also refuses an unknown service, version or
+  endpoint. Both refusals come back as a tool result with a message, never as a transport error.
 </p>
 
 <h3>Setting a system up</h3>
 <p>
-  An assistant connecting a system to Sanshain asks <code>setup_guide</code> how, looks up the
-  Producers and pins with the tools above, then asks <code>draft_sanshain_yaml</code> for the file
-  and writes the files itself (<code>sanshain.yaml</code>, the build file,
-  <code>~/.m2/settings.xml</code>). No tool changes anything: minting the build's token and the
-  first provide stay the user's steps.
+  Two tools help an assistant connect a system to Sanshain. <code>setup_guide</code> tells how for
+  the system's build tool and CI. <code>draft_sanshain_yaml</code> writes the system's
+  <code>sanshain.yaml</code>, the file in the project that tells the Sanshain client of the build
+  which specs to publish and which endpoints to fetch.
+</p>
+<ol>
+  <li>The assistant asks <code>setup_guide</code> for the system's role, build tool and CI.</li>
+  <li>
+    It looks up the Producers the system calls (the services that publish the specs it needs) and their versions with <code>list_services</code>,
+    <code>describe_service</code> and <code>find_endpoint</code>.
+  </li>
+  <li>It asks <code>draft_sanshain_yaml</code> for the file, with those names and versions.</li>
+  <li>
+    It writes the files itself: <code>sanshain.yaml</code>, the build file and, for Maven,
+    <code>~/.m2/settings.xml</code>.
+  </li>
+</ol>
+<p>
+  Neither tool changes anything in Sanshain. Two steps stay with you: creating the token the build publishes with (next paragraph) and running the build's first publish.
 </p>
 <table>
   <thead>
@@ -281,11 +400,11 @@
       <td>
         Structured facts for one system: the <a href="clients.html">client</a> (name, version,
         repository, install line, the build-file snippet such as the Maven
-        <code>&lt;plugin&gt;</code>, the service versions its features need), the command lines per
-        purpose and when to run each, the build's token (<code>full</code>, where to mint it, where
-        it goes locally and in CI, the releaser role for GA), the environment variables, with
-        <code>ci</code> the secret and variable names, the runner variables the origin is read from
-        and for GitHub Actions the steps, and a <code>sanshain.yaml</code> skeleton with the
+        <code>&lt;plugin&gt;</code>, the Sanshain versions its features need), the command lines per
+        purpose and when to run each, the build's token (<code>full</code>, where to create it,
+        where it goes locally and in CI, the releaser role for GA), the environment variables, with
+        <code>ci</code> the secret and variable names, the CI variables the origin is read from and
+        for GitHub Actions the steps, and a <code>sanshain.yaml</code> skeleton with the
         placeholder values to replace. <code>role</code> is <code>producer</code>,
         <code>consumer</code> or <code>both</code>; <code>build_tool</code> <code>maven</code>,
         <code>cargo</code>, <code>go</code>, <code>npm</code> or <code>conan</code>; <code>ci</code>
@@ -307,94 +426,127 @@
         The <a href="sanshain-yaml.html"><code>sanshain.yaml</code></a> as <code>content</code>,
         defaults left out and without <code>sanshainUrl</code>; the <code>instance</code> address;
         the <code>environment</code> the build needs (<code>SANSHAIN_URL</code>,
-        <code>SANSHAIN_TOKEN</code> and where to mint it); with <code>auto_ga</code> what it takes
-        (the releaser role, a declared stream), with <code>annotations</code> the service version
-        and how placeholders are filled. A pin that is not an exact <code>MAJOR.MINOR.PATCH</code>,
-        a require without endpoints, <code>format</code> outside AsyncAPI or an annotation out of
-        bounds is refused with a message.
+        <code>SANSHAIN_TOKEN</code> and where to create it); with <code>auto_ga</code> what it
+        takes (the releaser role, a declared stream), with <code>annotations</code> the Sanshain
+        version they need and how placeholders are filled. Refused with a message: an empty name,
+        file or path, a version that is not an exact <code>MAJOR.MINOR.PATCH</code>, a require
+        without endpoints, <code>format</code> outside AsyncAPI, an annotation out of bounds.
       </td>
     </tr>
   </tbody>
 </table>
 <p>
-  The build needs its own <code>full</code> token, minted on <code>/account.html</code>; the
-  assistant's MCP token stays read-only, and CI keeps its service-account token. Every setup answer
-  names the instance as <code>{url, derived}</code>: <code>PUBLIC_BASE_URL</code> when the operator
-  set it (<code>derived: false</code>), otherwise the address the request reached, from
-  <code>X-Forwarded-Proto</code> and <code>X-Forwarded-Host</code> (the first entry of each) or the
-  <code>Host</code> header (<code>derived: true</code>). A derived address is what a proxy passed
-  on, so behind a proxy that rewrites it, set <code>PUBLIC_BASE_URL</code>.
+  Three tokens, three jobs. The build needs its own token of scope <code>full</code>, the scope that may publish, created on <code>/account.html</code>. The assistant's MCP token stays read-only. CI uses the token of a
+  service account, kept as a CI secret.
+</p>
+<p>
+  Every setup answer names this Sanshain's address as <code>instance</code>
+  <code>{url, derived}</code>. When the operator set <code>PUBLIC_BASE_URL</code>, the address is
+  that value and <code>derived</code> is <code>false</code>.
+</p>
+<p>
+  Without <code>PUBLIC_BASE_URL</code>, Sanshain takes the address from the request and sets
+  <code>derived: true</code>. The scheme is <code>https</code> when
+  <code>X-Forwarded-Proto</code> says so, else <code>http</code>. The host is
+  <code>X-Forwarded-Host</code>, else the <code>Host</code> header, the first entry of each.
+</p>
+<p>
+  Behind a proxy that rewrites these headers, the address taken from the request is wrong. There, set <code>PUBLIC_BASE_URL</code> to the address the builds reach Sanshain at.
 </p>
 
 <h3 id="reviewing-a-spec">Reviewing a spec</h3>
 <p>
-  <code>review_spec</code> takes <code>service</code>, <code>api_type</code>, the whole spec text as
-  <code>content</code> and <code>stability?</code> (<code>ga</code> by default, or
-  <code>snapshot</code>). It runs what a <a href="api-lifecycle.html">provide</a> would, as a dry
-  run against the stored version line of <code>service</code>, and stores, audits and sends nothing.
-  It needs no releaser role: it answers what the line says, the build's own provide still needs the
-  role to release. Snapshot ownership is checked for the user of the MCP token.
+  <code>review_spec</code> checks a spec before a build publishes it. It runs every check of a
+  publish as a dry run (Sanshain calls a publish a <a href="api-lifecycle.html">provide</a>) against the versions Sanshain
+  already stores for that service. It stores nothing, writes no audit entry and sends no
+  notification.
 </p>
+<p>
+  It takes <code>service</code>, <code>api_type</code>, the whole spec text as
+  <code>content</code>, and <code>stability?</code>: <code>ga</code> (the default) for a released
+  version that never changes, or <code>snapshot</code> for a version that may still be overwritten.
+</p>
+<p>
+  <code>review_spec</code> needs no releaser role, the role that may publish GA versions, even when
+  it checks a GA. The build's real GA publish still needs that role.
+</p>
+<p>
+  A snapshot, the version that may still be overwritten, may only be overwritten by the user who last published it. <code>review_spec</code>
+  checks this for the user the assistant's token belongs to, and reports <code>snapshot_owned</code> when
+  someone else published the snapshot.
+</p>
+<p>The answer has four parts:</p>
 <ul>
   <li>
     <code>validation</code>: whether the text parses, the version read from it, the content hash
-    after normalization and the endpoints it splits into, or the <code>error</code> a provide would
-    answer <code>400</code> with.
+    after normalization and the endpoints it splits into. Or the <code>error</code> a publish
+    would be refused with (<code>400</code>).
   </li>
   <li>
     <code>version_rules</code> (absent when the text is invalid): <code>accepted</code>, or the
     refusing <code>rule</code> (<code>immutable_ga</code>, <code>snapshot_on_ga</code>,
     <code>snapshot_owned</code>, <code>breaking_without_major</code>,
     <code>message_contract_conflict</code>) with its <code>message</code> and
-    <code>proposed_version</code>; <code>unchanged</code> when the bytes are the version's already,
-    <code>promoted</code> for a snapshot released in place, the endpoint <code>changes</code>, the
-    <code>requires_role</code> of a GA provide, and the <code>line</code>: how many versions it has,
-    the <code>existing</code> entry under this number and the <code>previous_ga</code>.
+    <code>proposed_version</code>; <code>unchanged</code> when the stored version has these bytes
+    already, <code>promoted</code> for a snapshot released as GA in place, the endpoint
+    <code>changes</code>, the AsyncAPI <code>harvested_subscriptions</code>, the
+    <code>requires_role</code> of a GA publish, and the <code>line</code>: how many versions the
+    service has for this API type, the <code>existing</code> entry under this number and the
+    <code>previous_ga</code>.
   </li>
   <li>
     <code>compatibility</code> (since 2.22.0, absent when the text is invalid): the
-    <a href="api-lifecycle.html#compatibility-report">compatibility report</a> of the document, the
-    same answer as <code>POST /compatibility-report</code>: the GA it is compared against, the
-    <code>impact</code>, the <code>explanation</code> of the proposal, every change that breaks a
-    Consumer in <code>breaks</code> and, for OpenAPI on a refusal, the
+    <a href="api-lifecycle.html#compatibility-report">compatibility report</a> of the document,
+    the same report <code>POST /compatibility-report</code> answers: the GA it is compared
+    against, the <code>impact</code>, the <code>explanation</code> of the proposed version, every
+    change that breaks a Consumer in <code>breaks</code> and, for OpenAPI on a refusal, the
     <a href="api-lifecycle.html#keep-the-endpoint">proposals</a> that keep each broken operation.
-    An answer over the size limit carries the number of breaks and proposals instead.
   </li>
   <li>
-    <code>findings</code>, only those that matter in Sanshain, each with a <code>code</code>, a
+    <code>findings</code>: the problems that matter in Sanshain, each with a <code>code</code>, a
     <code>message</code> and the endpoint (<code>method</code>, <code>path</code>) or the
-    <code>location</code>:
-    <ul>
-      <li>
-        <code>missing_version_marker</code>: a proto without <code>// sanshain-version:</code>;
-      </li>
-      <li>
-        <code>absolute_server_url</code>: a top-level server naming a host, copied into every
-        Consumer's snippet (a relative URL or server variables are portable);
-      </li>
-      <li>
-        <code>unnamed_message</code>: an AsyncAPI message with neither name nor title, so no message
-        contract is shared and no subscription harvested;
-      </li>
-      <li>
-        <code>removed_without_deprecation</code>: an endpoint of the previous GA that is gone and
-        was not marked deprecated there, also under a major bump;
-      </li>
-      <li>
-        <code>missing_summary</code>: an endpoint without a summary or description, which the
-        endpoint lists and the MCP answers show;
-      </li>
-      <li>
-        <code>replacement_not_deprecated</code> (2.20.0): an operation naming its replacement with
-        <code>x-sanshain-replaced-by</code> without being deprecated, so no Consumer is moved.
-      </li>
-    </ul>
+    <code>location</code>. The codes are listed below.
   </li>
 </ul>
-<p>No style linting: a spec without findings can still be a poor one.</p>
+<p>The finding codes:</p>
+<ul>
+  <li>
+    <code>missing_version_marker</code>: a proto without the
+    <code>// sanshain-version:</code> comment, so every publish of it is refused;
+  </li>
+  <li>
+    <code>absolute_server_url</code>: a top-level OpenAPI or AsyncAPI server naming a host. It is
+    copied into the part every Consumer fetches and points them all at this one deployment. A
+    relative URL or server variables avoid it;
+  </li>
+  <li>
+    <code>unnamed_message</code>: an AsyncAPI message with neither name nor title. No message
+    contract is shared for it, and no subscription is recorded for it;
+  </li>
+  <li>
+    <code>removed_without_deprecation</code>: an endpoint of the previous GA that is gone and was
+    not marked deprecated there, also when the major version goes up;
+  </li>
+  <li>
+    <code>missing_summary</code>: an endpoint without a summary or description, which the web UI's
+    endpoint lists and the MCP answers would show;
+  </li>
+  <li>
+    <code>replacement_not_deprecated</code> (OpenAPI, since 2.20.0): an operation that names its
+    replacement with <code>x-sanshain-replaced-by</code> but is not deprecated, so no Consumer is
+    moved to the replacement.
+  </li>
+</ul>
+<p>
+  <code>review_spec</code> does no style linting. A spec without findings can still be a poor one.
+</p>
 
 <h3>Over-budget answers</h3>
-<p>An answer above <code>MCP_MAX_RESULT_BYTES</code> is never truncated silently:</p>
+<p>
+  An answer larger than <code>MCP_MAX_RESULT_BYTES</code> (64 KiB by default) is never cut off
+  silently. The tool answers a smaller summary instead, with a hint on how to ask more narrowly.
+  Each tool's summary:
+</p>
 <ul>
   <li>
     <code>get_spec</code> answers
@@ -408,8 +560,8 @@
     narrow with <code>service</code> or <code>api_type</code>;
   </li>
   <li>
-    <code>diff_versions</code> answers the added and removed counts with a hint to narrow with
-    <code>path</code> and <code>method</code>;
+    <code>diff_versions</code> answers the added and removed counts and both origins, with a hint
+    to narrow with <code>path</code> and <code>method</code>;
   </li>
   <li>
     <code>blame</code> answers the blocks without their lines (<code>line_count</code> instead);
@@ -424,7 +576,7 @@
   </li>
   <li>
     <code>setup_guide</code> answers the client's name and install line and the commands, with a
-    hint;
+    hint to ask again without <code>ci</code>;
   </li>
   <li>
     <code>draft_sanshain_yaml</code> answers the file's size and entry counts with a hint to draft
@@ -450,13 +602,16 @@
     <tr>
       <td><code>MCP_ENABLED</code></td>
       <td><code>true</code></td>
-      <td>Mount <code>/mcp</code>. <code>false</code> leaves it unmounted (404).</td>
+      <td>
+        Mount <code>/mcp</code>. With <code>false</code> there is no route (a <code>POST</code>
+        gets <code>405</code>, a <code>GET</code> <code>404</code>).
+      </td>
     </tr>
     <tr>
       <td><code>MCP_CALLS_PER_MINUTE</code></td>
       <td><code>60</code></td>
       <td>
-        Tool calls per minute per API token: a token bucket, a burst of 60, refilled continuously.
+        Tool calls per minute per API token: a token bucket, the burst is as large as the value, and the bucket refills continuously.
         Must be greater than 0.
       </td>
     </tr>
@@ -471,28 +626,32 @@
   </tbody>
 </table>
 <p>
-  <code>initialize</code> and <code>tools/list</code> do not count against the rate limit; only tool
-  calls do. The HTTP body limit (<code>MAX_SPEC_BODY_BYTES</code>) applies to requests as everywhere
-  else. Two Prometheus counters on <code>/metrics</code> describe the traffic:
-  <code>sanshain_mcp_tool_calls_total{tool, outcome}</code> with <code>outcome</code> one of
-  <code>ok</code>, <code>error</code>, <code>rate_limited</code>, <code>over_budget</code>, and
-  <code>sanshain_mcp_result_bytes_total{tool}</code>.
+  Only tool calls count against the rate limit. The protocol's own requests,
+  <code>initialize</code> and <code>tools/list</code>, do not.
+</p>
+<p>
+  The size of a request body is limited by <code>MAX_SPEC_BODY_BYTES</code>, as on every other
+  route.
+</p>
+<p>
+  Two Prometheus counters on <code>/metrics</code> show the MCP traffic.
+  <code>sanshain_mcp_tool_calls_total{tool, outcome}</code> counts calls per tool, with
+  <code>outcome</code> one of <code>ok</code>, <code>error</code>, <code>rate_limited</code>,
+  <code>over_budget</code>. <code>sanshain_mcp_result_bytes_total{tool}</code> counts the bytes
+  answered per tool.
 </p>
 
 <h2>Security notes</h2>
 <ul>
   <li>
-    Only API tokens are accepted, so there is no ambient credential a browser could ride; the
-    endpoint is outside CSRF protection for that reason.
+    <code>/mcp</code> needs no CSRF token. It accepts only API tokens, never a browser cookie, so a
+    foreign web page has no credential of yours to send along.
   </li>
   <li>
-    <code>Host</code>-header validation is disabled on the transport: Sanshain is reached under
-    whatever name the deployment gave it, and the bearer token, not the <code>Host</code> header,
-    keeps a DNS-rebinding attacker out.
-  </li>
-  <li>
-    A token's <code>last_used_at</code> on the account page shows when an assistant last used it.
+    <code>/mcp</code> does not check the <code>Host</code> header. Sanshain is reached under
+    whatever name the deployment gave it. The bearer token, not the <code>Host</code> header, keeps
+    an attacker out who points a DNS name of their own at your Sanshain (DNS rebinding).
   </li>
 </ul>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

@@ -1,39 +1,94 @@
 <!-- page: title="Administration" track="operator" order=5 summary="The admin page and its routes: Producers, versions and their dependents, Consumers, sanshain-branches, retention and cleanup of snapshots, dependencies, trunk data and credentials, the settings, the audit log, and the destructive resets of the Danger Zone." -->
 <p class="lede">
-  The day-to-day of running an instance: what an administrator sees on <code>/admin.html</code>, the
-  exceptions that need a hand (deleting a version, a Producer, a branch), what expires on its own
-  and when, and the resets that wipe things. Users, roles and authentication have their own
-  chapters.
+  Sanshain stores the API specs your company's services publish and hands each service the parts of
+  other services' specs it calls. Most of what it stores manages itself. This page is the rest: the
+  admin page <code>/admin.html</code>, the deletes and retirements only an administrator does, what
+  expires on its own and when, the audit log, and the resets that wipe data. Users, roles and
+  sign-in have their own chapters.
 </p>
 
 <h2>The admin page</h2>
 <p>
-  <code>/admin.html</code> has three tabs. <strong>Sign-in</strong> holds the authentication mode,
-  the LDAP and OIDC forms, Detailed sign-in errors, Registration and Auto-acknowledge;
-  <strong>Users</strong> holds the users, groups and maintainers; <strong>General</strong> holds
-  everything else. The open tab is in the address (<code>/admin.html#users</code>), so it can be
-  linked, and the browser opens the tab it showed last. A tab whose permissions the caller lacks
-  entirely is greyed out, and its tooltip names them (<code>manage_auth_config</code> or
-  <code>manage_settings</code> for Sign-in, <code>manage_users</code> or
-  <code>manage_roles</code> for Users).
+  <code>/admin.html</code> opens for a person signed in on the web page who holds at least one
+  administrative permission or maintains at least one Producer. A maintainer is an account put in
+  charge of some Producers by an administrator. Anyone else sees "Access Denied".
+</p>
+<p>The page has three tabs:</p>
+<ul>
+  <li>
+    <strong>General</strong>: the stored data and its upkeep: Producers, Consumers,
+    sanshain-branches, retention, webhooks, the cache, the database and the Danger Zone.
+  </li>
+  <li>
+    <strong>Sign-in</strong>: the authentication mode with the LDAP and OIDC forms, Detailed sign-in
+    errors, Registration, Auto-acknowledge new users, and the Secret Key.
+  </li>
+  <li><strong>Users</strong>: the users, Gravatar pictures, the groups and the maintainers.</li>
+</ul>
+<p>
+  The open tab stands in the address, such as <code>/admin.html#users</code>, so you can link to it.
+  Without one in the address, the browser opens the tab it showed last.
 </p>
 <p>
-  <code>/admin.html</code> needs a signed-in session. A control the caller may not use is greyed
-  out, never hidden, and its tooltip names the permission it needs (a maintainer grant on the
-  Producer counts for that Producer's buttons); the same holds on the Producer page and the graph.
-  Settings everybody may know (auto-acknowledge, the cleanup ages, the cache size and the ticket
-  template) show their real value to everyone signed in, from
-  <code>GET /admin/instance-settings</code>; the authentication configuration, the webhook
-  allow-list, the database URL, users, groups and maintainers show "Visible to holders of the …
-  permission" to whoever lacks it, and the page does not ask for them. Roles and permissions are
-  described in <a href="roles.html">Roles and permissions</a>, and every route behind it is in the
-  generated <a href="../reference/maintenance.html">Maintenance API</a> with its guard. General, top
-  to bottom: In-Memory Cache, Database Configuration, Sanshain-Branches, Webhooks, Trunk Data TTL,
-  Snapshot Cleanup, First Day of the Week, Ticket Links, Branch Names, Dependency Cleanup, Provide a Spec for a Producer, Producers,
-  Consumers, Danger Zone; Sign-in: Authentication; Users: Users, Groups, Maintainers. Administrative
-  routes accept session tokens only, so a script that administers logs in first (<code
-    >POST /auth/login</code
-  >); the one exception is the backup download, which takes a <code>full</code> API token.
+  A tab is greyed out when you hold none of the permissions it needs. Its tooltip names them:
+  <code>manage_auth_config</code> or <code>manage_settings</code> for Sign-in,
+  <code>manage_users</code> or <code>manage_roles</code> for Users.
+</p>
+<p>
+  A button or field you may not use is greyed out, and its tooltip names the permission it needs. A
+  maintainer, an account an administrator put in charge of some Producers (the services that publish
+  their API specs here), may use the buttons that act on those Producers without holding the permission, here and on the Producer page and the graph page. Every other greyed-out control stays closed to them.
+</p>
+<p>
+  Two sections are hidden instead of greyed out. <strong>Webhooks</strong> shows only with
+  <code>manage_settings</code>. <strong><span data-no-term>Provide</span> a Spec for a Producer</strong> shows only with
+  <code>manage_producers</code>.
+</p>
+<p>
+  Settings that are harmless to know show their real value to everyone signed in: Auto-acknowledge new users (whether a new account may sign in before an administrator approves it), Registration, Gravatar, the three cleanup ages (how long unused data is kept, see <a href="#retention-and-cleanup">Retention and cleanup</a>), the ticket URL template, the branch naming
+  patterns and the cache figures. The page reads them from <code>GET /admin/instance-settings</code>.
+</p>
+<p>
+  Protected content shows "Visible to holders of the … permission" to a person who lacks the
+  permission, and the page does not load it. That covers the database URL
+  (<code>manage_settings</code>), the authentication configuration (<code>manage_auth_config</code>),
+  the users (<code>manage_users</code>), and the groups and the maintainers (<code>manage_roles</code>). A maintainer is an account put in charge of some Producers; a Producer is a service that publishes its API spec here.
+</p>
+<p>The General tab holds these sections, top to bottom:</p>
+<ol>
+  <li>In-Memory Cache</li>
+  <li>Database Configuration</li>
+  <li>Sanshain-Branches</li>
+  <li>Webhooks</li>
+  <li>Trunk Data TTL</li>
+  <li>Snapshot Cleanup</li>
+  <li>Patch Versions</li>
+  <li>First Day of the Week</li>
+  <li>Ticket Links</li>
+  <li>Branch Names</li>
+  <li>Dependency Cleanup</li>
+  <li>Provide a Spec for a Producer</li>
+  <li>Producers</li>
+  <li>Consumers</li>
+  <li>Danger Zone</li>
+</ol>
+<p>
+  The administrative routes under <code>/admin/</code> accept only a sign-in session, never an API
+  token: an API token there is answered <code>401</code>. A script that administers signs in first
+  with <code>POST /auth/login</code> and the body <code>{"username","password"}</code>, which
+  answers <code>{"token"}</code>. It sends that session token on every administrative call as the
+  header <code>Authorization: Bearer &lt;token&gt;</code>.
+</p>
+<p>
+  The one exception is the SQLite backup download, <code>GET /admin/backup/sqlite</code>. It also
+  takes an API token of scope <code>full</code> (an API token has scope <code>full</code> or
+  <code>read_only</code>; a <code>read_only</code> one is refused here) whose owner holds
+  <code>run_destructive_operations</code>, so a scheduled backup job can call it.
+</p>
+<p>
+  <a href="roles.html">Roles and permissions</a> describes every permission and role. The generated
+  <a href="../reference/maintenance.html">Maintenance API</a> lists every administrative route with
+  the permission it needs.
 </p>
 <figure class="screenshot">
   <img
@@ -44,17 +99,23 @@
   <figcaption>The top of the admin page on SQLite, with the snapshot button.</figcaption>
 </figure>
 <p>
-  Everything an administrator changes lands in the audit log with the acting user, see
-  <a href="#the-audit-log">below</a>.
+  Every change an administrator makes writes an entry to the audit log, with the acting user. The
+  entries are described <a href="#the-audit-log">below</a>.
 </p>
 
 <h2>Producers and versions</h2>
 <p>
-  The unit of administration is the <a href="../start/glossary.html#version-line">version line</a>.
-  Versions manage themselves for the most part (GA is immutable and never age-culled,
-  <a href="../start/glossary.html#snapshot">snapshots</a> expire when unused), so administration is
-  the exceptions. The <strong>Producers</strong> section lists every Producer that has provided at
-  least once with its version lines; <code>/producers.html</code> is the richer view for browsing.
+  A Producer publishes its API spec in versions, and each version is in one of two states.
+  A <a href="../start/glossary.html#snapshot">snapshot</a> is a draft: the Producer's build may
+  still overwrite it. A GA (general availability) version is final and never changes. The versions one Producer published for one API type form
+  its <a href="../start/glossary.html#version-line">version line</a>.
+</p>
+<p>
+  Most versions need no administrator. A GA version, the final kind, never expires. A snapshot, the draft kind a build may still overwrite, is removed on its own when no build has used it for a while (see <a href="#retention-and-cleanup">Retention and
+  cleanup</a>).
+</p>
+<p>
+  The <strong>Producers</strong> section lists every Producer, a service that publishes its API spec here, that has published at least once. With each it shows its version lines. A Producer can publish up to three API types, OpenAPI, AsyncAPI and gRPC, and the version line of one type is the list of the versions it published of that type, in order. <code>/producers.html</code> is the fuller view for browsing them. The table below lists the routes behind the section.
 </p>
 <table>
   <thead>
@@ -78,17 +139,20 @@
     <tr>
       <td><code>GET /admin/producers/{name}/versions/{api_type}/{version}/dependents</code></td>
       <td>any signed-in caller</td>
-      <td>The Consumers pinned to the version: what a delete would break.</td>
+      <td>
+        The Consumers pinned to the version and the sanshain-branches that reference it: what a
+        delete would break.
+      </td>
     </tr>
     <tr>
       <td><code>DELETE /admin/producers/{name}/versions/{api_type}/{version}</code></td>
-      <td><code>manage_producers</code>, Producer-scoped</td>
+      <td><code>manage_producers</code>, or a maintainer of the Producer</td>
       <td>Delete the version; frees the number. Audited as <code>DELETE_VERSION</code>.</td>
     </tr>
     <tr>
       <td><code>POST /admin/producers/{name}/versions/{api_type}/{version}/promote</code></td>
-      <td><code>release_ga</code>, checked by the version rules</td>
-      <td>Promote a snapshot to GA in place. Audited as <code>VERSION_PROMOTED</code>.</td>
+      <td>any signed-in caller; the GA rules then <span data-no-term>require</span> <code>release_ga</code></td>
+      <td>Make a stored snapshot GA in place. Audited as <code>VERSION_PROMOTED</code>.</td>
     </tr>
     <tr>
       <td><code>POST /admin/producers/metadata</code></td>
@@ -101,7 +165,7 @@
     </tr>
     <tr>
       <td><code>DELETE /admin/producers/{name}</code></td>
-      <td><code>manage_producers</code>, Producer-scoped</td>
+      <td><code>manage_producers</code>, or a maintainer of the Producer</td>
       <td>
         Delete the Producer with every version line, endpoint and recorded dependency on it. Audited
         as <code>DELETE_SERVICE</code>.
@@ -111,126 +175,171 @@
 </table>
 <h3>Deleting a version</h3>
 <p>
-  The sole escape hatch from GA immutability (<a
+  Deleting a version is the only way to remove a GA version, a final version that never changes. The version number becomes free again, so the build of the Producer, the service that published it, can publish that number anew. The decision is recorded in
+  <a
     href="https://github.com/paxel/sanshain-service/blob/summer/docs/adr/0003-versions-replace-branches.md"
     >ADR-0003</a
-  >). Consumers <a href="../start/glossary.html#pin">pinned</a> to the deleted version fail with
-  <code>404</code> on their next require; the UI shows the dependents and the
-  <a href="../start/glossary.html#sanshain-branch">sanshain-branches</a> whose recorded graph
-  references the version before you confirm. Move the Consumers first where you can. A branch's pin
-  is left visibly dangling rather than dropped, and a later re-provide of the number heals it. The
-  audit entry names the Consumers that were still pinned.
+  >.
 </p>
+<p>
+  A Consumer is a service whose build downloads endpoints of the Producer's spec at one exact
+  version, its <a href="../start/glossary.html#pin">pin</a>. A Consumer pinned to the deleted version
+  gets <code>404</code> on its next download, and its build fails.
+</p>
+<p>
+  Before you confirm, the admin page lists the pinned Consumers, the services whose builds download from that exact version, and the sanshain-branches that reference the version. A sanshain-branch is the record Sanshain keeps of one release, not a git branch. The list only warns: when you confirm, the version is deleted. Move the Consumers to another version first where you can.
+</p>
+<p>
+  A sanshain-branch is the record Sanshain keeps of one release (not a git branch): which services called which endpoints at which version. It keeps its reference to the deleted version and shows it as dangling: a reference that points at nothing, because the version no longer exists. When the Producer, the service that published the version, publishes the same number again, the reference works again.
+</p>
+<p>The audit entry names the Consumers, the services whose builds download from the version, that were still pinned to it when it went.</p>
 <h3>Deleting a Producer or a Consumer</h3>
 <p>
-  Refused with <code>409</code> while any sanshain-branch's recorded graph references the
-  participant, because its rows would cascade out of release cuts that already happened:
+  The delete is refused with <code>409</code> while a sanshain-branch, the record Sanshain keeps of one release (not a git branch), contains the system in its recorded graph, the map of which services called which at the time of that release. The delete would remove the system's links (the edges of that map) from a release record that should stay as it was. The
+  answer names the branches:
 </p>
 <pre><code>'orders' is part of the recorded graph of sanshain-branch(es) release-2026-10 — deleting it would remove those edges from release cuts that already happened. Delete the branch(es) first if the record is no longer needed.</code></pre>
 <p>
-  Trunk presence does not block a delete; trunk is the living stream and ages out on its own TTL. A
-  confirmation dialog precedes every deletion in the UI.
+  A system that still appears in the main graph can be deleted. The main graph shows what the
+  default branch builds of all services did most recently, and it ages out on its own.
 </p>
+<p>The admin page asks for confirmation before every delete.</p>
 <h3 id="clear-system-information">Clearing a system's information</h3>
 <p>
-  <strong>Clear system information</strong>, under the context card of a Producer's or Consumer's
-  page, forgets what the system's builds said about it: the
+  <strong>Clear system information</strong>, under the context card of the system's own page (its Producer page, for a service that publishes its API spec here, or its Consumer page, for one that downloads parts of others' specs), forgets what the system's builds said about it: its
   <a href="../start/glossary.html#catalog-context">catalog context</a> (owner, description, source
-  location, links, tags), its system <a href="../start/glossary.html#annotation">annotations</a>,
-  and its current periphery and missing components in the dev and main graphs. The timeline keeps
-  the closed edges and sanshain-branch copies stay untouched. Administrators may clear any system, a
-  maintainer the Producer they maintain (<code>DELETE /admin/systems/{name}/information</code>,
-  audited). The next build's catalog push and calls set everything again.
+  location, links, tags), its system-scoped
+  <a href="../start/glossary.html#annotation">annotations</a>, and what it currently depends on outside Sanshain: databases, queues, and components Sanshain does not know as a system. Those dependencies leave both of Sanshain's dependency maps, the dev map of all builds and the main map of the default-branch builds.
 </p>
+<p>
+  Clearing keeps the history. The timeline of the graph still shows the dependencies that clearing closed, and the sanshain-branches, Sanshain's records of past releases, keep their copies untouched.
+</p>
+<p>
+  An administrator with <code>manage_producers</code> may clear any system. A maintainer, an account put in charge of some Producers (services that publish their API specs here), may clear those Producers. The route is
+  <code>DELETE /admin/systems/{name}/information</code>, audited as
+  <code>CLEAR_SYSTEM_INFORMATION</code>.
+</p>
+<p>The system's next build sets everything again through its catalog push and its other calls.</p>
 
 <h3 id="retire-system">Retiring a system</h3>
 <p>
-  A dead system often cannot be deleted: a sanshain-branch still names it, and deleting the branch
-  would throw away the release record. <strong>Retire system</strong> takes it out of service
-  instead, by name, both roles at once (<code>POST /admin/systems/{name}/retirement</code>; un-retire
-  with <code>DELETE</code>). Its own open trunk pins and its trunk marks close (the timeline keeps
-  them), and sanshain-branches keep it as recorded.
+  <span data-no-term>Retire</span> a system that is gone but cannot be deleted because a sanshain-branch, Sanshain's record of a past release (not a git branch), still names it.
+  Deleting the branch would throw away the release record; <span data-no-term>retiring</span> keeps it.
+</p>
+<p>
+  <strong>Retire system</strong> <span data-no-term>retires</span> the name in both roles at once: as Producer, a service that publishes its API spec here, and as Consumer, a service that downloads parts of others' specs:
+  <code>POST /admin/systems/{name}/retirement</code>. <code>DELETE</code> on the same route
+  un-retires it.
+</p>
+<p>
+  Retiring takes the system out of the main graph, Sanshain's map of what the default-branch builds use: its pins (which version of another service's endpoint it downloads) and its version marks (which of its own versions the default branch currently publishes) are closed. The timeline, the view of the graph at any past moment, still shows them, and sanshain-branches, the records of past releases, keep the system as they recorded it.
 </p>
 <p>From then on, the system's calls are answered like this:</p>
 <ul>
   <li>
-    Calls that change nothing answer as before: an identical re-provide, a require of endpoints it
-    already holds at that version, in the dev graph or in the sanshain-branch the build declares
-    (an old release's build), a catalog push that says what is stored. They record nothing new and
-    reopen no trunk pin, but count as use, so the retention pass keeps what they rely on.
+    Calls of the retired system that change nothing are answered as before. Examples: re-publishing identical content, downloading endpoints it already holds at that version, a catalog push (the build's upload of its Backstage catalog file) that says what is stored. Such a download still counts in the dev graph, or in the sanshain-branch (the record of a past release) that the build declares, so the build of an old release keeps working.
   </li>
   <li>
-    Removals stay allowed: <a href="../start/glossary.html#retire">Retire API type</a>
-    (<code>retired: true</code>) and dropping a dependency.
+    These unchanged calls record nothing new and reopen none of the system's pins in the main graph, the map of which version each default-branch build downloads. They still count as use, so the retention pass, the regular cleanup that removes data nobody used for a set time, keeps what they rely on.
   </li>
   <li>
-    Every other change is refused with <code>409</code> and <code>rule: system_retired</code>,
-    system annotations that differ from the stored ones included. Its catalog push with anything
-    new, its annotations included, records nothing and answers <code>recorded: false</code> with
-    the reason as a <code>Sanshain-Warning</code>, because a catalog push never fails a build.
+    Even for a retired system, removals are allowed: <a href="../start/glossary.html#retire">Retire API type</a> (a publish with <code>retired: true</code>), and dropping a dependency, where a Consumer stops downloading from a Producer (the <strong>Remove</strong> button on the Consumer's page).
   </li>
   <li>
-    A live Consumer that still requires it is served and recorded, with a
-    <code>Sanshain-Warning</code> that the Producer is retired.
+    Every other change by the retired system is refused with <code>409</code> and <code>rule: system_retired</code>. System annotations, the named entries a build sends about its system from its <code>sanshain.yaml</code>, count as a change when they differ from the stored ones.
+  </li>
+  <li>
+    A catalog push with anything new is not refused, because a catalog push never fails a build. It
+    records nothing and answers <code>recorded: false</code>, with the reason in a
+    <code>Sanshain-Warning</code> header.
+  </li>
+  <li>
+    A live Consumer that still downloads from the retired Producer is served and recorded. Its answer
+    carries a <code>Sanshain-Warning</code> response header saying the Producer is retired.
   </li>
 </ul>
 <p>
-  The same people may retire a system as may clear its information: administrators any system, a
-  maintainer the Producer they maintain. A name that is only a Consumer needs the global
-  permission. Both directions are audited (<code>RETIRE_SYSTEM</code>,
-  <code>UNRETIRE_SYSTEM</code>). Deleting a retired system, once no branch names it, forgets the
-  retirement too.
+  An administrator with <code>manage_producers</code>, the permission to manage the services that publish specs (Producers), may retire any system. A maintainer, an account put in charge of some Producers, may retire those. A name that is only a Consumer, a service that only downloads parts of others' specs, needs <code>manage_producers</code> itself, since nobody is put in charge of a Consumer.
+</p>
+<p>
+  Retiring and un-retiring are audited as <code>RETIRE_SYSTEM</code> and
+  <code>UNRETIRE_SYSTEM</code>.
+</p>
+<p>
+  A retired system can be deleted once no sanshain-branch names it any more; a sanshain-branch is Sanshain's record of one past release. Delete it like any Producer or Consumer, as described above. The delete forgets the retirement, so
+  a new system of the same name starts live.
 </p>
 
 <h2>Consumers</h2>
 <p>
-  The <strong>Consumers</strong> section lists every Consumer that has recorded a dependency.
-  <code>GET /admin/consumers</code>, <code>GET /admin/consumers/{name}</code> and
-  <code>GET /admin/consumers/{name}/endpoints</code> are readable by any signed-in caller;
-  <code>DELETE /admin/consumers/{name}</code> (<code>manage_consumers</code>) removes it with its
-  dependencies, audited as <code>DELETE_CLIENT</code>, with the same <code>409</code> as above while
-  a branch references it.
+  A Consumer is a service whose build downloads endpoints from other services' specs. The
+  <strong>Consumers</strong> section lists every Consumer that has a recorded dependency.
+</p>
+<p>
+  Any signed-in caller may read the Consumers, the services whose builds download parts of other services' API specs: the list, one Consumer by name, and the endpoints it downloads: <code>GET /admin/consumers</code>,
+  <code>GET /admin/consumers/{name}</code> and <code>GET /admin/consumers/{name}/endpoints</code>.
+</p>
+<p>
+  <code>DELETE /admin/consumers/{name}</code> (<code>manage_consumers</code>) removes a Consumer, a service that downloads parts of others' specs, with its recorded dependencies (which endpoints of which Producers it downloads), audited as <code>DELETE_CLIENT</code>. It is refused with the same <code>409</code> as a Producer while a sanshain-branch contains it. A sanshain-branch never expires: delete the branch first if its record is no longer needed.
+</p>
+<p>
+  When a Consumer stops using one Producer, the <strong>Remove</strong> button on the Consumer's page
+  drops all its dependencies on that Producer, in the dev and the main graph:
+  <code>DELETE /admin/consumers/{name}/dependencies/{producer}</code> (<code>manage_consumers</code>),
+  audited as <code>REMOVE_CONSUMER_DEPENDENCIES</code>. The timeline still shows the main-graph pins that Remove ended.
 </p>
 
 <h2>Sanshain-branches</h2>
 <p>
-  Release cuts (<a href="../developer/release-graphs.html">Release graphs</a>). The
+  A sanshain-branch is the record of a release: a copy of the dependency graph, which service calls
+  which endpoints at which version, taken when the release is cut.
+  <a href="../developer/release-graphs.html">Release graphs</a> explains how builds use them. The
   <strong>Sanshain-Branches</strong> section creates, renames and deletes them:
 </p>
 <ul>
   <li>
     <strong>Create</strong> (<code>POST /admin/branches</code>, <code>release_ga</code>): a named
-    copy of the main graph, or of another branch, at a chosen instant; a past
-    <code>as_of</code> repairs a forgotten cut. <code>main</code>, <code>dev</code> and
-    <code>trunk</code> are reserved. Emits <code>branch.cut</code> to global webhooks.
+    copy of the main graph, or of another branch, at a chosen instant. A past <code>as_of</code>
+    instant repairs a cut someone forgot. The names <code>main</code>, <code>dev</code> and
+    <code>trunk</code> are reserved. Creating sends the <code>branch.cut</code> event to the global
+    webhooks.
   </li>
   <li>
     <strong>Rename</strong> (<code>PUT /admin/branches/{name}</code>,
-    <code>manage_producers</code>): membership, timeline and audit stamps survive, because all key
-    on the branch's id. Pipelines still sending the old tag get a
-    <code>Sanshain-Warning</code> until reconfigured.
+    <code>manage_producers</code>): the branch keeps its members, timeline and audit entries. A
+    pipeline that still sends the old name gets a <code>Sanshain-Warning</code> until it is
+    reconfigured.
   </li>
   <li>
     <strong>Delete</strong> (<code>DELETE /admin/branches/{name}</code>,
-    <code>manage_producers</code>): the end-of-life act; frees the name.
+    <code>manage_producers</code>): ends the record and frees the name.
   </li>
 </ul>
 <p>
-  <code>GET /admin/branches</code>, <code>…/{name}/graph</code>, <code>…/{name}/timeline</code>,
-  <code>/admin/trunk/graph</code>, <code>/admin/trunk/timeline</code>,
-  <code>/admin/graph/diff</code>, <code>/admin/graph/scope</code> and <code>/admin/periphery</code>
-  are the read side the graph page uses, open to any signed-in caller. Audited as
-  <code>BRANCH_CREATED</code>, <code>BRANCH_RENAMED</code>, <code>BRANCH_DELETED</code>. There are
-  no "protected branches" in 2.6.0; that older concept was replaced by sanshain-branches.
+  The graph page reads through routes open to any signed-in caller: <code>GET /admin/branches</code>,
+  <code>…/{name}/graph</code>, <code>…/{name}/timeline</code>, <code>/admin/trunk/graph</code>,
+  <code>/admin/trunk/timeline</code>, <code>/admin/graph/diff</code>,
+  <code>/admin/graph/scope</code> and <code>/admin/periphery</code>.
+</p>
+<p>
+  The three changes are audited as <code>BRANCH_CREATED</code>, <code>BRANCH_RENAMED</code> and
+  <code>BRANCH_DELETED</code>.
 </p>
 
 <h2>Retention and cleanup</h2>
 <p>
-  One background pass every <code>CLEANUP_INTERVAL_SECS</code> (3600) does all of the following;
-  each ran-now button triggers one step immediately. The ages are settings (<a
+  A background pass removes what has expired, once every <code>CLEANUP_INTERVAL_SECS</code> seconds
+  (default 3600, one hour). The table lists its steps.
+</p>
+<p>
+  A step with an HTTP route in the table's last column (Run now) can also be run at once, with that route or the
+  <strong>Run Cleanup</strong> button of its section.
+</p>
+<p>
+  The three ages in the table (<code>snapshot_max_age_days</code>, <code>dependency_max_age_days</code>, <code>trunk_max_age_days</code>) are runtime settings, stored in the database (<a
     href="configuration.html#settings-in-the-database"
     >Configuration</a
-  >), at most 36500 days.
+  >), each at most 36500 days.
 </p>
 <table>
   <thead>
@@ -246,9 +355,9 @@
       <td>Snapshot expiry</td>
       <td><code>snapshot_max_age_days</code>, 30; <code>0</code> disables</td>
       <td>
-        A <a href="../start/glossary.html#snapshot">snapshot</a> neither provided nor required for
-        that long (<a href="../start/glossary.html#snapshot-expiry">snapshot expiry</a>). A require
-        keeps it alive; GA never expires. The remaining lifetime is shown on the version line as
+        A <a href="../start/glossary.html#snapshot">snapshot</a> that no build has published again or
+        downloaded from for that long (<a href="../start/glossary.html#snapshot-expiry">snapshot expiry</a>). A download
+        keeps it alive; GA never expires. The version line shows the remaining lifetime as
         <code>expires_at</code>.
       </td>
       <td><code>POST /admin/cleanup/snapshots</code></td>
@@ -256,14 +365,14 @@
     <tr>
       <td>Dependency cleanup</td>
       <td><code>dependency_max_age_days</code>, 30; must be greater than 0</td>
-      <td>Recorded dependencies a Consumer has stopped refreshing.</td>
+      <td>Recorded dependencies a Consumer's builds have stopped renewing.</td>
       <td><code>POST /admin/cleanup/dependencies</code></td>
     </tr>
     <tr>
       <td>Trunk cleanup</td>
       <td><code>trunk_max_age_days</code>, 90; <code>0</code> disables</td>
       <td>
-        Trunk pins and markers not refreshed within the window are <em>closed</em>: they leave the
+        Trunk pins and markers not renewed within the window are <em>closed</em>: they leave the
         <a href="../start/glossary.html#main-graph">main graph</a> but stay as history for the
         timeline (<a href="../start/glossary.html#trunk-ttl">trunk TTL</a>). The main graph marks
         entries stale once they pass half the window.
@@ -274,7 +383,7 @@
       <td>Credential cleanup</td>
       <td>fixed</td>
       <td>
-        Expired sessions and API tokens. Validation refuses them already; this reclaims the rows.
+        Expired sessions and API tokens. Sign-in already refuses them; this removes the rows.
       </td>
       <td></td>
     </tr>
@@ -287,16 +396,19 @@
     <tr>
       <td>CSRF tokens</td>
       <td><code>CSRF_MAX_AGE_HOURS</code>, 24</td>
-      <td>Unused CSRF tokens from the in-memory map.</td>
+      <td>CSRF tokens older than that, from the in-memory map.</td>
       <td></td>
     </tr>
   </tbody>
 </table>
+<p>Changing one of the three ages and running a cleanup step at once (the Run now column) both need <code>manage_settings</code>.</p>
 <p>
-  The settings and the run-now routes need <code>manage_settings</code>. The background pass logs a
-  line when a step removed something (<code>Snapshot cleanup: deleted 3 unused snapshots</code>);
-  the run-now routes write <code>SNAPSHOT_CLEANUP</code>, <code>DEPENDENCY_CLEANUP</code> and
-  <code>TRUNK_CLEANUP</code> audit entries.
+  The background pass writes a log line when a step removed something, such as
+  <code>Snapshot cleanup: deleted 3 unused snapshots</code>. It writes no audit entry.
+</p>
+<p>
+  A run-now route writes an audit entry: <code>SNAPSHOT_CLEANUP</code>,
+  <code>DEPENDENCY_CLEANUP</code> or <code>TRUNK_CLEANUP</code>.
 </p>
 <figure class="screenshot">
   <img
@@ -308,52 +420,94 @@
 </figure>
 
 <h2>Settings</h2>
+<p>
+  The other sections of the admin page, each with the routes behind it. Changing a setting needs
+  <code>manage_settings</code> unless the entry names another permission.
+</p>
 <ul>
   <li id="patch-lines">
-    <strong>Patch Versions</strong> (2.24.0): tick "Patches stay in their release branch" where a
-    patch is released from a release branch and never merged back. A patch then descends from the
-    version below it in its minor and a <code>.0</code> from the <code>.0</code> below it; the
-    provide check, the compatibility report and <code>review_spec</code> compare a version with
-    its nearest GA ancestor, and the version list draws the lines
-    (<a href="../developer/compatibility.html#when">When it runs</a>). Off by default
-    (<code>GET</code>/<code>POST /admin/settings/patch-lines</code> with
-    <code>{"enabled": true}</code>, <code>manage_settings</code>, audited as
-    <code>SET_PATCH_LINES</code>).
+    <p>
+      <strong>Patch Versions</strong> (2.24.0): tick "Patches stay in their release branch" when
+      your teams release patches, such as <code>2.1.1</code>, from a release branch and never merge
+      them back into the main branch. The setting changes nothing in git: it tells Sanshain that your teams work this way, so its version checks follow, as the next paragraph explains. Off by default.
+    </p>
+    <p>
+      With it on, Sanshain compares a new version with its nearest GA ancestor when it checks for
+      breaking changes: a patch descends from the version below it in its minor, and a
+      <code>.0</code> from the <code>.0</code> below it. The next minor of the main branch is then
+      no longer refused for lacking what only a patch added. The version list draws these lines
+      (<a href="../developer/compatibility.html#when">When it runs</a>).
+    </p>
+    <p>
+      Route: <code>GET</code>/<code>POST /admin/settings/patch-lines</code> with
+      <code>{"enabled": true}</code>, audited as <code>SET_PATCH_LINES</code>.
+    </p>
   </li>
   <li id="week-start">
-    <strong>First Day of the Week</strong> (2.18.0): the day the weeks of the
-    <a href="../developer/web-ui.html#reports">statistics</a> start on, Monday until set. Weekends
-    differ between countries, so the charts mark weeks instead of weekends: a range counted per
-    week starts each week on this day, and a daily chart bands every second week from it
-    (<code>GET</code>/<code>POST /admin/settings/week-start</code> with
-    <code>{"week_start": "sunday"}</code>, <code>manage_settings</code>, audited as
-    <code>SET_WEEK_START</code>).
+    <p>
+      <strong>First Day of the Week</strong> (2.18.0): the day the weeks of the
+      <a href="../developer/web-ui.html#reports">statistics</a> start on. Monday until set.
+    </p>
+    <p>
+      Weekends differ between countries, so the charts mark weeks instead of weekends. A statistics chart over more than 92 days counts one bar or point per week, and each of those weeks starts on this day. A chart over 92 days or less counts per day and shades every second week, also starting on this day.
+    </p>
+    <p>
+      Route: <code>GET</code>/<code>POST /admin/settings/week-start</code> with
+      <code>{"week_start": "sunday"}</code>, audited as <code>SET_WEEK_START</code>.
+    </p>
   </li>
   <li>
-    <strong>Ticket Links</strong>: the ticket URL template, an absolute <code>http(s)</code> URL
-    with <code>{id}</code> for the id (<code>https://jira.acme.corp/browse/{id}</code>). The pages
-    render the ticket ids of a version's <a href="../start/glossary.html#origin">origin</a> as links
-    with it; empty shows them as plain text (<code>GET /admin/ticket-url-template</code> for every
-    signed-in user, <code>POST /admin/settings/ticket-url-template</code> audited as
-    <code>SET_TICKET_URL_TEMPLATE</code>).
+    <p>
+      <strong>Ticket Links</strong>: the ticket URL template, an absolute <code>http(s)</code> URL
+      with <code>{id}</code> where the ticket id goes, such as
+      <code>https://jira.acme.corp/browse/{id}</code>.
+    </p>
+    <p>
+      A build may name the tickets behind a version in its
+      <a href="../start/glossary.html#origin">origin</a>. The pages turn those ids into links with
+      the template. Without a template they show as plain text.
+    </p>
+    <p>
+      Routes: <code>GET /admin/ticket-url-template</code> for everyone signed in;
+      <code>POST /admin/settings/ticket-url-template</code>, audited as
+      <code>SET_TICKET_URL_TEMPLATE</code>.
+    </p>
   </li>
   <li id="branch-names">
-    <strong>Branch Names</strong> (2.18.0): how the company names its git branches, as regular
-    expressions with the named groups <code>kind</code> and <code>target</code>, one per line; the
-    first that matches a version's branch reads it. With
-    <code>^(?&lt;kind&gt;feature|bugfix|hotfix)/(?&lt;target&gt;release/[^/]+|main|master)/</code>,
-    a snapshot built on <code>feature/master/login</code> shows
-    <code>feature/master/login → master</code>, and <code>bugfix/release/2.1/npe</code> shows its
-    target <code>release/2.1</code>. A runner's pull request target wins over the pattern's. The
-    patterns are read whenever a version is shown, so a fix to a pattern also reads old versions.
-    The same section lists the <strong>maintenance kinds</strong> (default <code>release</code>,
-    <code>bugfix</code>, <code>hotfix</code>) and an optional <strong>maintenance pattern</strong>:
-    a refused provide from such a branch is proposed a patch in its own minor
-    (<a href="../developer/api-lifecycle.html#maintenance-branches">maintenance branches</a>).
-    <strong>Test</strong> asks the service what a sample branch gives, before anything is saved
-    (<code>GET</code>/<code>POST /admin/settings/branch-rules</code>, audited as
-    <code>SET_BRANCH_RULES</code>; <code>POST /admin/settings/branch-rules/test</code>; at most 20
-    patterns of at most 500 characters).
+    <p>
+      <strong>Branch Names</strong> (2.18.0): how your company names its git branches, so the pages
+      can show where a version's branch merges to. Builds report the git branch they ran on.
+    </p>
+    <p>
+      Enter regular expressions, one per line, with the named groups <code>kind</code> and
+      <code>target</code>. The first pattern that matches a version's branch reads it. Example: with
+      <code>^(?&lt;kind&gt;feature|bugfix|hotfix)/(?&lt;target&gt;release/[^/]+|main|master)/</code>,
+      a snapshot built on <code>feature/master/login</code> shows
+      <code>feature/master/login → master</code>, and <code>bugfix/release/2.1/npe</code> shows its
+      target <code>release/2.1</code>.
+    </p>
+    <p>
+      When the CI runner reports a pull request's target branch, that target wins over the
+      pattern's.
+    </p>
+    <p>
+      The patterns are applied each time a version is shown, never stored with it. A corrected
+      pattern therefore also reads old versions correctly.
+    </p>
+    <p>
+      The same section decides which branches are maintenance branches, the ones that ship fixes for an older release. A branch is one when the <code>kind</code> its pattern above reads is one of the <strong>maintenance kinds</strong> (default <code>release</code>, <code>bugfix</code>, <code>hotfix</code>), or when the optional <strong>maintenance pattern</strong>, one more regular expression, matches the branch name. When Sanshain refuses a version built on a maintenance branch and proposes another number, it
+      proposes the next patch of the same minor: <code>2.6.1</code>, not <code>2.24.0</code>
+      (<a href="../developer/api-lifecycle.html#maintenance-branches">maintenance branches</a>).
+      A breaking change still gets a new major.
+    </p>
+    <p>
+      <strong>Test</strong> shows what the patterns as they stand in the form read from a sample branch name, and whether it counts as a maintenance branch, before anything is saved.
+    </p>
+    <p>
+      Routes: <code>GET</code>/<code>POST /admin/settings/branch-rules</code>, audited as
+      <code>SET_BRANCH_RULES</code>; <code>POST /admin/settings/branch-rules/test</code>. At most 20
+      patterns of at most 500 characters.
+    </p>
   </li>
   <li>
     <strong>In-Memory Cache</strong>: the memory bound at runtime, hit rate, entries and memory
@@ -361,36 +515,41 @@
     <code>CLEAR_CACHE</code>). See <a href="configuration.html#the-data-cache">The data cache</a>.
   </li>
   <li>
-    <strong>Database Configuration</strong>: the backend and the connection URL with the password
-    and any <code>password</code> query parameter removed (<code>GET /admin/settings/database</code
-    >), read-only; and on SQLite the snapshot download.
+    <strong>Database Configuration</strong>: read-only. The backend and the connection URL, with
+    the password and every query parameter whose name contains <code>password</code> removed
+    (<code>GET /admin/settings/database</code>). On SQLite also the snapshot download.
   </li>
   <li>
-    <strong>Authentication</strong>: the mode (Off, Dev, Local users, LDAP, OIDC) with the LDAP and
-    OIDC forms, and in Local mode the <strong>Registration</strong> and
-    <strong>Auto-acknowledge new users</strong> switches, see
-    <a href="authentication.html">Authentication</a>.
+    <strong>Authentication</strong> (Sign-in tab, <code>manage_auth_config</code>): the sign-in mode (Off, Dev, Local users, LDAP or OIDC) with the LDAP and OIDC forms, see <a href="authentication.html">Authentication</a>. Off does not let everyone in; it locks the service: the API refuses every call and only administrators can sign in. Dev lets anyone in without a token and only starts with <code>ALLOW_INSECURE_DEV_MODE=true</code>. Local users, LDAP and OIDC sign people in through Sanshain's own accounts, a directory or a single sign-on provider. In Local mode the page also has the <strong>Registration</strong> switch (people may create their own account) and the <strong>Auto-acknowledge new users</strong> switch (a new account can sign in without an administrator's approval), both <code>manage_settings</code>.
   </li>
   <li>
-    <strong>Users</strong>: approve, delete and grant roles, and create
-    <a href="authentication.html#service-accounts">service accounts</a> for automation.
+    <strong>Secret Key</strong> (Sign-in tab, <code>manage_auth_config</code>): changes the key that
+    seals the stored LDAP, OIDC and webhook secrets while the service runs
+    (<code>POST /admin/secret-key/rotation</code>), see
+    <a href="configuration.html#secret-key">The secret key</a>.
   </li>
   <li>
-    <strong>Webhooks</strong>: global hooks and the <strong>Allowed receiver hosts</strong> list,
-    see <a href="webhooks.html">Webhooks</a>.
+    <strong>Users</strong> (Users tab, <code>manage_users</code>; roles need
+    <code>manage_roles</code>): approve, delete and grant roles, and create
+    <a href="authentication.html#service-accounts">service accounts</a> for automation. The
+    <strong>Gravatar pictures</strong> switch loads each person's picture from gravatar.com; off,
+    everyone gets their initials.
   </li>
   <li>
-    <strong>Provide a Spec for a Producer</strong>: a provide from the browser, for a one-off upload
-    by an administrator, with the same rules as the API. A Producer it creates is an outside API, so
-    it is marked <strong>external</strong> in the same request (<code
-      >POST /admin/producers/provide</code
-    >, <code>manage_producers</code>).
+    <strong>Webhooks</strong>: the global webhooks and the <strong>Allowed receiver hosts</strong>
+    list, see <a href="webhooks.html">Webhooks</a>.
+  </li>
+  <li>
+    <strong>Provide a Spec for a Producer</strong> (<code>manage_producers</code>): an
+    administrator uploads a spec from the browser, for a one-off, under the same rules as a build's
+    upload (<code>POST /admin/producers/provide</code>). A Producer this upload creates is marked
+    <strong>external</strong> in the same request, because nobody's build publishes it.
   </li>
   <li>
     <strong>External Producers</strong>: an API the company does not maintain. The graph draws it
     with a light grey fill (the legend says <em>External Producer</em>), and the Producers list, the
-    admin list and the dashboard tag it <strong>external</strong>. The
-    <strong>External</strong> switch on each row of the admin list corrects it by hand (<code
+    admin list and the dashboard <span data-no-term>tag</span> it <strong>external</strong>. The <strong>External</strong>
+    switch on each row of the admin list sets it by hand (<code
       >PUT /admin/producers/{name}/external</code
     >, <code>manage_producers</code>).
   </li>
@@ -398,13 +557,22 @@
 
 <h2>The audit log</h2>
 <p>
-  Every provide, require, catalog push and administrative action writes an audit entry with the
-  acting user, the service and version it concerns and, for stream-bound facts, the stream.
-  <code>/audit.html</code> shows the <a href="../start/glossary.html#audit">audit timeline</a> with
-  filters by date, type, Producer and version (SQL wildcards, <code>auth-%</code>) and stream, and a
-  diff viewer on provides; it reads <code>GET /api/audit/timeline</code>
-  (<code>view_audit</code>). The observability page has an audit tab with
-  <strong>Export CSV</strong>: <code>GET /admin/observability/audit-logs/export</code> returns the
+  Every provide, require, catalog push and administrative action writes an audit entry. The entry
+  holds the acting user, the service and version it concerns, and, for a call made from a declared
+  build stream, the stream.
+</p>
+<p>
+  <code>/audit.html</code> shows the <a href="../start/glossary.html#audit">audit timeline</a>. It
+  needs <code>view_audit</code> and reads
+  <code>GET /api/audit/timeline</code>.
+</p>
+<p>
+  Its filters are date, type (read, write, admin, rejected), Producer, version and stream. The
+  Producer and version filters take SQL wildcards, such as <code>auth-%</code>.
+</p>
+<p>
+  The observability page has an audit tab with <strong>Export CSV</strong>.
+  <code>GET /admin/observability/audit-logs/export</code> (<code>view_audit</code>) returns the
   newest 1000 entries with the header
 </p>
 <pre><code>id,timestamp,username,action,details,service,version,action_type,stream</code></pre>
@@ -423,8 +591,9 @@
         <code>PROVIDE_SPEC</code>, <code>VERSION_PROMOTED</code>, <code>VERSION_REJECTED</code>,
         <code>REQUIRE_SPEC</code>, <code>REPORT</code>, <code>CATALOG_PUSHED</code>,
         <code>RETIRE_PROTOCOL</code>, <code>RETIRE_SYSTEM</code>, <code>UNRETIRE_SYSTEM</code>,
-        <code>DELETE_VERSION</code>, <code>DELETE_SERVICE</code>,
-        <code>DELETE_CLIENT</code>, <code>UPDATE_SERVICE_METADATA</code>,
+        <code>CLEAR_SYSTEM_INFORMATION</code>, <code>DELETE_VERSION</code>,
+        <code>DELETE_SERVICE</code>, <code>DELETE_CLIENT</code>,
+        <code>REMOVE_CONSUMER_DEPENDENCIES</code>, <code>UPDATE_SERVICE_METADATA</code>,
         <code>SET_PRODUCER_EXTERNAL</code>
       </td>
     </tr>
@@ -432,7 +601,8 @@
       <td>Products</td>
       <td>
         <code>CREATE_PRODUCT</code>, <code>DELETE_PRODUCT</code>, <code>ADD_PRODUCT_MEMBER</code>,
-        <code>REMOVE_PRODUCT_MEMBER</code>, <code>IMPORT_PRODUCT_CHART</code>
+        <code>REMOVE_PRODUCT_MEMBER</code>, <code>IMPORT_PRODUCT_CHART</code>,
+        <code>EDIT_PRODUCT_SNAPSHOT</code>
       </td>
     </tr>
     <tr>
@@ -463,8 +633,10 @@
         <code>UPDATE_SETTINGS</code>, <code>SETTINGS_CHANGED</code>, <code>SET_AUTO_APPROVE</code>,
         <code>SET_REGISTRATION</code>, <code>SET_GRAVATAR</code>,
         <code>SET_DETAILED_SIGN_IN_ERRORS</code>, <code>SET_SNAPSHOT_MAX_AGE</code>,
-        <code>SET_WEBHOOK_ALLOWED_HOSTS</code>, <code>CLEAR_CACHE</code>,
-        <code>SNAPSHOT_CLEANUP</code>, <code>DEPENDENCY_CLEANUP</code>,
+        <code>SET_PATCH_LINES</code>, <code>SET_WEEK_START</code>,
+        <code>SET_TICKET_URL_TEMPLATE</code>, <code>SET_BRANCH_RULES</code>,
+        <code>SET_WEBHOOK_ALLOWED_HOSTS</code>, <code>ROTATE_SECRET_KEY</code>,
+        <code>CLEAR_CACHE</code>, <code>SNAPSHOT_CLEANUP</code>, <code>DEPENDENCY_CLEANUP</code>,
         <code>TRUNK_CLEANUP</code>
       </td>
     </tr>
@@ -479,17 +651,20 @@
   </tbody>
 </table>
 <p>
-  The audit log is not a webhook source by design (ADR-0009): a hook for admin events would be a
-  second copy with a weaker access check.
+  No webhook sends audit entries, by design (ADR-0009). A hook for admin events would be a second
+  copy of the audit log, guarded by a weaker access check than <code>view_audit</code>.
 </p>
 
 <h2>The Danger Zone</h2>
 <p>
-  Four resets, all behind <code>run_destructive_operations</code>, each confirmed in the UI by
-  typing the phrase and on the API by sending it as <code>{"confirmation": "…"}</code>; anything
-  else answers <code>400 Invalid confirmation</code>. Every one writes a
-  <code>NUKE_DATABASE</code> audit entry.
+  The Danger Zone holds four resets. Each needs <code>run_destructive_operations</code>, and none
+  can be undone.
 </p>
+<p>
+  Each reset asks for a typed phrase: in the UI you type it, on the API you send it as
+  <code>{"confirmation": "…"}</code>. Any other text answers <code>400 Invalid confirmation</code>.
+</p>
+<p>Every reset writes a <code>NUKE_DATABASE</code> audit entry.</p>
 <table>
   <thead>
     <tr>
@@ -513,20 +688,24 @@
       <td><code>POST /admin/nuke/users</code></td>
       <td><code>DELETE ALL USERS</code></td>
       <td>
-        Every user who is not an effective administrator: holders of <code>admin</code>, directly or
-        through a group, and the configured root accounts are spared.
+        Every user who is not an effective administrator. Spared are holders of
+        <code>admin</code>, directly or through a group, and the root accounts named in
+        <code>SANSHAIN_ROOT_USERS</code>.
       </td>
     </tr>
     <tr>
       <td><code>POST /admin/nuke/database</code></td>
       <td><code>NUKE DATABASE</code></td>
-      <td>Everything; the instance is as after its first start, except for the caller.</td>
+      <td>
+        Every Producer, Consumer, version, sanshain-branch, Product, retirement, webhook, session,
+        API token and user, except the caller. The settings, the groups and the audit log stay.
+      </td>
     </tr>
   </tbody>
 </table>
 <p>
-  Take a <a href="backup.html">backup</a> first. There is no undo, and the audit entry is the only
-  trace.
+  Take a <a href="backup.html">backup</a> first. After a reset, the audit entry is the only trace of
+  what was there.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

@@ -1,22 +1,25 @@
-<!-- page: title="A team's story" track="developer" order=9 summary="The payments team from a first sanshain.yaml to a released 2.1.0, with the orders Consumer pinning it: every step recorded against a 2.6.1 instance, with the real answers, the real rejections, the branch, the catalog push, the validator and an AI client over MCP." -->
+<!-- page: title="A team's story" track="developer" order=9 summary="One team from a first sanshain.yaml to a released 2.1.0, with a Consumer pinning it: provides, refusals with the version to use, a release branch, the catalog push, the validator, an AI assistant over MCP, git branches, free moves and a Product release." -->
 <p class="lede">
-  One team, start to finish. The <code>payments</code>
-  <a href="../start/glossary.html#producer">Producer</a> publishes its first spec, the
-  <code>orders</code> <a href="../start/glossary.html#consumer">Consumer</a> pins it, a forgotten
-  version bump and a breaking change are refused, a snapshot is iterated and promoted, a release is
-  cut, the catalog is pushed, and an AI assistant asks about the result. Every exchange below was
-  recorded against a fresh 2.6.1 instance by <code>scripts/record-walkthroughs.sh</code>; the graph
-  on the right of each step is the catalog as it stands at that point.
+  One team, start to finish. Sanshain stores API specs and serves each service only the endpoints it
+  uses. The <code>payments</code> service is a
+  <a href="../start/glossary.html#producer">Producer</a>, a service that publishes its spec. The
+  <code>orders</code> service is a <a href="../start/glossary.html#consumer">Consumer</a>, a service
+  that pins one of those endpoints at an exact version and fetches it for its code generator. The 16 steps follow payments from its first spec to a released 2.1.0. On the way, Sanshain refuses two publishes that break its version rules, and the team cuts a release and connects more tools around it.
 </p>
 
 <div class="callout">
   <p class="eyebrow">How to read this page</p>
   <p>
-    Use <strong>Previous</strong> and <strong>Next</strong>, the step chips, or the arrow keys;
-    <code>#step-N</code> in the address opens a step directly. Each step says what the team does,
-    shows the recorded answer (an HTTP exchange, a client transcript or a screenshot), and links to
-    the chapter and the reference entry it uses. Tokens are redacted and the instance's address is
-    shown as <code>https://sanshain.corp</code>; everything else is as the service answered it.
+    Move between the steps with <strong>Previous</strong> and <strong>Next</strong>, the step chips
+    or the arrow keys; <code>#step-N</code> at the end of the address opens step N directly. Each
+    step says what the team does, shows the service's answer (an HTTP exchange, a client's console
+    output or a screenshot), and links to the chapter that explains it. The graph beside each step shows what Sanshain holds at that point: the services, their versions and which service depends on which.
+  </p>
+  <p>
+    The exchanges of steps 1 to 12 were recorded against a fresh 2.6.1 instance by
+    <code>scripts/record-walkthroughs.sh</code>; steps 13 to 16 show written examples. In the
+    recordings, tokens are shortened to <code>san_…</code> and the instance's address is shown as
+    <code>https://sanshain.corp</code>; everything else is what the service answered.
   </p>
 </div>
 
@@ -162,9 +165,7 @@
   >
     <h2>1. A first <code>sanshain.yaml</code> and a snapshot</h2>
     <p>
-      The payments team writes the one file every client reads and keeps the version where it
-      belongs: in the spec. Their trunk pipeline runs <code>cargo sanshain provide --trunk</code>.
-      Nothing says <em>snapshot</em>; that is the default.
+      The payments team writes <code>sanshain.yaml</code>, the one file every Sanshain client reads: it names the service and the spec file to publish. The version number stays in the spec, in <code>info.version</code>. Their trunk pipeline, the CI build of the default branch, publishes the spec with <code>cargo sanshain provide --trunk</code>; publishing is called a provide. Without the client's ga switch, its flag for a final release, the version is stored as a snapshot, a draft that may still change.
     </p>
     <p class="evidence-label">payments/sanshain.yaml</p>
     <pre class="evidence" data-evidence="developer/01-sanshain-yaml.txt"></pre>
@@ -177,13 +178,11 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The version <code>1.0.0</code> came from <code>info.version</code>; the client sent only the
-        stability.
+        Sanshain took the version number, <code>1.0.0</code>, from the spec's own <code>info.version</code> field; the client sent no version, only the stability, its choice between a snapshot (a draft that may still change) and a GA (a final version); here a snapshot.
       </li>
-      <li>Two endpoints were split out of the document (<code>endpoint_count: 2</code>).</li>
+      <li>Sanshain split the document into its two endpoints (<code>endpoint_count: 2</code>); a Consumer, a service that uses the API, can fetch each one alone.</li>
       <li>
-        A snapshot has an <code>expires_at</code>: it ages out when nobody provides or requires it
-        (the operator sets the days). <code>trunk_provided_at</code> says trunk CI was here.
+        A snapshot carries <code>expires_at</code>: it is deleted after a number of days the operator sets (30 by default), and every provide (a new publish of it) or require (a Consumer fetching from it) starts that count again. <code>trunk_provided_at</code> records that the trunk, the CI build of the default branch, provided it.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -209,25 +208,20 @@
   >
     <h2>2. The same number as GA</h2>
     <p>
-      The team is happy with 1.0.0 and releases it. Same document, same number,
-      <code>"stability": "ga"</code>; recorded by hand, to show the exchange the clients make with
-      <code>--ga</code>.
+      The team releases 1.0.0 as GA (general availability): a final version whose content never changes. They provide the same document under the same number with <code>"stability": "ga"</code>. The exchange was made with <code>curl</code>; a client publishing with its <code>--ga</code> switch sends the same request.
     </p>
     <pre class="evidence" data-evidence="developer/02-publish-ga.txt"></pre>
     <pre class="evidence" data-evidence="developer/02-publish-ga.http"></pre>
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        <code>"promoted": true</code>: the snapshot became the GA version in place, nothing was
-        stored twice.
+        <code>"promoted": true</code>: the stored snapshot, the draft from step 1, became the GA version in place; nothing was stored twice.
       </li>
       <li>
-        <code>changes</code> are all zero because the bytes are identical; the number is now claimed
-        for good.
+        <code>changes</code> are all zero because the bytes are identical. From now on, 1.0.0 can never hold other content.
       </li>
       <li>
-        Publishing GA needs the <a href="../start/glossary.html#releaser">releaser</a> role; the
-        token's owner has it.
+        Only a user with the <a href="../start/glossary.html#releaser">releaser</a> role, the permission to publish final versions, may publish a GA; the owner of this token has it.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -250,9 +244,7 @@
   >
     <h2>3. <code>orders</code> pins an endpoint and fetches its snippet</h2>
     <p>
-      The orders team needs one operation. Their <code>sanshain.yaml</code> names the Producer, the
-      exact version and the endpoint; the JavaScript client fetches the snippet and writes it where
-      the code generator expects it. Then the same require by hand, to see the headers.
+      The orders team needs one operation of payments, <code>POST /payments</code>. Their <code>sanshain.yaml</code> names the Producer (payments, the service that publishes the spec), the exact version (the pin, never a range) and the endpoint. In their pipeline the JavaScript client fetches that endpoint's snippet, a small spec with only that operation, and writes it where their code generator reads it; fetching is called a require. The second recording makes the same require with <code>curl</code>, to show the response headers.
     </p>
     <p class="evidence-label">The client, in the orders pipeline</p>
     <pre class="evidence" data-evidence="developer/03-orders-requires.txt"></pre>
@@ -280,18 +272,13 @@
         The snippet is a complete OpenAPI document that holds only <code>POST /payments</code>.
       </li>
       <li>
-        <code>x-sanshain-stability: ga</code> says what answered;
-        <code>x-sanshain-resolution: served</code> that the pin resolved. A pin to a version that
-        does not exist is <code>404</code>, a version that exists but lacks the endpoint is
-        <code>410</code>; there is no fallback.
+        <code>x-sanshain-stability: ga</code> says a GA version answered; <code>x-sanshain-resolution: served</code> says the pinned version, the exact one orders asked for, was found. A version that does not exist answers <code>404</code>; a version without the endpoint answers <code>410</code>. Sanshain never falls back to another version.
       </li>
       <li>
-        The <code>etag</code> lets the next build skip generation when nothing changed; the clients
-        send it for you.
+        The <code>etag</code> header lets the next build skip code generation when nothing changed. The Maven, Go, JavaScript and Conan clients store it and send it back for you.
       </li>
       <li>
-        <code>trunk=true</code> records the pin in the main graph, the one a release will be cut
-        from.
+        <code>trunk=true</code> marks a build of the default branch (the trunk). Such a build records the pin in the main graph: the map Sanshain keeps of which service uses which version of which other service, as default-branch builds report it. Releases are cut from that map: on release day a copy of it is kept under the release's name (step 9).
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -312,24 +299,20 @@
   >
     <h2>4. A forgotten bump is refused, with the number to use</h2>
     <p>
-      Payments adds a capture endpoint and forgets to touch <code>info.version</code>. The release
-      pipeline provides the changed document as GA under <code>1.0.0</code>; the exchange is
-      recorded by hand.
+      Payments adds a capture endpoint but forgets to raise <code>info.version</code>. The release pipeline provides the changed document as GA under <code>1.0.0</code>, a number that is already GA with other content. Sanshain refuses it. The exchange was made with <code>curl</code>.
     </p>
     <pre class="evidence" data-evidence="developer/04-forgotten-bump.txt"></pre>
     <pre class="evidence" data-evidence="developer/04-forgotten-bump.http"></pre>
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        <code>409 Conflict</code>, and <code>proposed_version</code> names the next number: a new
-        endpoint is a minor change, so <code>1.1.0</code>.
+        Sanshain answers <code>409 Conflict</code>, and <code>proposed_version</code> names the number to use: a new endpoint is a minor change, so <code>1.1.0</code>.
       </li>
       <li>
-        Nothing was stored. The fix is a one-line edit in the spec file, not a pull-merge-retry
-        loop.
+        Nothing was stored. The fix is one edit to <code>info.version</code> in the spec file.
       </li>
       <li>
-        A pull-request pipeline catches this before the merge with <code>"dry_run": true</code>.
+        A pull-request pipeline can catch this before the merge: with <code>"dry_run": true</code> in the body of <code>POST /provide</code>, the HTTP call that publishes a spec to Sanshain, every check runs and nothing is stored.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -352,21 +335,17 @@
   >
     <h2>5. A breaking change behind a minor bump is refused</h2>
     <p>
-      The team takes the hint, sets <code>1.1.0</code>, and in the same change renames the path
-      parameter of <code>GET /payments/{id}</code>. That removes a path every Consumer may pin. The
-      release pipeline's exchange, recorded by hand:
+      The team sets <code>1.1.0</code> and, in the same change, renames the path parameter of <code>GET /payments/{id}</code> to <code>{paymentId}</code>. Sanshain compares path templates as written, so the renamed template counts as a removed path, and a removed path is a breaking change. The release pipeline's exchange was made with <code>curl</code>.
     </p>
     <pre class="evidence" data-evidence="developer/05-breaking-minor.txt"></pre>
     <pre class="evidence" data-evidence="developer/05-breaking-minor.http"></pre>
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        Sanshain compared against the latest GA, <code>1.0.0</code>, found a removed path, and asks
-        for <code>2.0.0</code>.
+        Sanshain compared the spec with the highest GA (final, released) version below it, <code>1.0.0</code>, found the removed path, and proposes <code>2.0.0</code>: a breaking change needs a new major version.
       </li>
       <li>
-        The message names the path, so the decision (rename, or keep the old one deprecated) is an
-        informed one.
+        The message names the path, so the team can choose: take the new major, or keep the old path, marked deprecated, beside the new one and stay on <code>1.1.0</code>.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -388,8 +367,7 @@
   >
     <h2>6. <code>2.0.0</code> is accepted</h2>
     <p>
-      With <code>info.version: 2.0.0</code> the same document goes through. This time the Go client
-      publishes it, with the ga switch the release pipeline sets.
+      With <code>info.version: 2.0.0</code>, the document that step 5 refused as a breaking change behind a minor bump is accepted: a new major version is allowed to break. This time the Go client publishes it: one of the command-line tools that send a project's spec to Sanshain. The release pipeline sets the environment variable <code>SANSHAIN_GA=true</code>, which every Sanshain client reads as its switch for publishing a GA: a final version whose content never changes.
     </p>
     <p class="evidence-label">The client, in the release pipeline</p>
     <pre class="evidence" data-evidence="developer/06-major-ga.txt"></pre>
@@ -409,12 +387,10 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        Nothing happened to <code>orders</code>: it pins <code>1.0.0</code>, which stays served
-        unchanged. Pins never move on their own.
+        Nothing changed for <code>orders</code>: its pin, the exact version it declared in its own <code>sanshain.yaml</code>, is <code>1.0.0</code>, and Sanshain still hands that version out unchanged whenever orders fetches it. A pin never moves on its own.
       </li>
       <li>
-        The main graph will flag the pin as a major behind trunk; that is information, not a
-        failure.
+        The main graph, the dependency map on Sanshain's graph page that default-branch builds keep up to date, marks the pin as a whole major version behind the version that the CI build of payments' default branch published last. That is information, not a failure.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -434,9 +410,7 @@
   >
     <h2>7. A snapshot is overwritten, then promoted</h2>
     <p>
-      Work on 2.1.0 starts. The first provide stores a snapshot; a second provide with more content
-      overwrites it under the same number; when the team is done, the ga switch promotes exactly
-      that content. The three exchanges are recorded by hand:
+      Work on 2.1.0 starts as a snapshot, a draft version that may still change. Each publish of a spec to Sanshain is a provide: one <code>POST /provide</code> with the spec in its body. The first provide stores the snapshot; a second one with more content overwrites it under the same number, the 2.1.0 in the spec's <code>info.version</code>. When the team is done, a third provide sends that same spec again, byte for byte, with <code>"stability": "ga"</code> in its body where the first two said <code>"snapshot"</code> (the ga switch), and so promotes exactly that content to GA, a final version that never changes. The three exchanges were made with <code>curl</code>.
     </p>
     <pre class="evidence" data-evidence="developer/07-snapshot.txt"></pre>
     <p class="evidence-label">First snapshot</p>
@@ -448,15 +422,13 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        A snapshot takes new content under the same number without a <code>409</code>:
-        <code>inserts: 1</code> on the overwrite.
+        A snapshot, a draft version, takes new content under the same number without a <code>409</code> refusal (<code>inserts: 1</code> on the overwrite). Only the user who provided it last may overwrite it; different content from anyone else gets a <code>409</code>.
       </li>
       <li>
-        GA of the same bytes is a promotion (<code>promoted: true</code>, zero changes); GA of
-        different bytes would be a <code>409</code> like step 4.
+        Publishing the same bytes as GA, a final version that never changes, is a promotion: the snapshot becomes that GA in place, under its number (<code>promoted: true</code>, zero changes). GA with different bytes would get the <code>409</code> of step 4.
       </li>
       <li>
-        Consumers that pinned the snapshot saw it change under them; the ETag told their builds.
+        Consumers (services that fetch its endpoints) that pinned the snapshot's version saw its content change; the changed ETag told their builds to generate again.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -479,8 +451,7 @@
   >
     <h2>8. The diff between two versions, and one endpoint's history</h2>
     <p>
-      Someone in orders asks what 2.0.0 changed. The diff is one call with a session; the history of
-      a single endpoint is another, and the spec viewer shows both.
+      Someone in orders asks what 2.0.0 changed. One call returns the diff between the specs of two versions; another returns the history of a single endpoint across all versions. Both calls are shown below. The spec viewer, the page of the web UI that shows a version's spec, offers both as well.
     </p>
     <p class="evidence-label">The diff</p>
     <pre class="evidence" data-evidence="developer/08-diff.http"></pre>
@@ -497,15 +468,13 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The diff is a unified patch of the stored documents; <code>path</code> and
-        <code>method</code> narrow it to one snippet.
+        The diff is a unified patch between the two stored documents; the parameters <code>path</code> and <code>method</code> narrow it to one endpoint.
       </li>
       <li>
-        The trail answers the snippet as stored in each version and marks the ones that changed it.
+        The history returns the endpoint's snippet, the part of the spec that holds just that endpoint and the schemas it references, as stored in each version, and marks each version in which that part differs from the version before.
       </li>
       <li>
-        The diff route is administrative and takes a session; the trail route takes an API token, so
-        a script can ask.
+        The diff route is under <code>/admin</code> and needs a signed-in browser session; the history route takes an API token, so a script can call it.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -531,10 +500,7 @@
   >
     <h2>9. A release branch is cut, and a report scoped to it</h2>
     <p>
-      Release day. A releaser cuts a
-      <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>: a named copy of the main
-      graph as it is now. The report scoped to it describes what production will be; a hotfix
-      pipeline on that release requires with the branch's tag, here with the Conan client.
+      On release day a user with the releaser role cuts a <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>: a copy, under a name, of the main graph as it is at that moment. The main graph is Sanshain's map of which service pins (uses exactly) which version of which other service, as default-branch builds report it. Later default-branch builds do not change the copy; only builds that name the branch as their tag do. A report, Sanshain's answer listing which service pins which version, scoped to the branch describes what production will run. A hotfix pipeline of orders on that release then fetches the endpoints it uses from Sanshain (a require) and its client sends the branch's name as the tag of that call (a client setting, such as the variable <code>SANSHAIN_TAG</code>), so Sanshain records the hotfix's dependencies under that branch. Here it uses the Conan client, Sanshain's client for builds with Conan, the C/C++ package manager.
     </p>
     <p class="evidence-label">The cut</p>
     <pre class="evidence" data-evidence="developer/09-branch-cut.http"></pre>
@@ -553,16 +519,13 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The branch records <code>source: trunk</code> and the instant it was born from; the pin set
-        is <code>orders → payments 1.0.0</code>, the trunk pin.
+        The branch records <code>source: trunk</code> (it was copied from the main graph) and the instant it was copied, the exact date and time of the cut; its only pin (a version one service fixed for another) is <code>orders → payments 1.0.0</code>, the version orders' default-branch build pinned.
       </li>
       <li>
-        <code>scope_label</code> stamps the report; <code>?scope=main</code> or
-        <code>?scope=release-2026.10@&lt;instant&gt;</code> work the same way.
+        The report's field <code>scope_label</code> names the scope it covers, here the branch; <code>?scope=main</code> or <code>?scope=release-2026.10@&lt;instant&gt;</code> select other scopes the same way: the main graph, Sanshain's map built from default-branch builds, or the branch at an earlier instant, a timestamp such as <code>2026-10-20T12:00:00Z</code>.
       </li>
       <li>
-        The tagged require updates the branch's graph and nothing else; the version rules are
-        untouched.
+        The hotfix's fetch (a require) that sent the branch's name as its tag updates the branch's graph and the dev graph, never the main graph. The dev graph is a second map that records the fetches and publishes of every build, from any branch, and drops entries older than 30 days by default. The tag changes only where the call is recorded: the version rules, which versions Sanshain accepts or refuses, stay the same.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -586,10 +549,7 @@
   >
     <h2>10. The catalog push: periphery and context</h2>
     <p>
-      <code>catalogInfo: catalog-info.yaml</code> in step 1's file makes every build push the
-      Backstage descriptor too. The Maven plugin does it here; Sanshain reads the owner, the
-      description, the source location, the links and the <code>dependsOn</code> resources, and the
-      node gets a context.
+      Step 1's <code>sanshain.yaml</code> has <code>catalogInfo: catalog-info.yaml</code>, so every build also pushes the project's Backstage descriptor to Sanshain: the file in which Backstage, a developer portal, describes the service. Here the Maven plugin pushes it. Sanshain reads the owner, the description, the source location, the links and the <code>dependsOn</code> resources (the databases, queues and other things outside the service that it lists as needed), and shows them on the payments page as its context.
     </p>
     <p class="evidence-label">The push, in the pipeline</p>
     <pre class="evidence" data-evidence="developer/10-catalog-push.txt"></pre>
@@ -606,13 +566,11 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        Only <code>resource:</code> refs become peripheral nodes; edges between systems stay
-        Sanshain's own.
+        Only the <code>dependsOn</code> entries that start with <code>resource:</code> become peripheral nodes in the graph, nodes drawn at the edge of the graph for dependencies outside Sanshain, such as a database. Edges between services come only from Sanshain's own publishes (provides) and fetches (requires).
       </li>
-      <li>A repeat push of an unchanged file changes nothing and emits no event.</li>
+      <li>A repeat push of an unchanged file changes nothing that is stored.</li>
       <li>
-        A file Sanshain cannot read as the project's Component is still <code>200</code>, with
-        <code>recorded: false</code> and a <code>Sanshain-Warning</code>.
+        A file in which Sanshain finds no Component, the Backstage entry for a piece of software, with the service's name (case ignored) still answers <code>200</code>, with <code>recorded: false</code> and a <code>Sanshain-Warning</code> header, so the build does not fail.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -636,9 +594,7 @@
   >
     <h2>11. The free validator, before publishing</h2>
     <p>
-      For the next version the team checks the draft locally first.
-      <code>POST /validate</code> needs no token and stores nothing; it runs the same parsing,
-      version extraction and splitting a provide would.
+      Before publishing the next version, the team checks its draft. <code>POST /validate</code> needs no token and stores nothing. It does the first part of what publishing does: it parses the spec, reads its version and splits it into its endpoints, then stops.
     </p>
     <p class="evidence-label">A valid draft</p>
     <pre class="evidence" data-evidence="developer/11-validate.http"></pre>
@@ -647,12 +603,10 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        Always <code>200</code> with a verdict, so a script parses one shape;
-        <code>valid: false</code> carries the reason.
+        It answers <code>200</code> with a verdict for valid and invalid documents alike, so a script parses one shape; <code>valid: false</code> comes with the reason.
       </li>
       <li>
-        The version-line rules (steps 4 and 5) are not part of it: those need the Producer's history
-        and run on a real provide or a dry run.
+        It does not apply the version rules of steps 4 and 5: those compare the draft with the versions the Producer, the service that publishes this spec, published before, so they run only when the spec is really published, or in a dry run: a publish that checks everything and stores nothing.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -671,9 +625,7 @@
   >
     <h2>12. An AI assistant asks the catalog over MCP</h2>
     <p>
-      A developer configures Claude Code with a read-only token. The token is minted with the
-      account page's call; the assistant's question travels as a JSON-RPC <code>tools/call</code>;
-      and the same token is refused the moment it tries to publish.
+      A developer connects Claude Code, an AI coding assistant, to Sanshain's MCP endpoint (Model Context Protocol, the way AI assistants call tools). First they create a read-only API token, with the call the account page makes. The assistant then asks its question by calling one of Sanshain's tools: a <code>tools/call</code> request, MCP's message for calling a tool, sent as JSON over HTTP. The same token is refused when it tries to publish.
     </p>
     <p class="evidence-label">A read-only token</p>
     <pre class="evidence" data-evidence="developer/12-read-only-token.http"></pre>
@@ -684,15 +636,13 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The tool answers the version lines, the consumers and their pins, and the context from step
-        10, in one compact document.
+        The <code>describe_service</code> tool, one of the tools Sanshain offers AI assistants over MCP, returns the version lines (each API's sequence of versions), the Consumers (services that use the API) with the versions they pin (use exactly), and the context from step 10, in one compact document.
       </li>
       <li>
-        A read-only token cannot provide, require or push, whoever owns it: the scope is fixed at
-        creation.
+        A read-only token cannot provide, require or push a catalog, whoever owns it. Its scope is fixed when it is created.
       </li>
       <li>
-        In Claude Code the configuration is one line:
+        In Claude Code the configuration is one command:
         <code
           >claude mcp add --transport http sanshain https://sanshain.corp/mcp --header
           "Authorization: Bearer san_…"</code
@@ -718,10 +668,7 @@
   >
     <h2>13. Where a snapshot comes from: its git branch</h2>
     <p>
-      The Producer page of <code>orders</code> lists a dozen snapshots, and nobody remembers who
-      built <code>1.12.0</code>. From 2.18.0 every build sends its git branch with the provide, read
-      from the runner's variables (and only last from <code>git</code> itself), and the version row
-      says it: built on <code>feature/master/login</code>, to be merged into <code>master</code>.
+      The Producer page of <code>orders</code>, the web page that lists the versions orders has published, shows a dozen snapshots (draft versions), and nobody remembers who built <code>1.12.0</code>. Since 2.18.0 every build that publishes a spec to Sanshain sends its git branch along. The clients read it from the CI runner's variables, and from <code>git</code> only as a last resort. The version row shows it: built on <code>feature/master/login</code>, to be merged into <code>master</code>.
     </p>
     <pre><code>curl -X POST "$SANSHAIN_URL/provide" -H "Authorization: Bearer $SANSHAIN_TOKEN" \
   -H "Content-Type: application/json" \
@@ -738,15 +685,14 @@
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The target <code>master</code> was never sent: the administrator's branch naming pattern
+        The target <code>master</code> was never sent. The administrator's branch naming pattern
         <code>^(?&lt;kind&gt;feature|bugfix|hotfix)/(?&lt;target&gt;release/[^/]+|main|master)/</code>
-        read it from the name. A pull request build's own target wins over the pattern.
+        read it from the branch name. When a pull-request build sends its own target branch, that target wins over the pattern.
       </li>
       <li>
-        The version keeps the branch it was born on. The trunk build after the merge provides the
-        same bytes from <code>master</code>, and the row still says where the work was done.
+        A version keeps the branch it was first published from. The trunk build, the CI build of the default branch, publishes the same bytes from <code>master</code> after the merge, and the row still shows where the work was done.
       </li>
-      <li>The branch never changes what a require serves: that is still only the Pin.</li>
+      <li>The branch is shown for people: it never changes what a Consumer, a service that uses the API, gets when it fetches the version (a require), which depends only on the version number it asked for (its pin). Its one other use is choosing the number Sanshain proposes after a refusal (step 14).</li>
     </ul>
     <p class="eyebrow">Go deeper</p>
     <p>
@@ -764,25 +710,19 @@
   >
     <h2>14. A hotfix on a side line gets a patch</h2>
     <p>
-      <code>2.6.0</code> is in production, the trunk is at <code>2.23.0</code>. A fix on
-      <code>release/2.6</code> changes <code>2.6.0</code> and is refused, as a GA is immutable. Before
-      2.18.0 the proposal was <code>2.24.0</code>, which puts the fix on top of seventeen minors it
-      never had. Now the branch says it is a side line of semver, and the proposal stays there:
+      Version <code>2.6.0</code> of orders is in production, and trunk is at <code>2.23.0</code>. A fix on the git branch <code>release/2.6</code> changes <code>2.6.0</code>, and Sanshain, the service that stores every published version, refuses it because a GA, a final version, never changes. Before 2.18.0 the proposal was <code>2.24.0</code>, which puts the fix on top of seventeen minor versions it never had. Now the branch name marks the build as a maintenance branch, and the proposal is the next patch of <code>2.6</code>:
     </p>
     <pre><code>{ "error": "version 2.6.0 of openapi 'orders' is GA and immutable, but the submitted content differs — did you forget to increment info's version? Publish as 2.6.1 instead",
   "proposed_version": "2.6.1" }</code></pre>
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        A branch is a maintenance branch when its kind is <code>release</code>,
-        <code>bugfix</code> or <code>hotfix</code> (the administrator can change the list), when it
-        matches an extra pattern, or when the build sends a Sanshain stream tag.
+        A refused build on a maintenance branch is proposed the next patch of the version it changes. A branch counts as one when its kind (the part of its name the administrator's naming pattern of step 13 reads as kind, such as <code>release</code> in <code>release/2.6</code>) is <code>release</code>, <code>bugfix</code> or <code>hotfix</code> (the administrator can change this list), when it matches an extra pattern the administrator sets, or when the build sends a tag: the name of a release branch cut in Sanshain (step 9), the service that stores the versions, which the client sends with the build as a setting of its own, not a git tag.
       </li>
       <li>
-        A breaking change still gets a new major: Sanshain never proposes a number it would then
-        refuse.
+        A breaking change still gets a new major version: Sanshain never proposes a number it would then refuse.
       </li>
-      <li><code>main</code> and <code>master</code> keep the minor proposal of step 4.</li>
+      <li>Every other branch, <code>main</code> and <code>master</code> included, keeps the minor proposal of step 4.</li>
     </ul>
     <p class="eyebrow">Go deeper</p>
     <p>
@@ -799,8 +739,7 @@
   >
     <h2>15. A free move for the shop</h2>
     <p>
-      <code>shop</code> pins <code>orders 1.5.0</code> and requires <code>GET /orders</code>. Six versions later the endpoint has not changed its shape, only its description did. Sanshain
-      says so on every require, so the build log of the shop shows it:
+      The <code>shop</code> service pins (uses exactly) <code>orders 1.5.0</code> and requires (fetches) <code>GET /orders</code>. Six versions later the endpoint's shape has not changed; only its description has. On every require, the fetch of those endpoints, Sanshain, the service the shop fetches its API specs from, names the newest version the shop could move to without a breaking change to the endpoints it requires, in the <code>x-sanshain-upgrade</code> header: a free move. Only those endpoints are compared; changes to other endpoints of orders do not count. It sits beside the headers that say the pinned version was found (<code>served</code>) and is a GA, a final version. The shop's build log shows them:
     </p>
     <pre><code>x-sanshain-resolution: served
 x-sanshain-version: 1.5.0
@@ -814,9 +753,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
       />
     </figure>
     <p>
-      On top of the pages, the strips say who stands where: the Producer page draws one bar per
-      version with the Consumers that pin it, the Consumer page one column per version of its
-      require set, the <code>requires</code> section of its <code>sanshain.yaml</code>.
+      Two strips on the web pages show who pins which version. A pin is the exact version of an API a Consumer (a service using it) fetches. The Producer page, the page of the service that publishes the API, draws one bar per version, with the Consumers that pin it. The Consumer page draws one column per version of its require set: the <code>requires</code> list in its <code>sanshain.yaml</code>, which names the endpoints it fetches and the exact version of each. Sanshain gives that list a new number (1, 2, …) each time its content changes to one not seen before, and each column shows the pins of one number.
     </p>
     <figure class="screenshot">
       <img
@@ -828,14 +765,13 @@ x-sanshain-upgrade: 1.11.0</code></pre>
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        Only the endpoints the shop requires count, so the move may even cross a major that broke
-        someone else's.
+        Only the endpoints the shop requires (fetches) count, so the move may even cross a major version that broke endpoints other Consumers (services using orders) use.
       </li>
       <li>
-        A GA Pin is offered GAs only; the <code>1.12.0</code> snapshot of step 13 is not proposed.
+        The shop's pin (the exact version it uses) is on a GA, a final version, and a pin on a GA is offered GA versions only: the <code>1.12.0</code> snapshot of step 13, a draft version that may still change, is not proposed to it.
       </li>
       <li>
-        The Producer page lists, per version, the endpoints it added, changed, removed or
+        The Producer page of orders, the page in Sanshain's web interface that lists every version orders has published, lists, per version, the endpoints it added, changed, removed or
         deprecated against the GA below:
       </li>
     </ul>
@@ -863,9 +799,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   >
     <h2>16. Bulbao ]|[ - alpha: a Product release</h2>
     <p>
-      The shop is shipped as one Helm umbrella chart. Its release pipeline pushes the chart after
-      publishing it, and every chart version becomes a release of the Product, with the name sales
-      gave it:
+      The shop is shipped as one Helm umbrella chart, a chart that bundles the charts of several services. After publishing the chart, its release pipeline pushes <code>Chart.yaml</code> to Sanshain, the service that keeps the API versions of every service in the shop. Each chart version becomes a release (a push of the same version again replaces it) of the Product <code>shop</code>, a named group of systems, under the name sales gave it in the <code>sanshain/sales-name</code> annotation. The second dependency is the chart of the <code>shop</code> service itself, which shares its name with the Product:
     </p>
     <pre><code>apiVersion: v2
 name: shop
@@ -890,16 +824,14 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart" \
     <p class="eyebrow">What to notice</p>
     <ul>
       <li>
-        The sheet reads the API versions from main at the moment of the push; the pipeline may name
-        a sanshain-branch instead. The release keeps showing what it shipped.
+        The release sheet takes each member's API versions from the main graph at the moment of the push. The main graph is Sanshain's list of who uses which version, one entry per pair of services such as <code>shop → orders 1.5.0</code>, written by the builds of each service's default branch. The pipeline may name a sanshain-branch instead: a copy of that list a releaser saved under a name, such as <code>release-2026.10</code>, on release day (step 9), which later default-branch builds leave unchanged. The release keeps showing what it shipped, even after the main graph moves on.
       </li>
       <li>
         The shop still pins <code>orders 1.5.0</code> while the release ships
-        <code>1.11.0</code>: the sheet marks it, and names the free move from step 15.
+        <code>1.11.0</code>: the sheet marks it, and names the free move (step 15): the newest version the shop could move to without a breaking change.
       </li>
       <li>
-        <strong>Compare</strong> puts <code>1.2.0</code> and <code>1.3.0</code> side by side: per
-        member the API versions that moved, with the endpoints each moved line changed.
+        <strong>Compare</strong> shows <code>1.2.0</code> and <code>1.3.0</code> side by side: per member (each service the umbrella chart of this step lists as a dependency), the API versions that moved and the endpoints each moved version changed.
       </li>
     </ul>
     <p class="eyebrow">Go deeper</p>
@@ -912,16 +844,12 @@ curl -X PUT "$SANSHAIN_URL/products/shop/chart" \
 
 <h2>Behind the story</h2>
 <p>
-  The single tasks of this story, and a few the story does not tell, are the
-  <a href="recipes.html">Developer recipes</a>. The operator who installed this instance has
-  <a href="../operator/story.html">a story of their own</a>. To re-record both against a newer
-  release, run <code>just record-walkthroughs</code> in the repository: it builds the service,
-  starts a fresh instance, replays every step with the real clients (cargo-sanshain, the JavaScript
-  client, the Go client, the Conan client, the Maven plugin) and <code>curl</code>, compares every
-  answer with what the step expects, and overwrites <code>site/evidence/</code>.
+  Each task of this story, and a few more, has a short how-to page of its own among the <a href="recipes.html">Developer recipes</a>, for a developer who needs one step without the story. The operator, the person who installs and runs Sanshain, has <a href="../operator/story.html">a story of their own</a> in the same form: from the install to a restored backup.
+</p>
+<p>
+To record both stories again against a newer release, run <code>just record-walkthroughs</code> in the repository (<code>just</code> is its command runner). It builds the service and starts a fresh instance. It replays every recorded step with the real clients, the command-line tools that talk to Sanshain (cargo-sanshain, the JavaScript, Go and Conan clients, the Maven plugin), and falls back to <code>curl</code> where a client is missing. It empties <code>site/evidence/</code> first and writes each step's answer as it goes. When an answer differs from what the step expects, it stops there and names the step, so the folder then holds only the steps before it.
 </p>
 
-<p class="checked">
-  Steps 1 to 12 recorded against v2.10.0; steps 13 to 16 written for v2.18.0, their pictures taken
+<p class="checked"> Checked against v2.25.3. Steps 1 to 12 recorded against v2.10.0; steps 13 to 16 written for v2.18.0, their pictures taken
   by <code>just screenshots</code>.
 </p>

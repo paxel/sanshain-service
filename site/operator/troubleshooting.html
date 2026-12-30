@@ -1,23 +1,33 @@
-<!-- page: title="Troubleshooting" track="operator" order=9 summary="Every message the service can answer or log, quoted as it appears, with its cause and fix: startup and configuration, the database, logins and tokens, LDAP and OIDC, provides and requires, webhooks, backup, settings and the web pages." -->
+<!-- page: title="Troubleshooting" track="operator" order=9 summary="The messages an operator meets, quoted as the service answers or logs them, each with its cause and fix: startup and configuration, the database, sign-in and tokens, LDAP and OIDC, webhooks, backup, settings, the refusals developers meet in their builds, and the web pages." -->
 <p class="lede">
-  The messages below are quoted as the service writes them, so a search for the text you see lands
-  here. Each one has its cause and its fix. Messages that a developer meets in a pipeline (<code
-    >409</code
-  >
-  with a proposed version, <code>404</code> <a href="../start/glossary.html#unknown">unknown</a>,
-  <code>410</code> <a href="../start/glossary.html#absent">absent</a>) are explained at the end and
-  in depth in <a href="../developer/ci-integration.html">CI integration</a>.
+  Sanshain is the server where your teams' builds publish their API specifications and fetch the
+  endpoints they call from other teams' specifications. This page lists the messages you meet while
+  running it, each quoted as the service writes it, so a search for the text you see lands on its
+  entry. Each entry says what causes the message and what to do.
+</p>
+<p>
+  An HTTP answer carries its message in the <code>error</code> field of a JSON body, for example
+  <code>{"error": "User already exists"}</code>. The entries below show the status code in front of
+  the message.
+</p>
+<p>
+  The messages developers meet in their builds are in
+  <a href="#provides-and-requires">Provides and requires</a>, near the end.
 </p>
 
 <h2>Startup</h2>
+<p>
+  A message that starts with <code>ERROR:</code> or <code>CONFIGURATION ERROR:</code> stops the
+  service: it is printed to standard error, and the process exits with status 1.
+</p>
 <dl>
   <dt>
     <code>ERROR: Address 0.0.0.0:3000 already in use. Another instance might be running.</code>
   </dt>
   <dd>
-    The port is taken. Stop the other process, or set
-    <code>BIND_ADDRESS</code> (<code>BIND_ADDRESS=0.0.0.0:3080</code>). There is no
-    <code>PORT</code> variable.
+    Another process already listens on the port. Stop that process, or move Sanshain to another
+    port with <code>BIND_ADDRESS</code>, for example <code>BIND_ADDRESS=0.0.0.0:3080</code>. There
+    is no <code>PORT</code> variable.
   </dd>
   <dt>
     <code
@@ -26,8 +36,10 @@
     >
   </dt>
   <dd>
-    A numeric variable holds something that is not a number. The service refuses to run with a
-    setting it did not apply; fix or unset it. The same shape names any numeric variable.
+    A variable that takes a number holds something else; here the letter O stands in for a zero.
+    The service refuses to start rather than run with a setting it ignored. Correct the value, or
+    unset the variable to get the default the message names. The same message names any numeric
+    variable.
   </dd>
   <dt>
     <code
@@ -36,9 +48,10 @@
     >
   </dt>
   <dd>
-    A fixed-vocabulary variable (<code>LOG_FORMAT</code>, <code>OTEL_ENABLED</code>,
-    <code>MCP_ENABLED</code>, <code>WEBHOOKS_ENABLED</code>) holds another value. Values are
-    case-insensitive and trimmed.
+    Four variables take one word from a fixed list: <code>LOG_FORMAT</code> (<code>json</code>,
+    <code>text</code>), and <code>OTEL_ENABLED</code>, <code>MCP_ENABLED</code> and
+    <code>WEBHOOKS_ENABLED</code> (<code>true</code>, <code>false</code>). Any other word stops the
+    start. Upper or lower case and surrounding spaces do not matter.
   </dd>
   <dt>
     <code>CONFIGURATION ERROR: MAX_SPEC_BODY_BYTES=0 would reject every request.</code>,
@@ -47,19 +60,28 @@
     <code
       >… WEBHOOK_WORKER_INTERVAL_SECS and WEBHOOK_DELIVERY_TIMEOUT_SECS must be greater than
       0.</code
-    >
+    >, <code>… CLEANUP_INTERVAL_SECS must be greater than 0.</code>
   </dt>
-  <dd>A zero that would make a feature useless. Unset the variable or give it a positive value.</dd>
+  <dd>
+    These variables refuse <code>0</code>, because a zero would make their feature useless. Unset
+    the variable to get its built-in default, or give it a positive value.
+  </dd>
   <dt>
     <code
       >CONFIGURATION ERROR: PUBLIC_BASE_URL="sanshain.corp" must start with http:// or
       https://.</code
     >
   </dt>
-  <dd>Give the full origin: <code>https://sanshain.corp</code>.</dd>
+  <dd>
+    <code>PUBLIC_BASE_URL</code> is the address people use to reach Sanshain: the first-login
+    message, the links in webhook messages and the setup answers of the MCP endpoint are built on
+    it. It must include the scheme: <code>https://sanshain.corp</code>.
+  </dd>
   <dt><code>ERROR: Invalid bind address '…': …</code></dt>
   <dd>
-    <code>BIND_ADDRESS</code> must be <code>host:port</code> with a numeric port; IPv6 in brackets.
+    <code>BIND_ADDRESS</code> must be an IP address and a numeric port, such as
+    <code>0.0.0.0:3000</code>. An IPv6 address goes in brackets: <code>[::]:3000</code>. A host
+    name such as <code>localhost:3000</code> is refused.
   </dd>
   <dt>
     <code
@@ -68,16 +90,32 @@
     >
   </dt>
   <dd>
-    <code>EXTRA_CA_CERTS_DIR</code> points at a path that is not mounted. Mount it or unset the
-    variable. Variants: <code>Could not read CA certificate directory '…': …</code> (permissions)
-    and <code>Could not read CA certificate file '…': …</code> (a file with the right extension that
-    is not a PEM bundle, or holds no certificate). See
-    <a href="configuration.html#additional-ca-certificates">Additional CA certificates</a>.
+    <p>
+      <code>EXTRA_CA_CERTS_DIR</code> names a directory that does not exist in the container. Mount
+      the directory, or unset the variable. See
+      <a href="configuration.html#additional-ca-certificates">Additional CA certificates</a>.
+    </p>
+    <p>
+      From the directory <code>EXTRA_CA_CERTS_DIR</code> names, the service reads only the files
+      ending in <code>.pem</code>, <code>.crt</code> or <code>.cer</code>. A PEM certificate file with
+      any other ending, such as <code>ca.txt</code>, is skipped without a message, so its CA stays
+      untrusted: rename the file to one of those endings.
+    </p>
+    <p>
+      The directory can exist and the start still stop with
+      <code>Can't build the TLS trust store:</code>, followed by one of two other texts.
+      <code>Could not read CA certificate directory '…': …</code>: the service's user (UID 1000)
+      may not read the directory; fix its permissions. <code>Could not read CA certificate file
+      '…': …</code>: the file it names is not in PEM format or holds no certificate; replace it
+      with the PEM form of the CA certificate.
+    </p>
   </dd>
   <dt><code>ERROR: Failed to initialize OpenTelemetry tracing: …</code></dt>
   <dd>
-    <code>OTEL_ENABLED=true</code> and the exporter could not be built, usually a malformed
-    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>. The collector being down is not this error.
+    <code>OTEL_ENABLED=true</code> is set, and the trace exporter could not be set up, usually
+    because <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is malformed. It takes the collector's plain
+    gRPC address, such as the default <code>http://localhost:4317</code>. A collector that is down
+    does not cause this error.
   </dd>
   <dt>
     <code
@@ -86,7 +124,9 @@
     >
   </dt>
   <dd>
-    The server still sets <code>SANSHAIN_DEV_MODE</code>, which no longer does anything. Remove it;
+    A warning in the service log; the service starts. The environment still sets
+    <code>SANSHAIN_DEV_MODE</code>, which
+    no longer does anything: dev mode is now one of the authentication modes. Remove the variable;
     see <a href="authentication.html#developer-mode">Developer mode</a>.
   </dd>
   <dt>
@@ -95,44 +135,56 @@
       to restrict access to localhost.</code
     >
   </dt>
-  <dd>Informational. In a container this is what you want.</dd>
+  <dd>
+    Sanshain listens on every network interface. In a container this is what you want. The service
+    starts, and the warning needs no action.
+  </dd>
 </dl>
 
 <h2>Database</h2>
+<p>These messages stop the start as well, with exit status 1.</p>
 <dl>
   <dt><code>ERROR: Can't connect to SQLite database: …</code></dt>
   <dd>
-    The directory of the file in <code>DATABASE_URL</code> does not exist or is not writable by the
-    service's user (UID 1000 in the manifests). <code>mode=rwc</code> creates the file, not the
-    directory.
+    The service cannot open the SQLite file named in <code>DATABASE_URL</code>. Usually the file's
+    directory does not exist, or the service's user (UID 1000 in the image and the manifests) may
+    not write to it. <code>mode=rwc</code> in the URL creates the file, but not the directory.
   </dd>
   <dt><code>ERROR: Can't connect to PostgreSQL database: …</code></dt>
   <dd>
-    Host, port, credentials or network. Check the URL and that the pod can reach the server;
-    <code>/ready</code> answers <code>503</code> for the same reason at runtime.
+    The PostgreSQL server in <code>DATABASE_URL</code> could not be reached, or refused the login.
+    Check host, port, user and password, and that the pod can reach the server. While the service
+    runs, <code>/ready</code> answers <code>503</code> when it loses the database.
   </dd>
   <dt><code>ERROR: Invalid database URL: …</code></dt>
   <dd>
-    A SQLite URL the driver cannot parse. The shape is
-    <code>sqlite:/data/sanshain.db?mode=rwc</code>.
+    A <code>DATABASE_URL</code> that does not start with <code>postgres://</code> or
+    <code>postgresql://</code> is read as SQLite, and the SQLite driver cannot read this one. Write
+    it in the shape of a working SQLite URL, such as <code>sqlite:/data/sanshain.db?mode=rwc</code>,
+    or as a PostgreSQL URL.
   </dd>
   <dt>
     <code>ERROR: Can't run SQLite migrations: …</code> / <code>… PostgreSQL migrations: …</code>
   </dt>
   <dd>
-    A migration failed, or the database was touched by a newer version (migrations are
-    forward-only). Restore the backup from before the upgrade, see
+    A migration, the schema update each release runs at start, failed. A common cause is a database
+    that a newer Sanshain has already migrated: migrations only go forward, so an older version
+    cannot open it. Restore the backup from before the upgrade; see
     <a href="backup.html">Backup and restore</a>.
   </dd>
   <dt><code>ERROR: Can't normalize stored spec text: …</code></dt>
   <dd>
-    The one-time rewrite of stored spec text (2.4.0, ADR-0008) failed (a database error mid-way).
-    The next start repeats it; every step is idempotent.
+    A one-time rewrite at start failed with a database error. Since 2.4.0 the service stores the
+    text of the published API specifications with plain line feeds and without a byte-order mark,
+    and it converts older stored text
+    once. Start the service again: the next start repeats the rewrite, and each step is safe to
+    repeat.
   </dd>
   <dt><code>ERROR: Can't claim root usernames: …</code></dt>
   <dd>
-    Creating the placeholder accounts for unclaimed <code>SANSHAIN_ROOT_USERS</code> names failed; a
-    database error.
+    At start the service creates a placeholder account for each name in
+    <code>SANSHAIN_ROOT_USERS</code> that has no account yet, so nobody else can register the name
+    of one of the root users. Creating those accounts failed with a database error.
   </dd>
 </dl>
 
@@ -140,56 +192,118 @@
 <dl>
   <dt>Lost the initial root password</dt>
   <dd>
-    There is no password reset, and <code>SANSHAIN_ROOT_USERS</code> does not help: a name added
-    there is claimed at startup as a placeholder account with a random, unknown password (only a
-    directory login under that name can use it), and registering it is refused. The initial admin is
-    created only while the <code>users</code> table is empty, so the options are: restore a
-    <a href="backup.html">backup</a> taken while the password was known; or delete every row of
-    <code>users</code> (<code>DELETE FROM users;</code> with <code>sqlite3</code> on the stopped
-    service's file, or <code>psql</code>), which removes <strong>every</strong> account, session and
-    API token, so the next start creates the initial admin again with
-    <code>INITIAL_ADMIN_PASSWORD</code> or a new random password in
-    <code>initial-admin-password</code>. The same way out applies when that file was lost before
-    the first login (PostgreSQL without a volume on <code>/data</code>, then a restart). The Danger Zone's
-    <strong>Nuke Users</strong> is not a way out: it spares every effective administrator, root
-    included, and needs a working admin session anyway.
+    <p>
+      Sanshain has no password reset. The service creates the initial admin only while its
+      <code>users</code> table is empty, so there are two ways back in:
+    </p>
+    <ul>
+      <li>
+        Restore a <a href="backup.html">backup</a> taken while the password was known.
+      </li>
+      <li>
+        Or empty the <code>users</code> table: stop the service, run
+        <code>PRAGMA foreign_keys = ON; DELETE FROM users;</code> with <code>sqlite3</code> on its
+        database file (on PostgreSQL <code>DELETE FROM users;</code> with <code>psql</code>), and
+        start the service again.
+      </li>
+    </ul>
+    <p>Emptying the table deletes <strong>every</strong> account, with its sessions and API
+    tokens.</p>
+    <p>
+      After the <code>users</code> table is emptied, the next start creates the initial admin
+      again (named <code>root</code> unless <code>INITIAL_ADMIN_USERNAME</code> says otherwise),
+      with <code>INITIAL_ADMIN_PASSWORD</code> when that variable is set. When it is unset, the
+      start writes a new random password to the file <code>initial-admin-password</code> beside
+      the database
+      (under <code>/data</code> on PostgreSQL).
+    </p>
+    <p>
+      The start after emptying the <code>users</code> table also sets the authentication mode
+      again, and only that start; later starts keep the mode an administrator picked. It sets it
+      to <code>INITIAL_AUTH_MODE</code>, or to Off when the variable is unset. In Off, the
+      maintenance mode, only administrators sign in and every call from builds answers
+      <code>503</code> until an administrator picks another mode.
+    </p>
+    <p>
+      The same way out, emptying the <code>users</code> table, applies when the file
+      <code>initial-admin-password</code> was lost before the first sign-in, for example
+      on PostgreSQL without a volume on <code>/data</code>, followed by a restart.
+    </p>
+    <p>
+      On an instance that signs in through LDAP or OIDC there is a shorter way: add your own
+      directory name to <code>SANSHAIN_ROOT_USERS</code> and restart. Your next directory sign-in
+      under that name has root rights.
+    </p>
+    <p>
+      With local passwords, a name added to <code>SANSHAIN_ROOT_USERS</code> is no way out. The
+      service creates it as a placeholder account with a random password nobody knows, and
+      registering the name is refused.
+    </p>
+    <p>
+      <strong>Nuke Users</strong> in the Danger Zone, the admin page's section of destructive
+      resets, is no way out either. It keeps every administrator, root included, and it needs a
+      working admin session anyway.
+    </p>
   </dd>
   <dt><code>POST /auth/login</code> answers <code>401</code></dt>
   <dd>
-    Wrong username or password, or an empty password, which is refused before any check; with LDAP,
-    the directory refused and the local check refused too. The log line and audit entry below say
-    which. While <a href="authentication.html#detailed-sign-in-errors">Detailed sign-in errors</a>
-    are on, the answer names the reason itself, for example
-    <code>The directory has no entry for this name. Try your other sign-in name: …</code>.
+    <p>
+      The sign-in was refused: wrong username or password, or an empty password. With LDAP, the
+      local account and the directory both refused. The sign-in page shows
+      <em>Invalid username or password.</em> The log line and audit entry described below name the
+      reason.
+    </p>
+    <p>
+      While <a href="authentication.html#detailed-sign-in-errors">Detailed sign-in errors</a> are
+      on, the answer itself names the reason, for example
+      <code>The directory has no entry for this name. Try your other sign-in name: the short name
+      instead of the e-mail address, or the other way round.</code> An administrator with
+      <code>manage_auth_config</code> turns them on on the Sign-in tab of the admin page, for 15
+      minutes at a time.
+    </p>
   </dd>
   <dt><code>Your directory account is locked. …</code></dt>
   <dd>
-    Active Directory locked the account after too many wrong passwords. It unlocks after the
-    directory's lockout duration, or a directory administrator unlocks it.
+    Active Directory locked the account after too many wrong passwords. The lock ends after the
+    directory's lockout duration, or when a directory administrator unlocks the account.
   </dd>
   <dt><code>The sign-in service is unavailable. Contact an administrator.</code></dt>
   <dd>
-    The directory could not be reached, or refused the service account. The log and audit entry say
-    <code>directory unreachable</code> or <code>directory error</code>; see <a href="#ldap">LDAP</a>.
+    Sanshain could not reach the directory, the directory refused Sanshain's own <span
+    data-no-term>service account</span> (its bind DN and password), or
+    the directory did not answer within <code>LDAP_OPERATION_TIMEOUT_SECS</code> (10 seconds). The
+    log line and audit entry say <code>directory unreachable</code> or
+    <code>directory error</code>; see <a href="#ldap">LDAP</a>.
   </dd>
-  <dt><code>WARN Sign-in refused user=t***m@company.com reason="…"</code></dt>
+  <dt><code>Sign-in refused user=t***m@company.com reason="…"</code></dt>
   <dd>
-    Every refused login, also as a <code>SIGN_IN_REFUSED</code> audit entry (type
-    <code>REJECT</code>). The typed name is masked: the part before an <code>@</code> keeps its first
-    and last character, the domain stays. To find someone's attempts, mask their name the same way.
-    The password is never logged. The reasons:
+    <p>
+      Every refused sign-in writes this warning to the service log, and an audit entry
+      <code>SIGN_IN_REFUSED</code> of type <code>REJECT</code>, the audit type of refused requests.
+      The password is never logged. The reasons are listed below.
+    </p>
+    <p>
+      The typed name is masked: the part before an <code>@</code> keeps its first and last
+      character with <code>***</code> between them, and the domain stays. To find someone's
+      attempts, mask their name the same way.
+    </p>
+    <p>The <code>reason</code> says why the sign-in was refused:</p>
     <ul>
       <li><code>empty password</code>, <code>wrong password</code>.</li>
-      <li>
-        <code>no account</code>: no local account of that name, and no directory to ask.
-      </li>
+      <li><code>no account</code>: no local account of that name, and no directory to ask.</li>
       <li><code>not approved</code>: approve the account under <strong>Users</strong>.</li>
-      <li><code>service account</code>: service accounts sign in with their tokens only.</li>
-      <li><code>administrators only</code>: the mode is Off or Dev.</li>
+      <li>
+        <code>service account</code>: an account for automation, which signs in with its API tokens
+        only.
+      </li>
+      <li>
+        <code>administrators only</code>: the mode is Off or Dev, where only administrators sign
+        in.
+      </li>
       <li>
         <code>no directory entry found by the user filter</code>: the directory has no entry for the
-        typed name. Usually the person typed their e-mail address and the User Filter only matches the
-        short name (or the other way round); widen the filter, for example
+        typed name. Usually the person typed their e-mail address and the User Filter matches only
+        the short name, or the other way round. Widen the filter, for example
         <code>(|(sAMAccountName={username})(mail={username}))</code>.
       </li>
       <li>
@@ -198,41 +312,75 @@
         <code>outside the allowed hours or workstations</code>: what Active Directory reported. Fix
         it in the directory. Other directories report these as <code>wrong password</code>.
       </li>
+      <li><code>directory refused</code>: the directory refused for a reason not listed here.</li>
       <li>
-        <code>directory refused</code>: the directory refused for a reason not listed here.
-      </li>
-      <li>
-        <code>directory unreachable</code>, <code>directory error</code>: see
-        <a href="#ldap">LDAP</a>; <strong>Test Connection</strong> shows the full message.
+        <code>directory unreachable</code>: no connection to the directory came up.
+        <code>directory error</code>: the directory refused Sanshain's <span data-no-term>service
+        account</span>, did not
+        answer in time, or answered a search with an error. For both, see <a href="#ldap">LDAP</a>;
+        <strong>Test Connection</strong> shows the full message.
       </li>
     </ul>
   </dd>
   <dt><code>POST /auth/login</code> answers <code>403</code></dt>
   <dd>
-    The account is pending approval (approve it under <strong>Users</strong>), or the mode is Off or
-    Dev, where only administrators sign in: the answer then names the mode
-    (<code>Sanshain is in maintenance; only administrators can sign in</code>).
+    <p>
+      A bare <code>403</code> (<code>Forbidden</code>): the account waits for approval. Approve it
+      under <strong>Users</strong> on the admin page, which needs the <code>manage_users</code>
+      permission.
+    </p>
+    <p>
+      A <code>403</code> that names the mode: the authentication mode is Off (maintenance, the API
+      is
+      closed) or Dev (calls need no token), and in both only administrators sign in. The answer
+      reads
+      <code>Sanshain is in maintenance; only administrators can sign in</code> or
+      <code>Sanshain is in dev mode; only administrators can sign in</code>.
+    </p>
   </dd>
   <dt><code>503 Service is in Maintenance Mode / Disabled</code></dt>
   <dd>
-    Every API call while the authentication mode is Off (maintenance), which is also where a fresh
-    instance starts unless <code>INITIAL_AUTH_MODE</code> is set. An administrator signs in and selects
-    another mode in the Authentication section or with <code>PUT /admin/auth-config</code>.
+    <p>
+      Every API call answers this while the authentication mode, the setting that decides how
+      people sign in, is Off: publishing a spec, fetching
+      endpoints, catalog uploads (a system's Backstage <code>catalog-info.yaml</code>), the reports
+      and the MCP endpoint for AI assistants.
+    </p>
+    <p>
+      A fresh instance starts in Off unless <code>INITIAL_AUTH_MODE</code> names another mode; the
+      variable is read on the very first start only. After that an administrator signs in and picks
+      another mode (Dev, calls without a token, for trials only; Local users; LDAP; or OIDC) in the
+      Authentication section of the admin page,
+      or with <code>PUT /admin/auth-config</code>.
+    </p>
   </dd>
   <dt><code>409 This username is reserved</code></dt>
   <dd>
-    Registration of a name in <code>SANSHAIN_ROOT_USERS</code>. See
+    Someone tried to register, or to create a service account under, a name listed in
+    <code>SANSHAIN_ROOT_USERS</code>. Those names belong to the root users. See
     <a href="configuration.html#root-users">Root users</a>.
   </dd>
   <dt><code>409 User already exists</code></dt>
   <dd>
-    Registration of a taken name, also one that only exists as an LDAP or OIDC shadow account.
+    The name is taken. That includes a name held only by a shadow account: the local account
+    Sanshain keeps for each person who signed in through LDAP or OIDC. The Users list tags such an
+    account <code>LDAP</code> or <code>OIDC</code>. Choose another name. The name stays that
+    person's
+    while the directory knows them: their next sign-in takes over any account of that name, so
+    deleting the shadow account frees the name only once they are gone from the directory.
   </dd>
   <dt>An API call answers a bare <code>403</code> or <code>401</code></dt>
   <dd>
-    <code>403</code> without a body: no <code>Authorization: Bearer</code> header at all.
-    <code>401</code>: the token is invalid, expired or revoked. Mint one on
-    <code>/account.html</code>.
+    <p>
+      <code>403</code> without a body: the call carried no <code>Authorization: Bearer</code>
+      header at all.
+    </p>
+    <p>
+      <code>401</code> without a body: a token was sent, but it is unknown, expired or revoked (a
+      bare
+      <code>403</code> means none was sent, see above). Create a new one on
+      <code>/account.html</code>.
+    </p>
   </dd>
   <dt>
     <code
@@ -241,8 +389,11 @@
     >
   </dt>
   <dd>
-    A read-only token on a write route. The scope is fixed at creation; mint a
-    <code>full</code> one.
+    A read-only token was used on a call that records something: publishing a spec (provide),
+    fetching endpoints (require, which records the dependency) or a catalog upload (catalog push).
+    A token's scope, read-only or full, is fixed when the token is created. Create a token with
+    scope <code>full</code> for the account the build uses: on <code>/account.html</code> while
+    signed in as that account, or, for a service account, by a holder of <code>manage_users</code>.
   </dd>
   <dt>
     <code
@@ -251,8 +402,14 @@
     >
   </dt>
   <dd>
-    A read-only token on the backup download. Every other admin route answers <code>401</code> to
-    any API token: they take sessions.
+    <p>
+      A read-only token called the SQLite backup download, the only <code>/admin/</code> route that
+      takes API tokens.
+    </p>
+    <p>
+      Every other <code>/admin/</code> route answers <code>401</code> to any API
+    token, because it takes a browser session only.
+    </p>
   </dd>
   <dt>
     <code
@@ -261,20 +418,27 @@
     >
   </dt>
   <dd>
-    Grant <code>releaser</code> to the CI user (<a href="roles.html">Roles and permissions</a>).
+    A build published a GA version, a final release, under an account without the releaser role.
+    Grant <code>releaser</code> to the build's account; see
+    <a href="roles.html">Roles and permissions</a>.
   </dd>
   <dt>
     A <code>user_manager</code> granting <code>admin</code> or <code>releaser</code> gets
     <code>403</code>
   </dt>
-  <dd>Both roles are admin-guarded; an admin or root grants them.</dd>
+  <dd>Only an administrator or a root user may grant these two roles.</dd>
   <dt>
     <code
       >400 Role 'maintainer' is scoped to specific Producers and cannot be granted
       instance-wide.</code
     >
   </dt>
-  <dd>Assign the user or group as a maintainer of a Producer instead.</dd>
+  <dd>
+    The maintainer role is granted per Producer, never for the whole instance. Assign the user or
+    group as a maintainer of the Producer instead, which needs the <code>manage_roles</code>
+    permission (held by the <code>admin</code> and <code>user_manager</code> roles); see
+    <a href="roles.html">Roles and permissions</a>.
+  </dd>
 </dl>
 
 <h2>LDAP</h2>
@@ -287,54 +451,90 @@
     >
   </dt>
   <dd>
-    Shown by <strong>Test Connection</strong>; a login that stalls the same way answers a bare
-    <code>401</code> after the local password check. The directory took the TCP connection and never
-    answered: almost always a scheme and port mismatch (<code>ldaps://</code> on 389, StartTLS on
-    636), otherwise a firewall that accepts and drops. The table in
-    <a href="authentication.html#timeouts-schemes-and-ports">Authentication</a> lists the
-    combinations. Test the port from inside the pod, not from a laptop.
+    <p>
+      Shown by <strong>Test Connection</strong>. The directory accepted the TCP connection, then
+      sent nothing for 10 seconds (<code>LDAP_OPERATION_TIMEOUT_SECS</code>).
+    </p>
+    <p>
+      Almost always the scheme does not match the port: <code>ldaps://</code> on the plain port
+      389, or StartTLS on the TLS port 636. Otherwise a firewall accepts the connection and drops
+      the traffic. The table in
+      <a href="authentication.html#timeouts-schemes-and-ports">Timeouts, schemes and ports</a>
+      lists the combinations. Test the port from inside the pod, not from a laptop.
+    </p>
+    <p>
+      A sign-in that stalls the same way waits as long, then answers <code>401</code>
+      <code>The sign-in service is unavailable. Contact an administrator.</code>
+    </p>
   </dd>
-  <dt>
-    <code
-      >400 The settings differ from the saved ones: enter the bind password again.</code
-    >
-  </dt>
+  <dt><code>400 The settings differ from the saved ones: enter the bind password again.</code></dt>
   <dd>
-    Shown by <strong>Test Connection</strong> and by saving: a field of the LDAP form differs from
-    the saved settings while the bind password still shows <code>****</code>. Type the bind
+    Shown by <strong>Test Connection</strong> and by saving. A field of the LDAP form differs from
+    the saved settings, while the bind password still shows <code>****</code>. Type the bind
     password, then test or save again; or undo the change. See
     <a href="authentication.html#testing-the-saved-connection">Testing the saved connection</a>.
   </dd>
   <dt><strong>Test Connection</strong> shows <code>502 Bad Gateway</code></dt>
   <dd>
-    Sanshain never answers 502; the ingress gave up before Sanshain's 10 s did. Raise the ingress
-    timeout above <code>LDAP_OPERATION_TIMEOUT_SECS</code>, or lower the variable.
+    Sanshain itself never answers <code>502</code>: the ingress or reverse proxy in front of it
+    gave up before Sanshain's own 10-second limit ran out. Raise the proxy's timeout above
+    <code>LDAP_OPERATION_TIMEOUT_SECS</code>, or lower the variable.
   </dd>
   <dt>
     <code>400 LDAP connection failed: Could not connect to LDAP server at ldap://…: …</code>
     followed by <code>DNS:</code>, <code>Resolvers:</code> and one line per address
   </dt>
   <dd>
-    The directory was never reached. The message names the step: <code>the hostname could not be
-    resolved</code>, <code>this container has no route to …</code>, <code>the network of … is
-    unreachable from this container</code>, <code>nothing listens on …</code> (host up, port
-    closed) or <code>no answer from … within 5 s</code> (host down or a firewall that drops). The
-    lines under it are the container's own diagnosis; read them as described in
-    <a href="authentication.html#when-the-directory-is-unreachable">When the directory is
-    unreachable</a>. <code>No route to host (os error 113)</code> in the brackets is the kernel
-    saying the same as the first line: the pod has no route to that address today, which is a
-    network change, not a directory one.
+    <p>
+      Sanshain never reached the directory. The message names the step that failed:
+      <code>the hostname could not be resolved</code>,
+      <code>this container has no route to …</code>,
+      <code>the network of … is unreachable from this container</code>,
+      <code>nothing listens on …</code> (the host is up, the port closed) or
+      <code>no answer from … within 5 s</code> (the host is down, or a firewall drops the
+      connection).
+    </p>
+    <p>
+      The lines under the message are the container's own diagnosis: the DNS lookup, the resolvers
+      from <code>/etc/resolv.conf</code>, and for each address a ping, a route lookup and a TCP
+      probe. How to read them is in
+      <a href="authentication.html#when-the-directory-is-unreachable"
+        >When the directory is unreachable</a
+      >.
+    </p>
+    <p>
+      <code>route no route from this container</code> on an address line is the kernel's own
+      verdict: the pod has no route to that address today. That is a change in the network, not in
+      the directory.
+    </p>
   </dd>
   <dt>
-    <code>400 LDAP connection failed: Connection failed: Could not connect to LDAP server at
-    ldaps://…: the server certificate is not trusted: …</code>
+    <code
+      >400 LDAP connection failed: Connection failed: Could not connect to LDAP server at
+      ldaps://…: the server certificate is not trusted: …</code
+    >
   </dt>
   <dd>
-    A private CA without <code>EXTRA_CA_CERTS_DIR</code>. The sibling messages name a certificate
-    that is not valid for the URL's host, one that has expired or is not valid yet (check the
-    clocks), a plain LDAP port answering an <code>ldaps://</code> URL, a refused handshake, or a
-    connection closed during StartTLS (a TLS port; use <code>ldaps://</code>). The rustls text
-    follows in brackets.
+    <p>
+      The directory's certificate comes from a CA the service does not trust, usually a private
+      CA. Mount that CA's certificate as a PEM file (<code>.pem</code>, <code>.crt</code> or
+      <code>.cer</code>) in a directory, point <code>EXTRA_CA_CERTS_DIR</code> at the directory and
+      restart Sanshain: it reads the directory at start.
+    </p>
+    <p>
+      The same message names other TLS problems in place of <code>not trusted</code>, with the TLS
+      library's own text in brackets after it:
+    </p>
+    <ul>
+      <li>a certificate that is not valid for the host name in the URL;</li>
+      <li>a certificate that has expired, or is not valid yet (check the clocks);</li>
+      <li>a plain LDAP port answering an <code>ldaps://</code> URL;</li>
+      <li>a refused handshake (check the TLS versions and ciphers the directory accepts);</li>
+      <li>
+        a connection closed during the handshake: StartTLS on a TLS port does this, so use
+        <code>ldaps://</code> for that port.
+      </li>
+    </ul>
   </dd>
   <dt>
     <code
@@ -342,20 +542,39 @@
     >
   </dt>
   <dd>
-    The service account's DN or password. <code>LDAP bind request failed for cn=…: …</code> is the
-    same step failing at the protocol level.
+    The directory refused Sanshain's <span data-no-term>service account</span>: check the bind DN
+    and the bind password in
+    the LDAP settings. <code>LDAP bind request failed for cn=…: …</code> is the same step failing
+    at the protocol level.
   </dd>
-  <dt>A directory user logs in but has no admin rights</dt>
+  <dt>A directory user signs in but has no admin rights</dt>
   <dd>
-    Roles come from the group mapping on every check: the user's <code>memberOf</code> values must
-    equal the name of a directory group that has a role attached (the Bootstrap Admin Group is such
-    a group). A change takes up to <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code> (300) to show. The
-    log line
-    <code
-      >Could not read directory groups for 'alice'; continuing without directory-derived roles:
-      …</code
-    >
-    means the directory was unreachable at the check; root and local grants still work.
+    <p>
+      A directory user gets roles through the group mapping, checked again on each request. One of
+      the user's <code>memberOf</code> values, a group's full DN, must equal, exactly, the name of a
+      directory group in Sanshain that has a role attached. The Bootstrap Admin Group of the LDAP
+      settings is such a group: saving it adds a directory group of that name with the
+      <code>admin</code> role.
+    </p>
+    <p>
+      Sanshain keeps a user's groups for <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code> (300
+      seconds), so a change in the directory shows after at most that long, also for a user who is
+      already signed in.
+    </p>
+    <p>
+      The log line
+      <code
+        >Could not read directory groups for 'alice'; continuing without directory-derived roles:
+        …</code
+      >
+      means the directory was unreachable when the groups were read. The user keeps the roles
+      granted in Sanshain itself, and root (every permission, for a name in
+      <code>SANSHAIN_ROOT_USERS</code>).
+    </p>
+    <p>
+      Sanshain keeps the empty list of groups from that failed read for the same 300 seconds, so
+      once the directory is reachable again, the directory roles come back within 300 seconds.
+    </p>
   </dd>
 </dl>
 
@@ -363,45 +582,99 @@
 <dl>
   <dt><code>400 OIDC is not configured</code></dt>
   <dd>
-    The mode is <code>oidc</code> or the SSO button was used without an <code>oidc_config</code>.
-    Store one with <code>PUT /admin/auth-config</code>.
+    The authentication mode is <code>oidc</code>, or Off (only administrators sign in) switched on
+    while it was <code>oidc</code>, but no OIDC
+    configuration is stored, or its client secret cannot be
+    opened because <code>SANSHAIN_SECRET_KEY</code> is missing or wrong. Store a configuration on
+    the admin page or with <code>PUT /admin/auth-config</code>; for the key, see
+    <a href="configuration.html#secret-key">The secret key</a>.
+  </dd>
+  <dt><code>403 single sign-on is not the sign-in source of this instance</code></dt>
+  <dd>
+    The SSO button or the OIDC callback was used while the authentication mode is not
+    <code>oidc</code>. In Off, where only administrators sign in, the mode set before Off still
+    decides: SSO works there for administrators when that mode was <code>oidc</code>.
   </dd>
   <dt><code>500 OIDC discovery failed: …</code></dt>
   <dd>
-    <code>&lt;issuer_url&gt;/.well-known/openid-configuration</code> could not be fetched or parsed
-    from inside the pod, or its certificate is not trusted: a private CA goes through
-    <code>EXTRA_CA_CERTS_DIR</code>. <code>Url must use TLS: '…'</code> means the provider serves its
-    key set (<code>jwks_uri</code>) over plain http, which is refused.
+    <p>
+      Sanshain could not fetch or read
+      <code>&lt;issuer_url&gt;/.well-known/openid-configuration</code> from inside the pod. Or the
+      provider's certificate is not trusted: mount a private CA with
+      <code>EXTRA_CA_CERTS_DIR</code>.
+    </p>
+    <p>
+      <code>Url must use TLS: '…'</code> in the message means the issuer, an endpoint the provider
+      names, or its key set (<code>jwks_uri</code>) is served over plain <code>http</code>, which is
+      refused; no setting allows plain <code>http</code>.
+    </p>
   </dd>
   <dt><code>400 OIDC issuer URL: …</code>, <code>400 OIDC redirect URL: …</code></dt>
-  <dd>One of the two is not a valid URL.</dd>
+  <dd>One of the two configured URLs is not a valid URL.</dd>
   <dt>
     <code>400 no OIDC login in progress</code>, <code>400 missing code</code>,
     <code>400 missing state</code>
   </dt>
   <dd>
-    The callback arrived without the flow cookie (older than 10 minutes, another browser, or a
-    cookie blocked because the site is not served over HTTPS; the cookie is <code>Secure</code>) or
-    without the provider's parameters. Start again from the SSO button.
+    <p>
+      <code>no OIDC login in progress</code>: the browser came back from the provider without the
+      cookie Sanshain set when the sign-in started. The sign-in started more than 10 minutes ago,
+      ended in another browser, or the browser dropped the cookie because Sanshain is not served
+      over HTTPS (the cookie is <code>Secure</code>).
+    </p>
+    <p>
+      <code>missing code</code>, <code>missing state</code>: the provider sent the browser back
+      without these parameters. In every case, start again from the SSO button.
+    </p>
   </dd>
   <dt>The callback answers <code>401</code></dt>
   <dd>
-    The state did not match, the code exchange failed, or the ID token did not verify (nonce,
-    issuer, audience, signature, expiry). Check the client secret and that the redirect URL
-    registered with the provider is exactly the configured one.
+    The provider reported an error, the state did not match, the code exchange failed, or the ID
+    token did not verify (nonce, issuer, audience, signature, expiry). Check the client secret, and
+    that the redirect URL registered at the provider is exactly the configured one. The log names
+    two of the causes: <code>OIDC code exchange failed: …</code> and
+    <code>OIDC ID token rejected: …</code>.
   </dd>
   <dt>
     <code>400 OIDC config required for oidc mode</code>,
-    <code>400 LDAP config required for ldap mode</code>, <code>400 Invalid auth mode: …</code>
+    <code>400 LDAP config required for ldap mode</code>, <code>400 Invalid auth mode: …</code>,
+    <code>400 dev mode needs the server started with ALLOW_INSECURE_DEV_MODE=true</code>
   </dt>
   <dd>
-    <code>PUT /admin/auth-config</code> switching to a mode without its configuration, or with a
-    mode name outside <code>disabled</code>, <code>dev</code>, <code>local</code>,
-    <code>ldap</code>, <code>oidc</code>.
+    <p><code>PUT /admin/auth-config</code> was refused:</p>
+    <ul>
+      <li>
+        <code>OIDC config required for oidc mode</code>: it switched to <code>oidc</code> with no
+        OIDC configuration sent or stored.
+      </li>
+      <li>
+        <code>LDAP config required for ldap mode</code>: it switched to <code>ldap</code> without an
+        LDAP configuration in the request.
+      </li>
+      <li>
+        <code>Invalid auth mode: …</code>: the mode name is none of the accepted ones:
+        <code>off</code>, <code>disabled</code> and <code>maintenance</code> (three names for Off,
+        where the API answers 503 and only administrators sign in), <code>dev</code>,
+        <code>local</code> (accounts kept in Sanshain sign in with a password), <code>ldap</code>,
+        <code>oidc</code>.
+      </li>
+      <li>
+        <code>dev mode needs the server started with ALLOW_INSECURE_DEV_MODE=true</code>: it
+        switched to <code>dev</code> on a server started without that variable.
+      </li>
+    </ul>
   </dd>
 </dl>
 
 <h2>Webhooks</h2>
+<p>
+  A webhook is a signed <code>POST</code> Sanshain sends to a registered URL when something happens.
+  </p>
+<p>
+  The allow-list on the admin page names the hosts hooks may be sent to. It applies to hooks
+  registered by people without the <code>manage_settings</code> permission, such as a Producer's
+  maintainer.
+</p>
 <dl>
   <dt>
     <code
@@ -410,8 +683,9 @@
     >
   </dt>
   <dd>
-    A maintainer registering a hook on an instance whose allow-list is empty. An administrator adds
-    the host, see <a href="webhooks.html#the-allow-list">The allow-list</a>.
+    Someone without the <code>manage_settings</code> permission registered a hook while the
+    allow-list is empty. An administrator adds the host; see <a
+    href="webhooks.html#the-allow-list">The allow-list</a>.
   </dd>
   <dt>
     <code
@@ -420,8 +694,11 @@
     >
   </dt>
   <dd>
-    The URL's host matches no pattern. For plain <code>http://</code> the message adds
-    <code>(plain http:// needs a pattern that says http:// itself)</code>.
+    The hook URL's host matches no pattern of the allow-list (a pattern is a host name in which
+    <code>*</code> and <code>?</code> are wildcards); the message lists the patterns. For
+    a plain <code>http://</code> URL the message adds
+    <code>(plain http:// needs a pattern that says http:// itself)</code>: such a URL needs a
+    pattern that starts with <code>http://</code>.
   </dd>
   <dt>
     <code
@@ -430,17 +707,21 @@
     >
   </dt>
   <dd>
-    A line of the allow-list with a path, a port, a scheme other than <code>http://</code> or
-    another character.
+    A line of the allow-list holds more than a host name with <code>*</code> and <code>?</code>
+    wildcards and an optional <code>http://</code> in front: for example a path, a port, or
+    <code>https://</code>.
   </dd>
   <dt>
     <code>400 the hook URL must be an http:// or https:// URL with a host</code>,
     <code>400 the hook URL is not a valid URL: …</code>
   </dt>
-  <dd>The receiver URL itself.</dd>
+  <dd>The receiver URL of the hook itself is wrong.</dd>
   <dt><code>400 webhook.test is sent by the test button only and cannot be subscribed to</code></dt>
   <dd>
-    <code>webhook.test</code> in <code>event_types</code>. Leave the set empty for every event.
+    The hook's list of events (<code>event_types</code>) names <code>webhook.test</code>, which only
+    the test button sends. Leave the list empty to receive every other event.
+    <code>webhook.test</code>
+    arrives only when someone presses the test button, and then whatever the list says.
   </dd>
   <dt>
     <code
@@ -449,25 +730,30 @@
     >
   </dt>
   <dd>
-    Send test with the worker off. Set <code>WEBHOOKS_ENABLED=true</code> (the default) and restart.
+    The test button was pressed while <code>WEBHOOKS_ENABLED=false</code> switches webhooks off. Set
+    <code>WEBHOOKS_ENABLED=true</code> (the default) and restart.
   </dd>
   <dt>
     Delivery log:
     <code>the hook's host is not in the allow-list (webhook_allowed_hosts) any more</code>
   </dt>
   <dd>
-    The host was removed after registration. Re-add it; the retries continue until the 24-hour
-    window closes.
+    The host was removed from the allow-list after the hook was registered. Add it again: the
+    retries go on until 24 hours after the event.
   </dd>
   <dt>Delivery log: <code>the receiver answered HTTP 404</code>, or a connection error</dt>
   <dd>
-    The receiver's answer or the network; the body of a non-2xx answer is not read. Fix the receiver
-    and redeliver, or wait for the next retry.
+    The receiver answered with a status outside 2xx, or the connection failed. Sanshain does not
+    read the body of such an answer. Fix the receiver, then redeliver, or wait for the next retry.
   </dd>
   <dt>Delivery log: <code>given up: 24 hours have passed since the event</code></dt>
   <dd>
-    Dead. A hook paused for a day finds its deliveries dead on resume. Redeliver sends one more
-    attempt with the same id.
+    <p>
+      A delivery that has not succeeded within 24 hours of its event is dead: no more retries
+      follow.
+    A hook paused for a day therefore finds its waiting deliveries dead when it is resumed.
+    </p>
+    <p><strong>Redeliver</strong> sends a dead delivery once more, as one more attempt.</p>
   </dd>
   <dt>
     <code
@@ -475,19 +761,32 @@
       attempt</code
     >
   </dt>
-  <dd>Redeliver while a worker holds the row. Wait for the attempt.</dd>
+  <dd>
+    <strong>Redeliver</strong> was pressed while the delivery worker is sending that delivery. Wait
+    for the attempt to end: it waits at most <code>WEBHOOK_DELIVERY_TIMEOUT_SECS</code> (10 seconds)
+    for the receiver. The delivery log then shows its result, and Redeliver works again.
+  </dd>
   <dt>Nothing arrives and the delivery log stays <code>pending</code></dt>
   <dd>
-    No worker pass is running (<code>WEBHOOKS_ENABLED=false</code> writes nothing, so pending rows
-    with no attempts mean the worker cannot reach the database or the process is wedged), or the
-    hook is paused. The log line
-    <code>Webhook worker enabled: every 5 s, 10 s delivery timeout, deep links on https://…</code>
-    confirms the worker started.
+    <p>
+      A pending delivery with no attempts means no pass of the delivery worker (it runs every
+      <code>WEBHOOK_WORKER_INTERVAL_SECS</code>, 5 seconds) reaches it: the worker cannot reach
+      the database, or the process hangs. Or the hook is paused: the list of hooks marks it
+      <code>paused</code>.
+    </p>
+    <p>
+      <code>WEBHOOKS_ENABLED=false</code> is not the cause: then no delivery is written at all.
+    </p>
+    <p>
+      At start, the log line
+      <code>Webhook worker enabled: every 5 s, 10 s delivery timeout, deep links on https://…</code>
+      confirms that the worker runs.
+    </p>
   </dd>
   <dt>The Slack message shows no link, the Teams card no button</dt>
   <dd>
-    <code>PUBLIC_BASE_URL</code> is unset and there is no OIDC redirect URL to borrow the origin
-    from.
+    The links point at Sanshain's pages. They need <code>PUBLIC_BASE_URL</code>, or else the scheme
+    and host of the OIDC redirect URL. With neither set, messages carry no links.
   </dd>
 </dl>
 
@@ -500,39 +799,63 @@
     >
   </dt>
   <dd>
-    Use <code>pg_dump</code>; the Helm chart switches the CronJob for you. See
+    The backup download exists only for SQLite. Back up PostgreSQL with <code>pg_dump</code>; the
+    Helm chart's backup CronJob switches to <code>pg_dump</code> by itself. See
     <a href="backup.html#postgresql">PostgreSQL</a>.
   </dd>
   <dt>
     <code>409 A database snapshot is already being produced; retry when it has finished</code>
   </dt>
-  <dd>Two downloads at once. Retry.</dd>
+  <dd>
+    Only one backup download runs at a time. Nothing shows or cancels the running one short of a
+    restart of the service, so retry later.
+  </dd>
   <dt>The backup CronJob fails with <code>401</code> or <code>403</code></dt>
   <dd>
-    The token in <code>backup.tokenSecret</code> expired or was revoked (<code>401</code>), is
-    <code>read_only</code> or belongs to an account without
-    <code>run_destructive_operations</code> (<code>403</code>). Mint a <code>full</code> token of an
-    admin and replace the Secret.
+    <p>
+      <code>401</code>: the token in <code>backup.tokenSecret</code> expired or was revoked.
+    </p>
+    <p>
+      <code>403</code>: the token is <code>read_only</code>, or its account lacks
+      <code>run_destructive_operations</code>. The download hands out the whole database, so it
+      needs the same permission as the operations that delete data. No narrower permission allows
+      it.
+    </p>
+    <p>
+      In both cases sign in as an admin, create an API token with the scope <code>full</code> (not
+      <code>read_only</code>) on <code>/account.html</code>, and put it into the Secret.
+    </p>
   </dd>
   <dt><code>500 VACUUM INTO failed: …</code> or <code>snapshot file: …</code></dt>
   <dd>
-    The data volume has no room for a second copy, or the directory of the database is not writable.
+    Before sending a backup, the service writes a full copy of the database next to it, with
+    SQLite's <code>VACUUM INTO</code> command. The volume has no room for that copy, or the
+    database's directory is not writable. The copy needs up to the size of the database file, and
+    it is removed when the download ends. No setting moves it elsewhere: free space on that volume,
+    or make the directory writable.
   </dd>
 </dl>
 
 <h2>Settings and administration</h2>
 <dl>
   <dt><code>400 days must be at most 36500</code></dt>
-  <dd>Every <code>*_max_age_days</code> setting caps at a hundred years.</dd>
+  <dd>
+    An answer with status <code>400</code> and the message <code>days must be at most 36500</code>:
+    the three retention settings (<code>snapshot_max_age_days</code>,
+    <code>dependency_max_age_days</code>, <code>trunk_max_age_days</code>) accept at most 36500
+    days, about a hundred years.
+  </dd>
   <dt><code>400 days must be greater than 0</code></dt>
   <dd>
-    <code>dependency_max_age_days</code> cannot be disabled; the snapshot and trunk ages accept
-    <code>0</code>.
+    An answer with status <code>400</code>: <code>dependency_max_age_days</code> refuses
+    <code>0</code>, so its cleanup cannot be turned off; to keep dependencies longer, set a large
+    value, up to 36500. The other two retention settings accept <code>0</code>, which turns their
+    cleanup off.
   </dd>
   <dt><code>400 Invalid confirmation</code></dt>
   <dd>
-    A Danger Zone route without its exact phrase, see
-    <a href="administration.html#the-danger-zone">The Danger Zone</a>.
+    An operation of the Danger Zone, the admin page's destructive resets, was sent without its exact
+    confirmation phrase. See <a href="administration.html#the-danger-zone">The Danger Zone</a>.
   </dd>
   <dt>
     <code
@@ -542,8 +865,8 @@
     >
   </dt>
   <dd>
-    Deleting a Producer or Consumer a branch still references. Delete the named branches first, if
-    their record is no longer needed.
+    Someone tried to delete a Producer or Consumer that a sanshain-branch still records. Delete the
+    named branches first, if their record is no longer needed.
   </dd>
   <dt>
     <code
@@ -554,64 +877,131 @@
       >400 Group '…' comes from the directory, so its membership is the directory's to change.</code
     >
   </dt>
-  <dd>A directory group is edited in the directory; only its roles are Sanshain's.</dd>
+  <dd>
+    A group read from the directory keeps the directory's name and members. Change them in the
+    directory; Sanshain only attaches roles to such a group. It reads the members live and keeps
+    them for <code>SANSHAIN_DIRECTORY_GROUP_TTL_SECS</code> (300 seconds by default), so a change
+    shows within that time.
+  </dd>
   <dt><code>400 Supply exactly one of user_id or group_id.</code></dt>
-  <dd>A maintainer assignment with both or neither.</dd>
+  <dd>A maintainer assignment must name either a user or a group, not both and not neither.</dd>
 </dl>
 
 <h2>Provides and requires</h2>
+<p>
+  Developers meet these messages in their builds: when a build publishes its spec (a provide), or
+  fetches endpoints of another team's spec at the exact version its project names (a require).
+  <a href="../developer/ci-integration.html">CI integration</a> explains them in depth.
+</p>
 <dl>
   <dt><code>409</code> with <code>proposed_version</code></dt>
   <dd>
-    Refused by the version rules: the number is GA with different content, the change is breaking
-    without a major bump, a snapshot for a number that went GA. Set the spec's version to the
-    proposal and republish. If nothing changed, the difference is whitespace or a comment: content
-    is compared byte-for-byte after line endings and a leading BOM are normalised. See
-    <a href="../developer/api-lifecycle.html">API lifecycle</a>.
+    <p>
+      The version rules refused the provide. The body's <code>proposed_version</code> names a
+      version number that would be accepted, and its <code>rule</code> says which rule refused:
+    </p>
+    <ul>
+      <li>
+        <code>immutable_ga</code>: the number is already GA, a final release, with different
+        content.
+      </li>
+      <li>
+        <code>breaking_without_major</code>: the change is breaking, and the major version did not
+        go up.
+      </li>
+      <li><code>snapshot_on_ga</code>: a snapshot for a number that is already GA.</li>
+      <li><code>snapshot_owned</code>: another user's snapshot holds that number.</li>
+    </ul>
+    <p>
+      Set the spec's version to the proposal and publish again. See
+      <a href="../developer/api-lifecycle.html">API lifecycle</a>.
+    </p>
+    <p>
+      Refused content that looks the same as the stored version differs in whitespace or a
+      comment. Sanshain compares content byte for byte, after it normalises line endings and
+      removes a leading byte-order mark. To keep the number, send exactly the stored content;
+      otherwise publish under the proposed version.
+    </p>
   </dd>
   <dt>
     <code
       >404 Producer 'orders' has no openapi version 2.1.0 (in either stability) — a missing pinned
       version is a configuration error, nothing waits for it to appear</code
-    >
+    >, <code>404 Producer 'orders' is unknown</code>
   </dt>
   <dd>
     <a href="../start/glossary.html#unknown">Unknown</a>: the pin names a version that does not
-    exist, expired unused (snapshot) or was deleted. <code>GET /producers/{name}/versions</code>
-    lists what exists.
+    exist. It was never published, was a snapshot that expired unused, or was deleted. The second
+    message means no service of that name has published anything.
+    <code>GET /producers/{name}/versions</code> lists the versions there are.
   </dd>
   <dt><code>410 openapi version 2.1.0 of 'orders' does not include GET /orders</code></dt>
   <dd>
-    <a href="../start/glossary.html#absent">Absent</a>: the version exists and lacks the endpoint.
-    Check path and method, or pin a version that has it.
+    <a href="../start/glossary.html#absent">Absent</a>: the version exists and does not have the
+    endpoint. Check path and method, or pin a version that has it.
   </dd>
   <dt><code>400</code> on a provide</dt>
   <dd>
-    Invalid YAML, a version that is not <code>MAJOR[.MINOR[.PATCH]]</code> (optionally
-    <code>v</code>-prefixed, no suffix such as <code>-SNAPSHOT</code>), OpenAPI outside 3.0 and 3.1,
-    AsyncAPI outside 2.x and 3.x, a proto file without exactly one
-    <code>// sanshain-version:</code> comment, a document nested deeper than 64 levels
-    (<code>budget breached: Depth</code>).
+    <p>The spec a build published could not be read, for example:</p>
+    <ul>
+      <li>
+        It is not YAML or JSON: <code>Failed to parse spec YAML: …</code>.
+      </li>
+      <li>
+        An OpenAPI spec is YAML, but not in the shape of an OpenAPI 3 document:
+        <code>Failed to parse OpenAPI YAML: …</code>.
+      </li>
+      <li>
+        Its version (<code>info.version</code>) is missing or not
+        <code>MAJOR[.MINOR[.PATCH]]</code>. An optional <code>v</code> in front is accepted; a
+        suffix such as <code>-SNAPSHOT</code> is not.
+      </li>
+      <li>
+        A proto file has no <code>// sanshain-version:</code> comment, or several with different
+        values.
+      </li>
+      <li>
+        The document is nested deeper than 64 levels: <code>budget breached: Depth …</code>.
+      </li>
+    </ul>
   </dd>
   <dt><code>413</code> on a provide</dt>
-  <dd>The body exceeds <code>MAX_SPEC_BODY_BYTES</code> (4 MiB). Raise it.</dd>
+  <dd>
+    The spec a build published is larger than <code>MAX_SPEC_BODY_BYTES</code> (4 MiB by
+    default). Raise the variable; the service reads it at start, so restart it.
+  </dd>
 </dl>
 
 <h2>Web pages</h2>
 <dl>
   <dt>The dependency graph is empty</dt>
   <dd>
-    Dependencies are recorded only by a successful <code>/require</code> or
-    <code>/require-bundle</code> without <code>dry_run</code>. <code>scripts/demo.sh</code>
-    populates an instance.
+    <p>
+      The graph shows what builds recorded: a successful require, single or bundle, that was not a
+      dry run, and the subscriptions of AsyncAPI specs on provide (the channels a service receives
+      messages on, recorded as its dependency on the service that sends them). A provide records
+      no other dependency. A new instance has none.
+    </p>
+    <p>
+      <code>scripts/demo.sh</code> in the repository fills an instance with sample data: it adds
+      sample Producers and Consumers to the instance at <code>SANSHAIN_URL</code>
+      (<code>http://localhost:3000</code> by default), so run it against a test instance only.
+    </p>
+    <p>
+      A dependency that no build has recorded again for <code>dependency_max_age_days</code> (30
+      days) is deleted from the graph's default view, the one of all recent builds. The next build
+      that records it brings it back.
+    </p>
   </dd>
-  <dt>Download PNG of the graph does nothing</dt>
+  <dt><strong>Download PNG</strong> of the graph does nothing</dt>
   <dd>
-    The export renders in the browser; a reverse proxy that adds a Content-Security-Policy must
-    allow <code>blob:</code> URLs. Sanshain's own headers do.
+    The browser draws the PNG from a <code>blob:</code> URL. A reverse proxy that sets its own
+    Content-Security-Policy must allow <code>blob:</code> images; Sanshain's own header does.
   </dd>
   <dt>The audit page shows <code>Error loading timeline: Session expired</code></dt>
-  <dd>The session is older than 7 days or was revoked. Sign in again.</dd>
+  <dd>
+    The browser's session ended: it is older than 7 days, or it was revoked. Sign in again.
+  </dd>
 </dl>
 
-<p class="checked">Checked against v2.6.1.</p>
+<p class="checked">Checked against v2.25.3.</p>

@@ -1,70 +1,145 @@
 <!-- page: title="Backward compatibility" track="developer" order=5 summary="When Sanshain checks a provide for backward compatibility, what it compares against, what counts as breaking for OpenAPI, AsyncAPI and proto, what is not checked, and the compatibility report that lists every break." -->
 <p class="lede">
-  A Consumer pins an exact version and moves within a major on the promise that nothing it uses
-  breaks. Sanshain holds a Producer to that promise: a provide that breaks a released GA without a
-  new major is refused. This page says when the check runs, what it compares against, what counts
-  as breaking, and how to see every break at once.
+  Sanshain stores the API specifications of your services. A
+  <a href="../start/glossary.html#producer">Producer</a>, the service that offers an API, sends
+  every new version of its spec to Sanshain: a <a href="../start/glossary.html#provide">provide</a>.
+  A <a href="../start/glossary.html#consumer">Consumer</a>, a service that calls the API, fetches
+  only the endpoints it uses, at one exact version it names: its
+  <a href="../start/glossary.html#pin">pin</a>. Moving the pin to a newer version of the same major
+  must not break the Consumer. Sanshain enforces this: a provide that breaks a released version
+  without raising the major is refused. This page says when the check runs, which version it
+  compares with, what counts as breaking for OpenAPI, AsyncAPI and gRPC/proto, and how to list
+  every break at once.
 </p>
 
 <h2 id="when">When it runs</h2>
+<p>
+  Sanshain checks every provide (its word for the upload of a new spec version by a Producer, the
+  service that offers the API) against one earlier release. Every version is either a
+  <a href="../start/glossary.html#snapshot">snapshot</a>, a build in progress that the next build
+  may overwrite, or <a href="../start/glossary.html#ga">GA</a> (generally available), a release
+  whose content never changes. All versions of one Producer for one API type (OpenAPI, AsyncAPI or
+  proto) form its <a href="../start/glossary.html#version-line">version line</a>. The check
+  compares a provide with the highest GA of that line whose number is lower: the GA below.
+</p>
 <ul>
   <li>
-    <strong>A GA provide</strong> is compared with the highest GA of the same Producer and API type
-    below its number. If it breaks that GA and keeps its major, it is refused
-    <code>409 breaking_without_major</code> with the next major proposed.
+    <strong>A GA provide</strong>, the upload of a release (GA, generally available: its content
+    never changes), is refused with <code>409 breaking_without_major</code> when it breaks the GA
+    below and keeps that release's major. The GA below is the highest earlier release of the same
+    API: same Producer (the service that offers the API) and same API type (OpenAPI, AsyncAPI or
+    proto). The 409 proposes a new major: the highest major among all versions of that API, plus
+    one.
   </li>
   <li>
-    <strong>A snapshot provide</strong> is held to the same rule since 2.22.0, against the same GA
-    below it. The wrong number is found while it can still change for free, not at promotion.
+    <strong>A snapshot provide</strong>, the upload of a build in progress before its release, is
+    checked the same way since 2.22.0. Sanshain compares it with the GA below: among the released
+    (GA, generally available) versions of the same API, the one with the highest number lower than
+    the snapshot's. A wrong version number, such as a breaking change sent as a minor, is refused
+    on the first build, while it can still change for free, and not later when the snapshot is
+    promoted to GA (turned into the release).
   </li>
   <li>
-    <strong>Patch lines</strong> (2.24.0, an admin setting, off by default): where patches are
-    released from a release branch and never merged back, a patch <code>X.Y.Z</code> descends from
-    the highest <code>X.Y.z</code> below it and a <code>.0</code> from the highest <code>.0</code>
-    below it. A provide is then compared with its nearest GA ancestor instead of the highest GA
-    below: with 2.5.0, 2.5.1 (a patch that added an endpoint) and trunk at 2.6.0, the 2.6.0 is
-    compared with 2.5.0, so the endpoint only 2.5.1 has does not count as removed
-    (<a href="../operator/administration.html#patch-lines">Settings</a>).
+    <strong>A new major</strong> is not checked for breaks: when a provide (the upload of a new
+    spec version) has a higher major than the GA below, the highest earlier release, Sanshain does
+    not compare the two for breaking changes, because breaking is what a major is for.
   </li>
   <li>
-    <strong>A new major</strong> is never compared: breaking is what a major is for.
+    <strong>A GA number sent again with other content</strong> is refused. A GA number is the
+    version number of a release (GA, generally available: its content never changes). Sanshain
+    refuses it before it looks for breaking changes, so it does not matter whether the change
+    breaks anything: sent as GA again it answers <code>409 immutable_ga</code>, sent as a snapshot
+    (a build in progress) <code>409 snapshot_on_ga</code>.
   </li>
   <li>
-    <strong>A changed GA</strong> (the same number, other bytes) is refused
-    <code>409 immutable_ga</code> anyway. The level of the change decides the proposal: it is read
-    against the highest GA of the major, and a change that breaks it is sent to the next major,
-    anything else to the next minor (<a href="api-lifecycle.html#3-choosing-the-next-version-the-server-proposes">Choosing the next version</a>).
+    <strong>The proposal after <code>immutable_ga</code> or <code>snapshot_on_ga</code></strong>:
+    these are the two error codes of the 409 that refuses a version number that is already
+    released (GA) when it is sent again with other content: <code>immutable_ga</code> when it is
+    sent as a release again, <code>snapshot_on_ga</code> when it is sent as a snapshot (a build in
+    progress). The 409 proposes a free number. To choose it, the compatibility check of Sanshain,
+    the registry that stores the specs (this page), compares the new content with the highest GA of the major. A change that breaks that GA
+    is proposed as a new major, any other change as one minor above the highest version of the
+    major
+    (<a href="api-lifecycle.html#3-choosing-the-next-version-the-server-proposes">Choosing the next version</a>).
+    A maintenance branch is a release, bugfix or hotfix branch, a side line that fixes an older
+    release. Sanshain recognises one mainly by the git branch name the build sends; the linked
+    section lists every rule. From such a branch, a change that breaks nothing is proposed
+    one patch above the highest version of its minor, so a fix to 2.6.0 is proposed 2.6.1
+    (<a href="api-lifecycle.html#maintenance-branches">On a maintenance branch</a>).
   </li>
 </ul>
+<p>
+  <strong>Patch lines</strong>, an admin setting (2.24.0, off by default), change which release
+  Sanshain compares a provide with. A provide is the upload of a new spec version; a release, or GA
+  (generally available), is a version whose content never changes. The setting is for teams that
+  release patches from a release branch and never merge them back. Normally a provide is compared
+  with the GA below, the highest release with a lower number. With patch lines on, Sanshain picks
+  the release by the shape of the number instead: a patch <code>X.Y.Z</code> is compared with the
+  highest release among the <code>X.Y</code> versions below it, and a <code>.0</code> version (or a
+  patch with no lower version in its minor) with the highest <code>.0</code> release below it, in
+  any major (3.0.0 is compared with 2.6.0). When there is no such release, the provide is not
+  checked for breaking changes
+  (<a href="../operator/administration.html#patch-lines">Settings</a>).
+</p>
+<p>
+  An example of patch lines, the admin setting that picks the release a new version is compared
+  with by the shape of its number instead of taking the highest lower release: releases (GA) 2.5.0 and 2.5.1 (a
+  patch that added an endpoint), and the main branch uploads (provides) 2.6.0 without that
+  endpoint. With the setting off, 2.6.0 is compared with 2.5.1, the highest lower release, the
+  endpoint counts as removed, and the upload is refused as breaking. With the setting on, 2.6.0, a
+  <code>.0</code> version, is compared with the highest <code>.0</code> release below it, 2.5.0,
+  and nothing is removed. Once 2.6.0 is released, a patch 2.6.1 is compared with it, the highest
+  release among the 2.6 versions below.
+</p>
 
 <h2 id="not-checked">What is not checked</h2>
 <ul>
   <li>
-    A snapshot is not compared with the snapshot it overwrites, so a Consumer that pinned a
-    snapshot can be broken by the next build of it. That is what a snapshot is for; pin a GA to be
-    safe.
+    A snapshot is not compared with the snapshot it overwrites. A Consumer pinned to a snapshot can
+    break on the next build of it; only a GA pin is protected.
   </li>
   <li>
-    A line without a GA below the number has nothing to break.
+    A version with no GA below it is not checked: there is no earlier release (GA, generally
+    available: a version whose content never changes) with a lower number for the same API, so
+    there is nothing to break.
   </li>
   <li>
-    Identical bytes are a no-op before any rule, so re-providing a snapshot stored before 2.22.0
-    stays accepted even if it breaks the GA below.
+    Re-sending the stored bytes of a version is a no-op that no rule checks (line endings and a
+    byte-order mark do not count as a difference). A snapshot (a build in progress) stored before 2.22.0,
+    when snapshots were not yet checked, that breaks the GA below (the highest earlier release)
+    therefore stays accepted when it is re-sent unchanged.
   </li>
   <li>
-    Enum changes and <code>required</code> changes are not analysed for AsyncAPI, enum changes not
-    for proto. OpenAPI compositions (<code>allOf</code>, <code>oneOf</code>, <code>anyOf</code>) and
-    untyped schemas are not compared.
+    OpenAPI: compositions (<code>allOf</code>, <code>oneOf</code>, <code>anyOf</code>) and schemas
+    without a type are not compared.
   </li>
+  <li>
+    AsyncAPI: enum changes and <code>required</code> changes are not analysed. A
+    <code>$ref</code> is compared by its target and not followed, so a change inside a referenced
+    schema or message is not seen.
+  </li>
+  <li>proto: enum changes are not analysed.</li>
 </ul>
 
 <h2 id="breaking">What counts as breaking</h2>
 <p>
-  Removing something that the GA marked deprecated is never breaking: the marker sits on the
-  removed element itself (an operation, a parameter, a property, a message, an rpc, a field).
-  Adding operations, optional request fields, response fields, response codes, response enum
-  values, messages, rpcs and fields is fine. Every kind below is a value of <code>kind</code> in the
-  report.
+  Removing an element is not breaking when the release it is compared with (GA, generally
+  available: a version whose content never changes) marked it deprecated. The
+  marker must sit on the removed element itself: <code>deprecated: true</code> on an OpenAPI
+  operation, parameter or property; <code>deprecated: true</code> or
+  <code>x-deprecated: true</code> on an AsyncAPI message or property;
+  <code>option deprecated = true;</code> on a proto rpc or message, <code>[deprecated = true]</code>
+  on a field. A path may go when all of its operations were deprecated.
+</p>
+<p>
+  Additions are not breaking: new operations, optional request fields, response fields, response
+  codes, response enum values, AsyncAPI messages (the events a channel carries), proto messages
+  (the data structures a gRPC call sends and returns), proto rpcs (the calls a gRPC service
+  offers) and fields.
+</p>
+<p>
+  Every change that does break is one of the kinds below. Each kind is a value of
+  <code>kind</code> in <a href="#report">the report</a>.
 </p>
 <table id="break-kinds">
   <thead>
@@ -78,7 +153,10 @@
     <tr>
       <td><code>path_removed</code></td>
       <td>OpenAPI</td>
-      <td>A path is gone, and not all of its operations were deprecated.</td>
+      <td>
+        A path is gone, and not all of its operations were deprecated. A changed path template,
+        such as a renamed path parameter, counts as gone.
+      </td>
     </tr>
     <tr>
       <td><code>method_removed</code></td>
@@ -98,17 +176,20 @@
     <tr>
       <td><code>parameter_became_required</code></td>
       <td>OpenAPI</td>
-      <td>An optional parameter is now required.</td>
+      <td>An optional query, header or cookie parameter is now required.</td>
     </tr>
     <tr>
       <td><code>required_parameter_added</code></td>
       <td>OpenAPI</td>
-      <td>An operation takes a new required parameter.</td>
+      <td>An operation takes a new required query, header or cookie parameter.</td>
     </tr>
     <tr>
       <td><code>schema_type_changed</code></td>
       <td>OpenAPI, AsyncAPI</td>
-      <td>A schema, an array's items or a payload changed its type; nothing below it is compared.</td>
+      <td>
+        A schema, a parameter's schema, an array's items, an AsyncAPI payload or a payload property
+        changed its type; nothing below it is compared.
+      </td>
     </tr>
     <tr>
       <td><code>property_removed</code></td>
@@ -128,17 +209,17 @@
     <tr>
       <td><code>enum_restricted</code></td>
       <td>OpenAPI</td>
-      <td>A request value that took anything is now limited to an enum.</td>
+      <td>A request value (body or parameter) that took any value is now limited to an enum.</td>
     </tr>
     <tr>
       <td><code>enum_value_removed</code></td>
       <td>OpenAPI</td>
-      <td>A request enum lost a value.</td>
+      <td>A request enum (body or parameter) lost a value.</td>
     </tr>
     <tr>
       <td><code>message_removed</code></td>
       <td>AsyncAPI, proto</td>
-      <td>A message that was not deprecated is gone.</td>
+      <td>A message that was not deprecated is gone; a renamed message counts as gone.</td>
     </tr>
     <tr>
       <td><code>payload_removed</code></td>
@@ -148,7 +229,7 @@
     <tr>
       <td><code>schema_ref_changed</code></td>
       <td>AsyncAPI</td>
-      <td>A payload schema points at another <code>$ref</code>.</td>
+      <td>A payload schema, or a schema below it, points at another <code>$ref</code>.</td>
     </tr>
     <tr>
       <td><code>rpc_removed</code></td>
@@ -158,12 +239,12 @@
     <tr>
       <td><code>rpc_signature_changed</code></td>
       <td>proto</td>
-      <td>An rpc takes or returns another message.</td>
+      <td>An rpc takes or returns another message, or gained or lost <code>stream</code>.</td>
     </tr>
     <tr>
       <td><code>field_removed</code></td>
       <td>proto</td>
-      <td>A field that was not deprecated is gone from a message.</td>
+      <td>A field that was not deprecated is gone from a message; a renamed field counts as gone.</td>
     </tr>
     <tr>
       <td><code>field_number_changed</code></td>
@@ -178,23 +259,61 @@
     <tr>
       <td><code>field_label_changed</code></td>
       <td>proto</td>
-      <td>A field became or stopped being <code>repeated</code> or <code>optional</code>.</td>
+      <td>
+        A field gained, lost or changed its label: <code>repeated</code>, <code>optional</code> or
+        <code>required</code>.
+      </td>
     </tr>
   </tbody>
 </table>
 <p>
-  For OpenAPI a named component schema is checked once, on its own, as a request schema when any
-  request body reaches it. A body that points at the same component on both sides is not checked
-  again under the operation, so one cause is one break.
+  OpenAPI checks each named component schema once, on its own. The request-only kinds
+  (<code>required_field_added</code>, <code>enum_restricted</code>,
+  <code>enum_value_removed</code>: changes that break only a client that sends the schema, not one
+  that receives it) apply to a component only when a request body reaches it, directly
+  or through other components. In a component that only response bodies reach, such a change
+  breaks no one and is not reported. When an operation's request or response body points (<code>$ref</code>)
+  at the same named component in the old and the new version, the operation does not compare that
+  body again, even if the component changed. Example: <code>POST /orders</code> sends and
+  <code>GET /orders/{id}</code> returns a body that is <code>$ref: '#/components/schemas/Order'</code>
+  in both versions, and <code>Order</code> loses its property <code>note</code>. The report lists
+  one break, <code>property_removed</code> at <code>Order.note</code>, not one per operation. The
+  component's own check covers every use of it, request and response alike, so nothing is lost.
 </p>
 
 <h2 id="report">The report</h2>
 <p>
-  The 409 names the first break and, since 2.22.0, its <code>rule</code>. Send the same document to
-  <code>POST /compatibility-report</code> for every break, the GA they were found against, the
-  level of the change and why the proposal is a minor or a major. It is a dry run: nothing is
-  stored or audited, so a read-only token may ask. The MCP tool <code>review_spec</code> carries the
-  same answer (<a href="mcp.html#reviewing-a-spec">Reviewing a spec</a>).
+  When Sanshain refuses an upload of a new spec version (a provide) with a 409, the answer names
+  only the first break it found, the first change that breaks the earlier release: its sentence in
+  <code>error</code>, the <code>proposed_version</code> (the version number Sanshain proposes
+  instead) and, since 2.22.0, the name of the refusing rule in <code>rule</code>.
+</p>
+<p>
+  <code>POST /compatibility-report</code> lists every break at once. Send it the
+  <code>producername</code> (the name of the service that offers the API), the spec document as
+  text in <code>content</code>, the <code>api_type</code> (default <code>openapi</code>) and the
+  <code>stability</code> the upload would declare: <code>snapshot</code> (a build in progress, the
+  default) or <code>ga</code> (a release whose content never changes). The answer says whether
+  the upload would be accepted, names the release it compared with (<code>baseline</code>: the
+  GA below, the highest release of the same API with a lower number, or, when the version number
+  itself is already released, the highest GA of its major), gives the level of the change (<code>impact</code>: major, minor or
+  patch), lists every break in <code>breaks</code>, and says in <code>explanation</code> why the
+  proposal is a minor or a major.
+</p>
+<p>
+  The report is a dry run: nothing is stored, audited or sent to webhooks, so a read-only API token
+  may ask. The report does not know the build's git branch, so it cannot tell a maintenance branch
+  (a release, bugfix or hotfix branch) from the main line. On such a branch, the real upload of the
+  version (not the report) is the one that counts: when it
+  is refused with a 409, that 409 may propose a patch where the report proposes a minor.
+</p>
+<p>
+  The clients, the Maven plugin and the Rust, Go, JavaScript and Conan command lines that call
+  Sanshain from a build, run the report with their compatibility command. They also print it after a provide
+  refused with <code>breaking_without_major</code> or <code>immutable_ga</code>
+  (<a href="clients.html">Clients</a>). The MCP tool <code>review_spec</code>, for AI assistants,
+  carries the same report in its <code>compatibility</code> field
+  (<a href="mcp.html#reviewing-a-spec">Reviewing a spec</a>).
 </p>
 <pre><code>curl -sS -X POST "$SANSHAIN_URL/compatibility-report" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -H "Content-Type: application/json" \
@@ -213,9 +332,16 @@
   "proposals": [
     { "method": "GET", "path": "/v1/orders", "new_path": "/v2/orders", "text": "…", "yaml": "…" } ] }</code></pre>
 <p>
-  For OpenAPI the <code>proposals</code> say how to ship the change without a new major: keep the
-  operation, deprecated, and put the change on a <code>/v2</code> path
-  (<a href="api-lifecycle.html#keep-the-endpoint">The v2 proposal</a>). The fields of the answer are
-  in <a href="api-lifecycle.html#compatibility-report">The compatibility report</a> and in
+  For OpenAPI, when the upload would be refused because something breaks, the report's
+  <code>proposals</code> field shows how to ship the change without a new major: keep each broken
+  operation as the last release (GA, generally available: its content never changes) has it,
+  marked deprecated, and
+  put the change on a new <code>/v2</code> path
+  (<a href="api-lifecycle.html#keep-the-endpoint">The v2 proposal</a>).
+</p>
+<p>
+  Every field of the answer is described in
+  <a href="api-lifecycle.html#compatibility-report">The compatibility report</a> and in
   <code>api.yaml</code>.
 </p>
+<p class="checked">Checked against v2.25.3.</p>

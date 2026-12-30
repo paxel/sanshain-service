@@ -1,24 +1,43 @@
 <!-- page: title="Maven client" track="developer" order=3.1 summary="The Sanshain Maven plugin: install, the provide, require and catalog goals, every property, variable and sanshain.yaml field with its default and precedence, stability and streams, origin, annotations, the ETag cache, strict mode and best effort, failure messages, settings.xml, combining, parent POMs, openapi-generator and CI recipes." -->
 <p class="lede">
-  The Maven plugin <code>sanshain-maven-plugin</code> reads
-  <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a> and runs provide, require and the
-  catalog push as Maven goals. This page describes version <code>2.9.0</code>; the source is
-  <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>. Under
-  Options, the Since line of each option names the plugin version whose changelog entry introduced the
-  option.
+  Sanshain is a service that stores the API specifications (OpenAPI, AsyncAPI, proto) of your
+  services and hands each caller only the endpoints it uses. The Maven plugin
+  <code>sanshain-maven-plugin</code> connects a Maven build to it. It reads the project's
+  <a href="../sanshain-yaml.html"><code>sanshain.yaml</code></a>, the file that says what to
+  publish and what to fetch, and makes the calls to Sanshain as Maven goals. This page describes
+  plugin version <code>2.9.0</code>; the source is
+  <a href="https://github.com/paxel/sanshain-maven-plugin">paxel/sanshain-maven-plugin</a>.
 </p>
-
+<p>
+  The plugin makes three kinds of call. A <strong>provide</strong> uploads the project's own spec;
+  a project that does so is a Producer. A <strong>require</strong> downloads, as a file, only the
+  endpoints the project calls from another service's spec; a project that does so is a Consumer.
+  A <strong>catalog push</strong> sends the project's <code>catalog-info.yaml</code>, the file in
+  which the developer portal Backstage describes a service. Each call is a Maven goal of the same
+  name: <code>provide</code>, <code>require</code> and <code>catalog</code>.
+</p>
 
 <h2 id="install">Install</h2>
 <p>
   The plugin is on Maven Central as
   <code>io.github.paxel.sanshain:sanshain-maven-plugin:2.9.0</code>. It needs Java 11 or later and
-  Maven 3.6.3 or later, and it speaks Sanshain Service 2.x. The catalog goal and
-  <code>format: openapi</code> need 2.4.0 or later, the build's origin is stored from 2.9.0,
-  annotations need 2.13.0 or later, the git branches and the require-set hash 2.18.0 or later, and
-  the catalog push's tag and the <code>upgrade</code> goal 2.20.0 or later, the
-  <code>compatibility</code> goal and the report after a refused provide 2.22.0 or later. Bind the goals in
-  <code>pom.xml</code>:
+  Maven 3.6.3 or later. It talks to Sanshain Service 2.x.
+</p>
+<p>Some goals and fields need a newer Sanshain Service than 2.0:</p>
+<ul>
+  <li>2.4.0: the <code>catalog</code> goal and <code>format: openapi</code>.</li>
+  <li>2.9.0: the build's origin (why a version exists, see <a href="#origin">Origin</a>).</li>
+  <li>2.13.0: <a href="#annotations">annotations</a>.</li>
+  <li>2.18.0: the git branches in the origin, and the require-set hash.</li>
+  <li>2.20.0: the <code>upgrade</code> goal, and the tag on a catalog push.</li>
+  <li>
+    2.22.0: the <code>compatibility</code> goal, and the compatibility report after a refused
+    provide.
+  </li>
+</ul>
+<p>
+  To run the goals in every build, add the plugin to <code>pom.xml</code> with an execution in the
+  <code>initialize</code> phase:
 </p>
 <pre><code>&lt;plugin&gt;
     &lt;groupId&gt;io.github.paxel.sanshain&lt;/groupId&gt;
@@ -36,19 +55,33 @@
     &lt;/executions&gt;
 &lt;/plugin&gt;</code></pre>
 <p>
-  The goal prefix is <code>sanshain</code>. All three goals default to the <code>initialize</code>
-  phase, so required snippets are on disk before <code>generate-sources</code>. Keep only the goals
-  the project needs; a goal without its part of the configuration in <code>sanshain.yaml</code>
-  warns and skips, and without <code>sanshain.yaml</code> it fails unless the POM gives it
-  everything it needs (see <a href="#strict-and-best-effort">Strict mode and best effort</a>).
-  <code>upgrade</code> has no phase and is not bound: it edits <code>sanshain.yaml</code>, so run it
-  on purpose. <code>compatibility</code> has no phase either: run it when you want the report.
+  The goal prefix is <code>sanshain</code>, as in <code>mvn sanshain:provide</code>. The goals
+  <code>provide</code>, <code>require</code> and <code>catalog</code> run in the
+  <code>initialize</code> phase by default. The downloaded endpoint files are therefore on disk
+  before a code generator runs in <code>generate-sources</code>.
+</p>
+<p>
+  In the <code>&lt;goals&gt;</code> element, list only the goals (the plugin's tasks) the project
+  needs. The plugin has five goals: <code>provide</code>, <code>require</code>,
+  <code>catalog</code>, <code>upgrade</code> and <code>compatibility</code>. The first three each
+  read their own key of <code>sanshain.yaml</code>: <code>provide</code> the key
+  <code>provides</code> (or <code>provide</code>), <code>require</code> the key
+  <code>requires</code>, <code>catalog</code> the key <code>catalogInfo</code>. A listed goal whose
+  key is missing logs a warning and does nothing. What happens when <code>sanshain.yaml</code> itself is
+  missing is under <a href="#strict-and-best-effort">Strict mode and best effort</a>.
+</p>
+<p>
+  The goals (the plugin's tasks) <code>upgrade</code> and <code>compatibility</code> are not tied
+  to a step of the Maven build, so a normal <code>mvn verify</code> does not run them. Run them by
+  hand on the command line, as <code>mvn sanshain:upgrade</code> and
+  <code>mvn sanshain:compatibility</code>. <code>upgrade</code> edits <code>sanshain.yaml</code>, so it belongs in a step you review.
+  <code>compatibility</code> only prints a report.
 </p>
 
 <h2 id="commands">Commands</h2>
 <p>
-  Each goal is one call to Sanshain. In a project whose <code>pom.xml</code> declares the plugin,
-  run a goal directly or let the bound execution run it:
+  Run a goal by name, or run a phase such as <code>verify</code> and the goals bound to
+  <code>initialize</code> run with it:
 </p>
 <pre><code>mvn sanshain:provide
 mvn sanshain:require
@@ -57,144 +90,247 @@ mvn sanshain:upgrade            # moves the pins in sanshain.yaml (2.7.0)
 mvn sanshain:compatibility      # reports on the specs a provide would send, provides nothing (2.9.0)
 mvn verify                      # runs the goals bound to initialize</code></pre>
 <p>
-  The goals also run without a <code>pom.xml</code>; then name the plugin in full, for example
-  <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.9.0:provide</code>, and
-  <code>sanshain.yaml</code> is read from the current directory. Properties are Maven properties:
-  <code>-Dsanshain.ga=true</code> anywhere on the command line, or the same name in the
-  <code>&lt;configuration&gt;</code> of the plugin (the element names are in the
-  <a href="#options">option table</a>).
+  A goal also runs in a directory without <code>pom.xml</code>. Then name the plugin in full, for
+  example <code>mvn io.github.paxel.sanshain:sanshain-maven-plugin:2.9.0:provide</code>. The goal
+  reads <code>sanshain.yaml</code> from the current directory.
 </p>
+<p>
+  Every setting of the plugin is a Maven property, such as <code>sanshain.ga</code>. Set it on the
+  command line as <code>-Dsanshain.ga=true</code>, or as an element in the plugin's
+  <code>&lt;configuration&gt;</code> in <code>pom.xml</code>. The element names stand in brackets
+  in the <a href="#options">option list</a>.
+</p>
+<p>What each goal does:</p>
 <ul>
   <li>
-    <strong>provide</strong> uploads every entry of <code>provides</code> (and the single
-    <code>provide</code> block, if present). With neither, it uploads
-    <code>target/openapi.yaml</code> of the project when that file exists. An entry with
-    <code>retired: true</code> retires its family instead of uploading.
+    <strong>provide</strong> uploads to Sanshain every spec file listed under
+    <code>provides</code> in <code>sanshain.yaml</code>. If the file also has a single
+    <code>provide</code> block, the older form that names one spec (<code>openApiFile</code>,
+    <code>asyncApiFile</code> or <code>protoFile</code>), it uploads that spec as well: both are
+    uploaded when both are set. When the file lists neither, it uploads the project's <code>target/openapi.yaml</code> if
+    that file exists.
   </li>
   <li>
-    <strong>require</strong> fetches every entry of <code>requires</code>. An entry with one endpoint
-    is a single require, saved as
-    <code>&lt;serviceName&gt;_&lt;path&gt;_&lt;method&gt;.yaml</code> (slashes of the path become
-    underscores, the leading one is dropped); an entry with two or more endpoints is one
-    <a href="../../start/glossary.html#bundle">bundle</a>, saved as
-    <code>&lt;serviceName&gt;_bundle.yaml</code>. A proto entry is saved with
-    <code>.proto</code> (<code>apiType: proto</code> or <code>grpc</code>). The file goes to
-    <code>outputDirectory</code>, default <code>target/generated-sources/sanshain</code> under the
-    project; the directory is created when missing. Since 2.8.0 an entry's <code>outputFile</code>
-    names the file instead: the complete name with its extension, used as written inside
-    <code>outputDirectory</code>, for a single require and a bundle alike, so adding an endpoint no
-    longer renames it. It must be a plain name: a value that is blank or contains <code>/</code>
-    or <code>\</code>, or is <code>.</code> or <code>..</code>, is refused when
-    <code>sanshain.yaml</code> is read, before any call; <code>outputFile:</code> with no value
-    counts as absent. Two entries that would write the same file in the same
-    <code>outputDirectory</code>, with or without <code>outputFile</code>, are refused the same
-    way, naming both; before 2.8.0 the later one overwrote the earlier. The plugin never deletes a
-    file: after a rename the old file stays, and the renamed one is fetched in full (see
-    <a href="#caching">Caching</a>). An entry without endpoints warns
-    <code>No endpoints defined for service: &lt;name&gt;</code> and is skipped.
-    Every require and bundle sends <code>requires_hash</code>, the hash of the
-    <code>requires</code> section, from which the service numbers the Consumer's
-    <a href="../sanshain-yaml.html#require-set-versions">require-set versions</a>; a
-    <code>requires</code> section without endpoints sends none. A service before 2.18.0 refuses it;
-    the plugin then warns once, <code>Sanshain Service before 2.18.0 does not take the require-set
-    hash; requiring without it</code>, repeats the call without it and leaves it out for the rest of
-    the goal.
-    When Sanshain answers a require with <code>X-Sanshain-Upgrade</code> (2.7.0), the goal logs,
-    after all requires, an alert cat (<code>upgrade available</code>) once and then one line per
-    pin:
+    A <code>provides</code> entry is one spec file listed under <code>provides</code> in
+    <code>sanshain.yaml</code>. An entry with <code>retired: true</code> uploads nothing. It retires
+    the entry's whole API type instead, not a single version: Sanshain records that this service
+    (the Producer) no longer offers, say, OpenAPI at all. Every version it published of that type
+    stays in Sanshain, and the services that call it (Consumers) can still download them.
+  </li>
+  <li>
+    <strong>require</strong> downloads every entry of <code>requires</code>. An entry that lists
+    one endpoint is saved as <code>&lt;serviceName&gt;_&lt;path&gt;_&lt;method&gt;.yaml</code>: the
+    path's slashes become underscores, the leading one is dropped, and every other character, such
+    as <code>{id}</code>, stays as written. An entry that lists two or
+    more endpoints is fetched as one
+    <a href="../../start/glossary.html#bundle">bundle</a>, a single document holding all of them,
+    and saved as <code>&lt;serviceName&gt;_bundle.yaml</code>. A proto entry
+    (<code>apiType: proto</code> or <code>grpc</code>) gets the extension <code>.proto</code>
+    instead of <code>.yaml</code>.
+  </li>
+  <li>
+    Each <code>requires</code> entry in <code>sanshain.yaml</code> can set
+    <code>outputDirectory</code>, the folder its downloaded file goes to. The default is
+    <code>target/generated-sources/sanshain</code> under the project. The plugin creates the
+    directory when it is missing.
+  </li>
+  <li>
+    Since 2.8.0 a <code>requires</code> entry (one item of the <code>requires</code> list in <code>sanshain.yaml</code>, naming another service, its pinned version and the endpoints to download) can set
+    <code>outputFile</code>, the name of its downloaded file. Give the complete name with its
+    extension, such as <code>users-api.yaml</code>: the plugin adds no suffix and uses it exactly as
+    written inside <code>outputDirectory</code>. The name then stays the same when you add an endpoint to the
+    entry.
+  </li>
+  <li>
+    <code>outputFile</code> must be a plain file name. The plugin refuses a value that is blank,
+    contains <code>/</code> or <code>\</code>, or is <code>.</code> or <code>..</code>. It does so
+    while reading <code>sanshain.yaml</code>, before any call to Sanshain. An
+    <code>outputFile:</code> line with no value counts as absent.
+  </li>
+  <li>
+    Two <code>requires</code> entries (items of the <code>requires</code> list in
+    <code>sanshain.yaml</code>) that would write the same file in the same
+    <code>outputDirectory</code> make the goal fail the same way, before any call to Sanshain; the
+    message names both.
+    Before 2.8.0 the later entry overwrote the earlier one.
+  </li>
+  <li>
+    The plugin never deletes a downloaded file, and has no setting that does. When a file's name
+    changes, the old file stays on disk until you delete it (or <code>mvn clean</code> removes
+    <code>target</code>). The plugin downloads the file under its new name in full (see
+    <a href="#caching">Caching</a>).
+  </li>
+  <li>
+    A <code>requires</code> entry (one item of the <code>requires</code> list in <code>sanshain.yaml</code>, naming another service, its pinned version and the endpoints to download) that lists no endpoints is skipped with the
+    warning <code>No endpoints defined for service: &lt;name&gt;</code>. The other entries are still
+    downloaded.
+  </li>
+  <li>
+    Every download of endpoints sends <code>requires_hash</code>, a fingerprint of the endpoints the
+    <code>requires</code> list in <code>sanshain.yaml</code> names: per endpoint its service, API
+    type, version, method and path. Their order, comments, whitespace, <code>outputDirectory</code>
+    and <code>format</code> do not change it. In a build that declares itself the main branch's
+    (<code>SANSHAIN_TRUNK=true</code>) or a release's (<code>SANSHAIN_TAG=&lt;name&gt;</code>, see
+    <a href="#stability-and-streams">Stability and streams</a>) Sanshain uses it to number,
+    per downloading service, each different set of endpoints that service's <code>requires</code>
+    list names: the first set it sees gets 1, the next different one 2, and so on, and a set it has
+    seen before keeps its number. That number is the set's
+    <a href="../sanshain-yaml.html#require-set-versions">require-set version</a>. A
+    <code>requires</code> section that lists no endpoint sends no hash.
+  </li>
+  <li>
+    Sanshain may answer a download with the header <code>X-Sanshain-Upgrade</code>: a newer version
+    of that service exists in which every endpoint you download is unchanged, changed only in ways
+    Sanshain counts as not breaking, or replaced by a successor the service named. After all
+    downloads the goal then logs, once, an ASCII-art cat with the text
+    <code>upgrade available</code>, and one line per pinned version that could move. A pinned
+    version is the exact version an item of the <code>requires</code> list in
+    <code>sanshain.yaml</code> names for a service you download from. For
+    example
     <code>Sanshain: user-service 2.3.0 -&gt; 2.5.0 breaks none of your endpoints. Run 'mvn
-    sanshain:upgrade' to move sanshain.yaml.</code> It is information, not a warning; a strict
-    build does not fail on it.
+    sanshain:upgrade' to move sanshain.yaml.</code>
   </li>
   <li>
-    <strong>catalog</strong> pushes the file named by <code>catalogInfo</code> to
-    <code>PUT /catalog/&lt;serviceName&gt;</code> (see
-    <a href="../sanshain-yaml.html#the-catalog-phase">the catalog phase</a>). On success it prints
-    <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code> (<code>dev</code> for a
-    build that is not trunk's) and each recorded resource. Since 2.7.0 the push sends the build's
-    Sanshain tag (<code>-Dsanshain.tag</code>, <code>SANSHAIN_TAG</code>) as <code>tag</code>;
-    Sanshain Service 2.20.0 keeps the push in that sanshain-branch instead of the present day. An
-    older service refuses it; the plugin warns
-    <code>Sanshain Service before 2.20.0 does not take the catalog tag; pushed without it</code> and
-    pushes again without the tag.
+    <strong>catalog</strong> sends the file named by <code>catalogInfo</code> in
+    <code>sanshain.yaml</code> to <code>PUT /catalog/&lt;serviceName&gt;</code>. From it Sanshain
+    learns the databases, queues and other resources the service uses besides APIs (see
+    <a href="../sanshain-yaml.html#the-catalog-phase">the catalog phase</a>). On success the goal
+    prints <code>Catalog recorded for &lt;system&gt; (main+dev): N resources</code>, then each
+    recorded resource. A build that is not the main branch's prints <code>dev</code> instead of
+    <code>main+dev</code>.
   </li>
   <li>
-    <strong>upgrade</strong> (2.7.0, needs Sanshain Service 2.20.0) sends the pinned requires of
-    <code>sanshain.yaml</code> to <code>POST /upgrade-plan</code> and moves them in the file: the
-    <code>version</code> of every require to the newest one none of its endpoints breaks in, and an
-    endpoint deprecated with a named replacement to that replacement. Only those values change;
-    comments and formatting stay. It commits nothing: the change is a diff to review and commit.
-    It logs the alert cat, one line per move
-    (<code>user-service 2.3.0 -&gt; 2.5.0</code>, then, indented,
-    <code>GET /users -&gt; GET /v2/users</code> for a replaced endpoint) and
-    <code>Sanshain: &lt;path&gt; changed; review the diff and commit it.</code> With nothing to
-    move it logs <code>Sanshain: every require is on its newest compatible version.</code>, without
-    pinned requires <code>Sanshain: sanshain.yaml has no pinned requires to move.</code>, and the
-    file is not touched. A service before 2.20.0 (<code>404</code>) leaves the file unchanged with
-    the warning
-    <code>Sanshain &lt;url&gt; has no upgrade plan (needs 2.20.0); sanshain.yaml unchanged</code>;
-    the build does not fail. It reads <code>sanshain.url</code>, <code>sanshain.token</code>,
-    <code>sanshain.serverId</code>, <code>configFile</code> and <code>sanshain.insecure</code>; it
-    has no options of its own.
+    Since 2.7.0 the catalog push, the <code>catalog</code> goal that uploads the project's
+    <code>catalog-info.yaml</code> (the description file of the Backstage developer portal) to
+    Sanshain, also sends the build's tag (<code>-Dsanshain.tag</code> or <code>SANSHAIN_TAG</code>).
+    The tag is the name of a release copy of Sanshain's dependency graph that a user allowed to
+    release (the releaser role) created in Sanshain (see
+    <a href="#stability-and-streams">Stability and streams</a>). Sanshain Service 2.20.0 or later
+    files the push under that copy instead of today's graph.
   </li>
   <li>
-    <strong>compatibility</strong> (2.9.0, needs Sanshain Service 2.22.0) sends every spec a provide
-    would send to
-    <a href="../compatibility.html#report"><code>POST /compatibility-report</code></a> and prints the
-    report; it provides nothing and records nothing, so a read-only token is enough. The specs are
-    the provide's, in the same order: every entry of <code>provides</code>, the single
-    <code>provide</code> block, else <code>target/openapi.yaml</code>; entries with
-    <code>retired: true</code> are skipped. Each spec is checked under the stability a provide would
-    declare (<code>sanshain.ga</code>, <code>SANSHAIN_GA</code>, <code>autoGa</code> with trunk or a
-    tag, else snapshot; see <a href="#stability-and-streams">Stability and streams</a>). Per spec it
-    logs <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
-    &lt;stability&gt;)</code>, then the report, as info lines when the spec would be accepted and as
-    errors when it would be refused, in this order:
-    <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;apiType&gt;, &lt;stability&gt;)
-    from &lt;file&gt;: accepted</code> (or <code>refused (&lt;rule&gt;)</code>);
-    <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code> when there
-    is a baseline; the service's message; <code>Proposed version: &lt;version&gt;</code>; the
-    explanation; one line per break, <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>;
-    then each OpenAPI proposal's text and its YAML as the service sent them. After every spec was
-    reported, a refused one fails the build (exit code 1) with
+    <strong>upgrade</strong> (plugin 2.7.0 or later; needs Sanshain Service 2.20.0) rewrites
+    <code>sanshain.yaml</code>. Each item of its <code>requires</code> list pins an exact
+    <code>version</code> of another service. The goal sends the list to
+    <code>POST /upgrade-plan</code>, then sets each item's <code>version</code> to the newest version in which none of its
+    endpoints breaks. An endpoint that the service deprecated and named a replacement for is changed
+    to that replacement.
+  </li>
+  <li>
+    <code>upgrade</code> changes only those values in <code>sanshain.yaml</code>; comments and
+    formatting stay. It commits nothing: you review the diff and commit it yourself.
+  </li>
+  <li>
+    <code>upgrade</code> logs one line per move, such as <code>user-service 2.3.0 -&gt; 2.5.0</code>,
+    and below it, indented, each replaced endpoint, such as
+    <code>GET /users -&gt; GET /v2/users</code>. It ends with
+    <code>Sanshain: &lt;path&gt; changed; review the diff and commit it.</code> When nothing can
+    move, it logs <code>Sanshain: every require is on its newest compatible version.</code> and
+    leaves the file untouched. When the <code>requires</code> list holds no item with a
+    <code>version</code>, it logs
+    <code>Sanshain: sanshain.yaml has no pinned requires to move.</code>
+  </li>
+  <li>
+    <strong>compatibility</strong> (2.9.0, needs a Sanshain server of version 2.22.0) asks Sanshain
+    whether it would accept the spec files that the <code>provide</code> goal would upload. It sends each spec to
+    <a href="../compatibility.html#report"><code>POST /compatibility-report</code></a> and prints
+    the report: accepted or refused, and every breaking change.
+  </li>
+  <li>
+    <code>compatibility</code> uploads and stores nothing. An API token with scope
+    <code>read_only</code> is therefore enough for it.
+  </li>
+  <li>
+    <code>compatibility</code> checks the same spec files that <code>provide</code>, the goal that
+    uploads your specs to Sanshain, would upload, in the same order. An entry of the
+    <code>provides</code> list (the list of spec files in <code>sanshain.yaml</code>) marked
+    <code>retired: true</code> is skipped: such an entry uploads nothing and tells Sanshain the
+    service no longer offers that API type. Each spec is checked as the release or
+    work-in-progress version the provide would declare (see
+    <a href="#stability-and-streams">Stability and streams</a>).
+  </li>
+  <li>
+    For each spec, <code>mvn sanshain:compatibility</code> asks the Sanshain server whether it
+    would accept the spec and logs the server's report. A spec Sanshain would accept is reported in
+    info lines, one it would refuse in error lines. The check stores nothing on the server.
+  </li>
+  <li>
+    The log of one spec has these lines, always in this order. A line for which the server sent
+    nothing is left out.
+    <ul>
+      <li>
+        <code>Checking &lt;file&gt;: &lt;serviceName&gt; (&lt;apiType&gt;, stability:
+        &lt;stability&gt;)</code>, logged before the server is asked.
+      </li>
+      <li>
+        <code>Compatibility of &lt;producer&gt; &lt;version&gt; (&lt;apiType&gt;, &lt;stability&gt;)
+        from &lt;file&gt;: accepted</code>, or <code>refused (&lt;rule&gt;)</code>.
+      </li>
+      <li>
+        <code>Compared with &lt;version&gt; (&lt;stability&gt;), impact &lt;impact&gt;</code>, only
+        when Sanshain already holds an older version to compare with.
+      </li>
+      <li>Sanshain's message.</li>
+      <li><code>Proposed version: &lt;version&gt;</code>.</li>
+      <li>The explanation.</li>
+      <li>One line per break: <code>&lt;kind&gt; &lt;location&gt;: &lt;message&gt;</code>.</li>
+      <li>For OpenAPI only, each proposal's text and YAML as Sanshain sent them.</li>
+    </ul>
+    The fields: producer is the uploading service's name; apiType is openapi, asyncapi or proto;
+    stability is snapshot (work in progress) or ga (release); impact is how big the change is (none,
+    patch, minor or major); rule names the check that refused the spec, such as
+    <code>breaking_without_major</code>. A proposal is Sanshain's suggestion for shipping a broken OpenAPI
+    endpoint without breaking its users: keep the old one, deprecated, and put the change on a new
+    path.
+  </li>
+  <li>
+    After all specs are reported, a refused spec fails the build (exit code 1) with
     <code>Sanshain would refuse &lt;file&gt;, &lt;file&gt;; see the compatibility report
-    above.</code>; with all accepted the goal succeeds. When <code>sanshain.yaml</code> configures no
-    spec, the goal fails with
-    <code>No specification files found to check. Configure provide in sanshain.yaml.</code>; when
-    no spec is left because entries are retired, it logs
+    above.</code> When Sanshain would accept every spec, the goal succeeds.
+  </li>
+  <li>
+    <code>compatibility</code> reads the spec files from the <code>provides</code> list (or the
+    single <code>provide</code> block) of <code>sanshain.yaml</code>, where the project names the
+    spec files it uploads. When neither names a spec file, it fails with
+    <code>No specification files found to check. Configure provide in sanshain.yaml.</code> When
+    every entry is retired (marked <code>retired: true</code>: the service withdraws that API type
+    instead of uploading it), it logs
     <code>Sanshain: every provide of sanshain.yaml is retired; nothing to check.</code> and
-    succeeds. A service before 2.22.0 (<code>404</code>) gets the warning
-    <code>Sanshain &lt;url&gt; has no compatibility report (needs 2.22.0)</code>, the goal stops
-    there and the build does not fail. Other failures fail the goal at that spec:
-    <code>Compatibility report refused (400), the spec is unreadable: &lt;body&gt;</code>,
-    <code>Compatibility report failed (&lt;status&gt;): &lt;body&gt;</code>,
-    <code>Could not read the compatibility report: &lt;body&gt;</code>, a missing file
-    (<code>Specification file does not exist: &lt;path&gt;</code>) or a network error. Best effort
-    turns each of these into <code>Sanshain goal failed (best effort): &lt;message&gt;</code> and
-    goes on with the next spec, and a refusal into the warning <code>Sanshain would refuse …; see
-    the compatibility report above. (best effort)</code>; the build stays green. Under strict a
-    Sanshain-Warning on the call fails the goal, best effort or not. It reads
-    <code>sanshain.url</code>, <code>sanshain.token</code>, <code>sanshain.serverId</code>,
-    <code>configFile</code>, <code>sanshain.service.name</code>, <code>sanshain.ga</code>,
-    <code>sanshain.trunk</code>, <code>sanshain.tag</code>, <code>sanshain.combine</code>,
-    <code>sanshain.openapi.file</code>, <code>sanshain.insecure</code>,
-    <code>sanshain.bestEffort</code>, <code>sanshain.strict</code> and <code>sanshain.skip</code>.
+    succeeds. Its other failures are under <a href="#failure-modes">Failure modes</a>.
   </li>
 </ul>
 <p>
-  With <code>-Dsanshain.dry.run=true</code>, provide and require send <code>dry_run</code>: the
-  service checks everything and stores nothing, and require writes no ETag (it still writes the
-  output file). A dry-run retire only checks the permission and logs
-  <code>✓ Retire would be permitted. Nothing was retired.</code> A dry-run catalog reads the file
-  and sends nothing: <code>Dry run - catalog not pushed: &lt;path&gt;</code>. See
+  A dry run checks without storing. Add <code>-Dsanshain.dry.run=true</code> to the Maven command,
+  for example <code>mvn verify -Dsanshain.dry.run=true</code>. The upload of specs
+  (<code>provide</code>) and the download of endpoints (<code>require</code>) then send
+  <code>dry_run</code>: Sanshain runs every check and stores nothing. See
   <a href="../ci-integration.html#dry-runs-for-pull-requests">dry runs for pull requests</a>.
+</p>
+<p>
+  On a dry run, the <code>require</code> goal (the download of endpoints) still writes the
+  downloaded file. It records no ETag for it (see
+  <a href="#caching">Caching</a>).
+</p>
+<p>
+  A dry-run retire (a <code>provides</code> entry with <code>retired: true</code>, which withdraws
+  an API type of the service) only checks whether you may retire. It logs
+  <code>✓ Retire would be permitted. Nothing was retired.</code>
+</p>
+<p>
+  A dry-run <code>catalog</code> goal, which normally uploads the project's
+  <code>catalog-info.yaml</code> (the description file of the Backstage developer portal) to
+  Sanshain, reads the file and sends nothing to Sanshain. It logs
+  <code>Dry run - catalog not pushed: &lt;path&gt;</code>.
 </p>
 
 <h2 id="options">Options</h2>
 <p>
-  Goals: P provide, R require, C catalog, U upgrade, K compatibility. A property without an environment variable or a file
-  field can only be set as a Maven property or in the plugin's <code>&lt;configuration&gt;</code>
-  (element name in brackets).
+  Each block below is one setting: its Maven property with the <code>&lt;configuration&gt;</code>
+  element in brackets, its environment variable, its <code>sanshain.yaml</code> field, its default,
+  and the plugin version that introduced it (Since, from the plugin's changelog). The meaning starts
+  with the goals that read it: P provide, R require, C catalog, U upgrade, K compatibility. A
+  setting with no environment variable and no file field is set only as a Maven property or in the
+  plugin's <code>&lt;configuration&gt;</code>.
 </p>
 <div class="options">
   <div class="option">
@@ -363,7 +499,7 @@ mvn verify                      # runs the goals bound to initialize</code></pre
       <dt>Since</dt>
       <dd>1.8.0 property, 1.0.0 field and variable</dd>
     </dl>
-    <p class="option-meaning">P R C K. A failed call warns instead of failing the build.</p>
+    <p class="option-meaning">P R C K (not U). A failed call, an unreachable server included, warns instead of failing the build.</p>
   </div>
   <div class="option">
     <p class="option-name"><code>sanshain.strict</code> (<code>strict</code>)</p>
@@ -717,24 +853,38 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   </div>
 </div>
 <p>
-  The changelog begins with 0.2.1; options marked 0.2.1 were there before it begins. The changelog
-  does not name <code>force</code> or the single block's <code>file</code>, <code>apiType</code>,
-  <code>combine</code> and <code>retired</code>; their Since is <code>—</code>. What each field means
-  to the service is in <a href="../sanshain-yaml.html#provides">the provides section</a> and
+  The Since column of the options table gives the plugin version that first had the option. The
+  plugin's changelog starts at 0.2.1, so 0.2.1 is the earliest Since. A Since of <code>—</code>
+  means the changelog never names the option, so its first version is not known. That holds for
+  <code>force</code>, and for the fields <code>file</code>, <code>apiType</code>,
+  <code>combine</code> and <code>retired</code> of the single <code>provide</code> block, the form
+  of <code>sanshain.yaml</code> that names one spec file instead of a <code>provides</code> list.
+</p>
+<p>
+  What each field means to Sanshain is on the <code>sanshain.yaml</code> page, in
+  <a href="../sanshain-yaml.html#provides">the provides section</a> and
   <a href="../sanshain-yaml.html#requires">the requires section</a>.
 </p>
 <p>
-  Fields of the 1.x file are refused by name before any call, each with a migration hint:
-  <code>timeout</code> (requires resolve at once), <code>releaseBranches</code>, and
-  <code>stability</code> on a provide (stability comes from the build, not the file),
-  <code>branch</code> on a provide (the version comes from the spec file) or on a require (use an
-  exact <code>version</code>), and <code>baseVersion</code> (GA immutability replaced it). A
-  <code>requires</code> entry without <code>version</code> is refused the same way. The errors are
-  listed under <code>Invalid sanshain.yaml for Sanshain 2.0:</code>.
+  Fields of the old 1.x file format are refused by name, before any call, each with a hint on what
+  replaces it. They are <code>timeout</code> (requires now answer at once),
+  <code>releaseBranches</code>, <code>stability</code> on a provide (the build decides stability),
+  <code>branch</code> on a provide (the version comes from the spec file) or on a require (pin an
+  exact <code>version</code>), and <code>baseVersion</code> (released versions can no longer
+  change, so it is not needed).
+</p>
+<p>
+  A <code>requires</code> entry (one item of the <code>requires</code> list in <code>sanshain.yaml</code>, naming another service, its pinned version and the endpoints to download) without <code>version</code> is refused the
+  same way, and the goal fails before any call. All such
+  errors are listed under the line <code>Invalid sanshain.yaml for Sanshain 2.0:</code>.
 </p>
 
 <h2 id="precedence">Precedence</h2>
-<p>For each setting the first source that is set wins:</p>
+<p>
+  A setting can come from several places: a Maven property, Maven's <code>settings.xml</code>, an
+  environment variable, <code>sanshain.yaml</code>. For each setting, the first source in its line
+  below that is set wins:
+</p>
 <ul>
   <li>
     <strong>URL</strong>: <code>-Dsanshain.url</code>, then <code>settings.xml</code>
@@ -786,118 +936,196 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     <code>NAME</code>, then <code>SANSHAIN_SET_NAME</code>.
   </li>
 </ul>
-<p>
-  When <code>sanshain.yaml</code> cannot be read or is invalid, the goal fails before any call;
-  best effort from the property or <code>SANSHAIN_BEST_EFFORT</code> skips it instead, the broken
-  file's own <code>bestEffort</code> does not count (see
-  <a href="#strict-and-best-effort">Strict mode and best effort</a>).
-</p>
 
 <h2 id="stability-and-streams">Stability and streams</h2>
 <p>
-  The rule is in <a href="../sanshain-yaml.html#how-stability-is-decided">how stability is
-  decided</a>. In Maven:
+  Every version that <code>provide</code>, the goal that uploads your spec to Sanshain, uploads
+  has a stability. A
+  <a href="../../start/glossary.html#snapshot">snapshot</a> is work in progress: whoever uploaded
+  it may upload the same version number again with new content. A
+  <a href="../../start/glossary.html#ga">GA</a> (generally available) version is a release: its
+  content never changes again, also not for a fix: a fix is a new version number. The full rule is in
+  <a href="../sanshain-yaml.html#how-stability-is-decided">how stability is decided</a>.
 </p>
 <ul>
   <li>
-    Every provide is a <a href="../../start/glossary.html#snapshot">snapshot</a> unless
-    <code>-Dsanshain.ga=true</code> or <code>SANSHAIN_GA=true</code>. The log line names it:
+    Every upload of a spec to Sanshain, done by the <code>provide</code> goal, is a snapshot, a
+    work-in-progress version whose content may still change. It is GA instead, a release whose
+    content can never change again, when <code>-Dsanshain.ga=true</code> or
+    <code>SANSHAIN_GA=true</code> is set. The log line names the stability, for example
     <code>Providing OpenAPI: &lt;name&gt; (stability: ga)</code>.
   </li>
   <li>
-    <code>autoGa: true</code> makes the provide <a href="../../start/glossary.html#ga">GA</a> when
-    the build declares trunk or a tag. <code>-Dsanshain.ga=false</code> or
-    <code>SANSHAIN_GA=false</code> keeps one build a snapshot.
+    With <code>autoGa: true</code> in <code>sanshain.yaml</code>, every spec the
+    <code>provide</code> goal uploads to Sanshain is GA, a release that can no longer change, whenever the build declares a stream. Declaring a stream
+    means setting one of two switches: trunk (<code>SANSHAIN_TRUNK=true</code>, the main branch's
+    build) or a tag (<code>SANSHAIN_TAG=&lt;name&gt;</code>, a release pipeline). Both are described
+    below.
   </li>
   <li>
-    <code>-Dsanshain.trunk=true</code> or <code>SANSHAIN_TRUNK=true</code> marks a
-    <a href="../../start/glossary.html#trunk">trunk</a> build; provide and the require bundle send
-    <code>"trunk": true</code>, a single require sends <code>trunk=true</code>, the catalog push
-    sends <code>"trunk": true</code>.
+    An explicit <code>-Dsanshain.ga=false</code> or <code>SANSHAIN_GA=false</code> keeps a build a
+    snapshot, also when <code>autoGa: true</code> is set.
   </li>
   <li>
-    <code>-Dsanshain.tag=&lt;branch&gt;</code> or <code>SANSHAIN_TAG=&lt;branch&gt;</code> marks a
-    <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a> build; provide and
-    require send the tag, and so does the catalog push (2.7.0; Sanshain Service 2.20.0 keeps it in
-    that sanshain-branch, an older one gets the push again without it, with a warning).
+    <code>-Dsanshain.trunk=true</code> or <code>SANSHAIN_TRUNK=true</code> declares the build as
+    <a href="../../start/glossary.html#trunk">trunk</a>'s, the CI build of the main branch. Sanshain
+    then records the versions it uploads and the versions it downloads endpoints of (its pins) in the
+    main graph, Sanshain's map of which service uses which version of which API on the main branches. The plugin sends the flag itself: as
+    <code>"trunk": true</code> in the request body of an upload, of a download of several endpoints
+    and of the catalog push (the upload of the Backstage <code>catalog-info.yaml</code>), and as the
+    query parameter <code>trunk=true</code> on a download of one endpoint.
   </li>
   <li>
-    Both set: the goal warns
+    <code>-Dsanshain.tag=&lt;name&gt;</code> or <code>SANSHAIN_TAG=&lt;name&gt;</code> declares the
+    build as a release or hotfix pipeline's. The name must be that of a
+    <a href="../../start/glossary.html#sanshain-branch">sanshain-branch</a>, which is not a git
+    branch. It is a frozen copy, kept in Sanshain under that name, of Sanshain's record of which
+    service uses which version of which API. A user with the releaser role creates it in Sanshain
+    when a release is cut; the tag makes Sanshain record this build in that copy. A name Sanshain
+    does not know still succeeds, with a warning, and is recorded in no copy. The plugin sends the tag with uploads, downloads and (since 2.7.0) the
+    catalog push, the upload of the project's Backstage <code>catalog-info.yaml</code>.
+  </li>
+  <li>
+    A build that sets both the trunk switch (<code>SANSHAIN_TRUNK=true</code>, used by main-branch
+    builds) and a tag (<code>SANSHAIN_TAG</code>, used by release builds) is recorded in neither of
+    the two records those switches feed. Sanshain keeps a record of which service provides and
+    uses which API version: the trunk switch files a build's calls under the main branch's part of
+    that record, and the tag files them under the copy of that record Sanshain keeps for the
+    named release. A build with both lands in neither. The plugin warns
     <code>trunk and tag are mutually exclusive - this build is recorded in neither</code> and sends
-    neither; under strict mode it fails before any request. The build still counts as declaring a
-    stream, so with <code>autoGa: true</code> its provide is GA.
+    its calls without the trunk flag and without the tag. With strict mode on
+    (<code>-Dsanshain.strict=true</code>, which turns warnings into failures) the build fails before
+    any request.
   </li>
-  <li>A retire carries no stability and no stream.</li>
+  <li>
+    <code>autoGa: true</code> in <code>sanshain.yaml</code> makes an upload GA (a release that can
+    no longer change) when the build declares a stream, that is, tells Sanshain whose build it is:
+    the main branch's, with the trunk switch (<code>SANSHAIN_TRUNK=true</code> or
+    <code>-Dsanshain.trunk=true</code>), or a release's, with a tag
+    (<code>SANSHAIN_TAG=&lt;name&gt;</code> or <code>-Dsanshain.tag=&lt;name&gt;</code>, where the
+    name is the release's name in Sanshain, not a git tag). A build that sets both still counts as
+    declaring a stream, so with <code>autoGa: true</code> its upload is GA.
+  </li>
+  <li>
+    A retire (a <code>provides</code> entry with <code>retired: true</code>, which tells Sanshain the
+    service no longer offers that API type) uploads no spec. So the call carries none of the
+    settings that describe an uploaded spec: no stability value (whether the upload is a snapshot,
+    which can still change, or GA, a fixed release) and no stream (whether the build is the main
+    branch's, with the trunk flag, or a release's, with a tag). Versions uploaded before stay in
+    Sanshain.
+  </li>
 </ul>
 
 <h2 id="origin">Origin</h2>
 <p>
-  Only provide carries an <a href="../../start/glossary.html#origin">origin</a>. The plugin reads
-  <code>-Dsanshain.buildUrl</code> / <code>SANSHAIN_BUILD_URL</code>,
-  <code>-Dsanshain.changeUrl</code> / <code>SANSHAIN_CHANGE_URL</code>,
-  <code>-Dsanshain.tickets</code> / <code>SANSHAIN_TICKETS</code> and
-  <code>-Dsanshain.note</code> / <code>SANSHAIN_NOTE</code>; without the first two it takes the
-  build and change URL from the runner's variables on GitHub Actions, GitLab CI and Jenkins (the
-  table is in <a href="../ci-integration.html#why-the-origin-of-a-build">CI integration</a>).
-  Tickets are split at commas, trimmed, and sent once each. Only fields that are set are sent; the
-  limits are the service's to check. A service before 2.9.0 refuses the fields; the plugin warns
-  <code>Sanshain Service before 2.9.0 does not take the build's origin; providing without it</code>
-  and repeats the provide without them.
+  The origin of a version says why it exists: the build that uploaded it, the pull or merge request
+  behind it, its tickets and a note. Of the plugin's goals, only <code>provide</code>, the upload of
+  a spec, sends an <a href="../../start/glossary.html#origin">origin</a>; Sanshain stores it with the
+  uploaded version. The plugin reads
+  <code>-Dsanshain.buildUrl</code> or <code>SANSHAIN_BUILD_URL</code>,
+  <code>-Dsanshain.changeUrl</code> or <code>SANSHAIN_CHANGE_URL</code>,
+  <code>-Dsanshain.tickets</code> or <code>SANSHAIN_TICKETS</code>, and
+  <code>-Dsanshain.note</code> or <code>SANSHAIN_NOTE</code>.
 </p>
 <p>
-  The origin also carries the git branches, as <code>git_branch</code> and
-  <code>git_target_branch</code>. The source branch is <code>-Dsanshain.branch</code>, then
-  <code>SANSHAIN_BRANCH</code>, then the runner's variable (GitHub <code>GITHUB_HEAD_REF</code> on
-  a pull request build, else <code>GITHUB_REF_NAME</code>; GitLab
-  <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else <code>CI_COMMIT_REF_NAME</code>; Jenkins
-  <code>CHANGE_BRANCH</code>, else <code>BRANCH_NAME</code>), and as the last resort the
-  repository's git <code>HEAD</code> file: the plugin walks up from the project directory to
-  <code>.git</code>, follows a <code>.git</code> file's <code>gitdir:</code> line, and takes the
-  branch from <code>ref: refs/heads/&lt;name&gt;</code>. The plugin reads git only for this, the
-  branch name of a provide's origin, from the <code>HEAD</code> file; it never starts a git
-  process. A detached HEAD, no repository or an unreadable file gives no branch, without a
-  warning. The target branch comes from the runner alone: <code>GITHUB_BASE_REF</code>,
-  <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or Jenkins <code>CHANGE_TARGET</code>, else
-  none. A service before 2.18.0 refuses the two fields; the plugin warns
-  <code>Sanshain Service before 2.18.0 does not take the git branch; providing without it</code>
-  and repeats the provide without only those two, the rest of the origin stays.
+  On GitHub Actions, GitLab CI and Jenkins you need not set the two URLs. The plugin then takes the
+  build URL and the pull or merge request URL from the runner's own variables; the table is in
+  <a href="../ci-integration.html#why-the-origin-of-a-build">CI integration</a>.
+</p>
+<p>
+  The plugin splits the tickets at commas, trims each, and sends each ticket once. It sends only the
+  fields that are set. Sanshain, not the plugin, checks their limits.
+</p>
+<p>
+  The origin, the information an upload sends about why the version exists, also carries the git
+  branch the build ran on, as <code>git_branch</code>. The plugin
+  takes it from <code>-Dsanshain.branch</code>, then <code>SANSHAIN_BRANCH</code>, then the
+  runner's variable: on GitHub <code>GITHUB_HEAD_REF</code> on a pull request build, else
+  <code>GITHUB_REF_NAME</code>; on GitLab <code>CI_MERGE_REQUEST_SOURCE_BRANCH_NAME</code>, else
+  <code>CI_COMMIT_REF_NAME</code>; on Jenkins <code>CHANGE_BRANCH</code>, else
+  <code>BRANCH_NAME</code>.
+</p>
+<p>
+  When none of these is set, the plugin reads the branch from the repository's git
+  <code>HEAD</code> file. It walks up from the project directory to <code>.git</code>, follows a
+  <code>.git</code> file's <code>gitdir:</code> line, and takes the branch from
+  <code>ref: refs/heads/&lt;name&gt;</code>. This is the only thing the plugin reads from git, and
+  it never starts a git process.
+</p>
+<p>
+  The plugin reads the <code>HEAD</code> file only when no property, variable or CI runner names
+  the branch. If it then finds a detached HEAD (a checkout of a single commit instead of a branch),
+  no repository or an unreadable file, it sends no branch at all: <code>git_branch</code> is left
+  out, without a warning and without a fallback value.
+</p>
+<p>
+  The plugin also sends Sanshain the branch the change merges into, as
+  <code>git_target_branch</code>. It is part of the origin, the facts about the build that an upload
+  sends and Sanshain stores with the version. It takes it from the CI runner's variables only: <code>GITHUB_BASE_REF</code>, <code>CI_MERGE_REQUEST_TARGET_BRANCH_NAME</code> or
+  Jenkins <code>CHANGE_TARGET</code>. Outside a pull or merge request build there is none.
 </p>
 
 <h2 id="annotations">Annotations</h2>
 <p>
-  The <code>annotations</code> entries are described in
-  <a href="../sanshain-yaml.html#annotations">sanshain.yaml</a>. This plugin fills a placeholder
-  <code>{{NAME}}</code> (letters, digits and <code>_</code>) from the Maven property
-  <code>NAME</code>, given as <code>-DNAME=value</code> on the command line or in
-  <code>.mvn/maven.config</code>, else from a JVM system property <code>NAME</code>, else from
-  <code>SANSHAIN_SET_NAME</code>. Properties in <code>pom.xml</code> are not read. An empty value
-  does not fill the placeholder; an empty <code>-DNAME=</code> is still the property, so the
-  variable is not consulted. Example: <code>mvn verify -DAREA=payments -DID=4711</code>.
+  <a href="../sanshain-yaml.html#annotations">Annotations</a> are named entries in
+  <code>sanshain.yaml</code> that Sanshain shows beside a version or a system, such as a link to
+  the requirements page. Their values can hold placeholders, <code>{{NAME}}</code> (letters, digits
+  and <code>_</code>), that the build fills. The plugin fills <code>{{NAME}}</code> from the Maven
+  property <code>NAME</code>, then a JVM system property <code>NAME</code>, then the environment
+  variable <code>SANSHAIN_SET_NAME</code>. Example: <code>mvn verify -DAREA=payments -DID=4711</code>.
 </p>
 <p>
-  An entry with a placeholder nobody filled is left out with
-  <code>annotation 'requirements' left out: {{ID}} is not set (-DID=… or SANSHAIN_SET_ID)</code>;
-  the other entries are still sent. In strict mode the goal fails with
-  <code>strict: </code> and that text, before any request. Provide sends both scopes; require,
-  the bundle and the catalog push send only <code>scope: system</code> entries; a retire sends
-  none. A dry run sends them as a real call would. A service before 2.13.0 refuses them; the plugin
-  then warns once, <code>Sanshain Service before 2.13.0 does not take annotations; sending without
-  them</code>, and repeats the call without them.
+  To fill an annotation placeholder, only properties given on the command line
+  (<code>-DNAME=value</code>) or in <code>.mvn/maven.config</code> count. Properties written in
+  <code>pom.xml</code> do not fill placeholders.
+</p>
+<p>
+  An empty value does not fill a placeholder. An empty <code>-DNAME=</code> still counts as set, so
+  the plugin then does not look at <code>SANSHAIN_SET_NAME</code>, and the placeholder stays empty.
+</p>
+<p>
+  An annotation is a named entry in <code>sanshain.yaml</code> that the plugin sends to Sanshain
+  to show beside a version or service. An annotation whose placeholder nobody filled is not sent,
+  and the build goes on. For a placeholder <code>{{ID}}</code>
+  the warning names the Maven property <code>ID</code> and the variable
+  <code>SANSHAIN_SET_ID</code> (prefix <code>SANSHAIN_SET_</code> plus the name):
+  <code>annotation 'requirements' left out: {{ID}} is not set (-DID=… or SANSHAIN_SET_ID)</code>.
+  The other entries are still sent.
+</p>
+<p>
+  Each annotation (a named entry such as a link, written in <code>sanshain.yaml</code> and shown
+  by Sanshain) has a scope: <code>scope: version</code> is kept with the uploaded version,
+  <code>scope: system</code> with the service. The <code>provide</code> goal, which uploads a
+  spec, sends both scopes. The <code>require</code> goal, which downloads endpoints (one by one or
+  as a bundle), and the <code>catalog</code> goal, which uploads the project's Backstage
+  <code>catalog-info.yaml</code>, send only <code>scope: system</code> annotations. Retiring an API
+  type sends none.
+</p>
+<p>
+  A dry run (<code>-Dsanshain.dry.run=true</code>) still calls Sanshain, which checks everything
+  and stores nothing. It sends the annotations (the named entries from <code>sanshain.yaml</code>)
+  exactly as the real call would, so they are checked too.
 </p>
 
 <h2 id="caching">Caching</h2>
 <p>
-  Require keeps the <a href="../../start/glossary.html#etag">ETag</a> of every answer in
-  <code>target/.sanshain-cache.json</code> under the project directory (not relative to
-  <code>sanshain.yaml</code>). The key is
-  <code>&lt;producer&gt;|&lt;version&gt;|&lt;METHOD&gt;|&lt;path&gt;</code> for a single require and
-  <code>&lt;producer&gt;|&lt;version&gt;|bundle</code> for a bundle, then
+  The <code>require</code> goal, which downloads endpoints, remembers the
+  <a href="../../start/glossary.html#etag">ETag</a> of every answer, a
+  fingerprint of its content, so that an unchanged endpoint is not downloaded again. It keeps them
+  in <code>target/.sanshain-cache.json</code> under the project directory, not next to
+  <code>sanshain.yaml</code>.
+</p>
+<p>
+  Each cached answer is stored under a key built from the <code>requires</code> entry. The key is
+  <code>&lt;producer&gt;|&lt;version&gt;|&lt;METHOD&gt;|&lt;path&gt;</code> for a single endpoint,
+  where producer is the <code>serviceName</code> the endpoint is downloaded from. It is
+  <code>&lt;producer&gt;|&lt;version&gt;|bundle</code> for an entry with several endpoints, which
+  are downloaded together as one document (a bundle). The endpoints of a bundle are not part of
+  its key. To that the plugin adds
   <code>|format=openapi</code> when the entry sets <code>format</code>, then
-  <code>|out=&lt;outputDirectory&gt;</code>, the output directory relative to the project
-  directory, so the same endpoint required into two directories is written to both, then (since
-  2.8.0) <code>|file=&lt;outputFile&gt;</code> when the entry sets <code>outputFile</code>, so a
-  renamed file has no ETag and is fetched in full; without <code>outputFile</code> the key is the
-  one of earlier releases:
+  <code>|out=&lt;outputDirectory&gt;</code> relative to the project directory, then (since 2.8.0)
+  <code>|file=&lt;outputFile&gt;</code> when the entry sets <code>outputFile</code>. The file looks
+  like this:
 </p>
 <pre><code>{
   "requires": {
@@ -908,106 +1136,170 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   }
 }</code></pre>
 <p>
-  The next require sends it as <code>If-None-Match</code>. On <code>304</code> the output file is
-  left as it is and the goal logs
-  <code>⏭ user-service spec unchanged (304), skipping code generation.</code> The entry is written
-  after a <code>200</code> that carries an ETag, never on a dry run. <code>mvn clean</code> removes
-  the file; so does deleting it. An unreadable file is replaced. When the output file is missing,
-  the require is sent without <code>If-None-Match</code> and the answer is written again.
+  Because the output directory is part of the key, the same endpoint required into two directories
+  is written to both. Because the file name is part of it, a renamed file has no ETag yet and is
+  downloaded in full.
 </p>
 <p>
-  Provides are not cached: every provide uploads, and the service treats byte-identical content as
-  a <a href="../../start/glossary.html#idempotent-no-op">no-op</a>.
+  The next require sends the stored ETag as <code>If-None-Match</code>. When Sanshain answers
+  <code>304</code> (unchanged), the plugin leaves the output file as it is and logs
+  <code>⏭ user-service spec unchanged (304), skipping code generation.</code>
+</p>
+<p>
+  The plugin stores an ETag only after a <code>200</code> answer that carries one, and never on a
+  dry run.
+</p>
+<p>
+  <code>mvn clean</code> deletes the cache file, and so does deleting it by hand. An unreadable cache
+  file is replaced.
+</p>
+<p>
+  When the downloaded spec file in <code>outputDirectory</code> is missing (deleted by hand, say),
+  the plugin ignores the stored ETag: it sends its download request without
+  <code>If-None-Match</code>, so Sanshain answers in full, and writes the file again.
+</p>
+<p>
+  Uploads of specs (the <code>provide</code> goal) are not cached: every run uploads the spec to
+  the Sanshain server. Sanshain treats content byte-identical to the stored version (line endings
+  aside) as a <a href="../../start/glossary.html#idempotent-no-op">no-op</a>.
 </p>
 
 <h2 id="strict-and-best-effort">Strict mode and best effort</h2>
 <p>
-  <strong>Strict mode</strong> is on with <code>-Dsanshain.strict=true</code>,
-  <code>&lt;strict&gt;true&lt;/strict&gt;</code> in the plugin configuration, or
-  <code>strict: true</code> in the file. It changes:
+  <strong>Strict mode</strong> makes the plugin fail where it would otherwise warn. Switch it on with
+  <code>-Dsanshain.strict=true</code>, <code>&lt;strict&gt;true&lt;/strict&gt;</code> in the
+  plugin configuration, or <code>strict: true</code> in <code>sanshain.yaml</code>. It changes
+  these cases:
 </p>
 <ul>
   <li>
-    Missing configuration in an existing <code>sanshain.yaml</code> fails instead of warning.
-    Without strict the goal warns
-    <code>&lt;message&gt; Skipping. Set sanshain.strict=true to fail in this case.</code> and
-    succeeds. The messages are
+    Under strict, missing configuration in an existing <code>sanshain.yaml</code> fails the goal
+    (the plugin task, such as <code>provide</code>, the upload). Without strict the goal warns
+    <code>&lt;message&gt; Skipping. Set sanshain.strict=true to fail in this case.</code> and counts
+    as successful. There are three such messages, one per missing piece: no service name, no spec to
+    upload, no <code>requires</code> list. They read
     <code>serviceName is required (either in pom.xml or sanshain.yaml)</code>,
     <code>No specification files found to provide. Configure provide in sanshain.yaml or disable
-    sanshain.strict.</code> and <code>No requires configured in sanshain.yaml.</code> For catalog,
-    a missing <code>catalogInfo</code> warns
-    <code>No catalogInfo in sanshain.yaml - skipping catalog.</code> and under strict fails with
+    sanshain.strict.</code> and <code>No requires configured in sanshain.yaml.</code>
+  </li>
+  <li>
+    The <code>catalog</code> goal uploads the project's Backstage <code>catalog-info.yaml</code>,
+    whose path stands in the <code>catalogInfo</code> field of <code>sanshain.yaml</code>. Without
+    that field the goal warns
+    <code>No catalogInfo in sanshain.yaml - skipping catalog.</code> Under strict it fails with
     <code>strict: sanshain.yaml has no catalogInfo</code>.
   </li>
   <li>
-    Unknown fields fail: the cat that names them says <code>rejected (strict)</code> instead of
-    <code>ignored</code>.
+    Under strict, unknown fields in <code>sanshain.yaml</code> make the Maven goal fail. Without
+    strict (the default) they are only named in a message ending in <code>ignored</code>; under strict
+    it ends in <code>rejected (strict)</code>.
   </li>
   <li>
-    Every <a href="../../start/glossary.html#sanshain-warning">Sanshain-Warning</a> fails the goal
-    after the call with <code>strict: Sanshain warned: &lt;first warning&gt;</code>. Without strict
-    each warning is printed as a Maven warning and the build goes on. A catalog push the service did
-    not record and gave no reason for warns <code>Sanshain did not record &lt;path&gt;</code>.
-    The upgrade proposal of a require (<code>X-Sanshain-Upgrade</code>) and the warning of a
-    catalog push repeated without its tag are not Sanshain-Warnings; strict does not fail on them.
+    Sanshain may accept a call and still add a
+    <a href="../../start/glossary.html#sanshain-warning">Sanshain-Warning</a> header, for example
+    when it does not know the tag the build sent. Under strict every such warning fails the goal
+    after the call, with <code>strict: Sanshain warned: &lt;first warning&gt;</code>. Without strict
+    the plugin prints each warning as a Maven warning and the build goes on.
   </li>
   <li>
-    Trunk and tag together fail with
+    When the build uploads its Backstage file (the <code>catalog</code> goal) and Sanshain answers
+    that it did not store it, without giving a reason, the plugin warns
+    <code>Sanshain did not record &lt;path&gt;</code>.
+  </li>
+  <li>
+    Two messages are not Sanshain-Warnings, so strict does not fail on them. One is the hint, after
+    downloading endpoints (<code>require</code>), that a newer compatible version exists
+    (<code>X-Sanshain-Upgrade</code>). The other is the warning that the upload of the Backstage file
+    (<code>catalog</code>) was repeated without its tag because the server is older than 2.20.0.
+  </li>
+  <li>
+    A build may set the trunk switch (<code>SANSHAIN_TRUNK=true</code>, main branch) or a tag
+    (<code>SANSHAIN_TAG</code>, release), not both. Without strict, setting both only warns and the
+    build is recorded under neither. Under strict, setting both fails with
     <code>strict: trunk and tag are mutually exclusive - this build is recorded in neither</code>.
   </li>
-  <li>An annotation left out fails with <code>strict: annotation '…' left out: …</code>.</li>
+  <li>
+    An annotation is a named value in <code>sanshain.yaml</code> that may contain a placeholder,
+    <code>{{NAME}}</code>, filled at build time. When no value is given for the placeholder, the
+    annotation is left out; under strict that fails the goal before any request, with
+    <code>strict: annotation '…' left out: …</code>.
+  </li>
 </ul>
 <p>
-  <strong>Best effort</strong> is on with <code>-Dsanshain.bestEffort=true</code>,
+  <strong>Best effort</strong> keeps a build green when Sanshain is unreachable or refuses a call.
+  Switch it on with <code>-Dsanshain.bestEffort=true</code>,
   <code>&lt;bestEffort&gt;true&lt;/bestEffort&gt;</code>, <code>SANSHAIN_BEST_EFFORT=true</code> or
   <code>bestEffort: true</code>. A failed call (a refusal, a server error, a network error), an
-  unreadable or missing spec file and a combining error become a warning,
-  <code>Sanshain goal failed (best effort): &lt;message&gt;</code>, and the goal goes on with the
-  next entry: provide and require apply it per entry. Missing configuration warns
-  <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>; under strict it fails.
+  unreadable or missing spec file, or an error while merging a multi-file spec into one (see
+  <a href="#combining">Combining</a>) then becomes the warning
+  <code>Sanshain goal failed (best effort): &lt;message&gt;</code>. The upload goal
+  (<code>provide</code>) and the download goal (<code>require</code>) then go on with the next spec
+  or the next service in their list.
 </p>
 <p>
-  A broken <code>sanshain.yaml</code> (unreadable, invalid YAML, 1.x fields, an unsupported
-  <code>apiType</code> or any other error the file is refused for) fails the goal before any call.
-  Best effort skips the goal instead, with
-  <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>, but only when the property,
-  <code>&lt;bestEffort&gt;</code> or <code>SANSHAIN_BEST_EFFORT</code> switches it on:
-  <code>bestEffort: true</code> in the broken file does not count.
+  Under best effort, a goal (one of the plugin's Maven tasks) whose configuration is missing is
+  skipped with the warning
+  <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>. Under strict it still fails.
 </p>
 <p>
-  Without <code>sanshain.yaml</code> the POM alone may configure a goal:
-  <code>sanshain.service.name</code>, <code>sanshain.url</code> and the default
-  <code>target/openapi.yaml</code> are a complete provide. A goal that then lacks something it needs
-  (a service name, a spec file to provide, <code>requires</code>, <code>catalogInfo</code>) fails
-  with <code>Configuration file &lt;path&gt; not found: &lt;message&gt;</code>; best effort skips
-  it with <code>Sanshain goal skipped (best effort): Configuration file &lt;path&gt; not found:
-  &lt;message&gt;</code>.
+  A broken <code>sanshain.yaml</code> fails the plugin's Maven goal before any call to Sanshain.
+  Broken means unreadable, invalid YAML, fields of the old 1.x format, an <code>apiType</code> (the
+  spec kind of an entry) other than <code>openapi</code>, <code>asyncapi</code>, <code>proto</code>
+  or <code>grpc</code>, or any other error the plugin refuses the file for.
 </p>
 <p>
-  The <code>compatibility</code> goal (2.9.0) follows both. A refused spec fails the build with
-  <code>Sanshain would refuse &lt;file&gt;; see the compatibility report above.</code>; best effort
-  turns that into the warning
+  Best effort skips the goal on a broken <code>sanshain.yaml</code>, with
+  <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>, and the build goes on. That
+  works only when best effort is switched on outside the file: by the Maven property
+  <code>-Dsanshain.bestEffort=true</code>, by <code>&lt;bestEffort&gt;true&lt;/bestEffort&gt;</code>
+  in the plugin configuration, or by <code>SANSHAIN_BEST_EFFORT=true</code>. A <code>bestEffort: true</code> inside the broken file does not count.
+</p>
+<p>
+  A plugin goal also runs without any <code>sanshain.yaml</code> when the POM gives it all it
+  needs. For example the upload goal (<code>provide</code>) needs only
+  <code>sanshain.service.name</code>, <code>sanshain.url</code> and an existing
+  <code>target/openapi.yaml</code>, the spec it then uploads.
+</p>
+<p>
+  Without <code>sanshain.yaml</code>, a plugin goal that lacks something it needs fails, also
+  without strict mode. What it needs: a service name (every goal), a spec file to upload
+  (<code>provide</code>), a list of services to download from (<code>requires</code>, for
+  <code>require</code>), or the path of the Backstage file (<code>catalogInfo</code>, for
+  <code>catalog</code>). The message is
+  <code>Configuration file &lt;path&gt; not found: &lt;message&gt;</code>. Best effort skips the
+  goal instead, with <code>Sanshain goal skipped (best effort): Configuration file &lt;path&gt; not
+  found: &lt;message&gt;</code>.
+</p>
+<p>
+  The <code>compatibility</code> goal follows best effort (switched on by <code>-Dsanshain.bestEffort=true</code> or <code>SANSHAIN_BEST_EFFORT=true</code>; it turns failures into warnings) too. With best effort on, a spec
+  Sanshain would refuse gives the warning
   <code>Sanshain would refuse &lt;file&gt;; see the compatibility report above. (best effort)</code>
-  and a failed call or missing file into
-  <code>Sanshain goal failed (best effort): &lt;message&gt;</code>, going on with the next spec.
-  Unlike provide, a missing service name or no spec to check fails without strict too, with
-  <code>serviceName is required (either in pom.xml or sanshain.yaml)</code> or
-  <code>No specification files found to check. Configure provide in sanshain.yaml.</code>; best
-  effort skips the goal with <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>. Under
-  strict a Sanshain-Warning on the report call fails with
-  <code>strict: Sanshain warned: &lt;first warning&gt;</code>.
+  instead of failing the build. Without best effort it fails the build. With best effort on, a
+  failed call or a missing file gives
+  <code>Sanshain goal failed (best effort): &lt;message&gt;</code>, and the goal goes on with the
+  next spec.
 </p>
 <p>
-  Strict wins over best effort: with <code>-Dsanshain.strict=true</code> a broken file and a missing
-  one a goal needs fail also with best effort, and so do the strict failures on missing
-  configuration, unknown fields, warnings, trunk and tag, and annotations.
+  The upload goal (<code>provide</code>) only warns about a missing service name or a missing spec
+  unless strict mode is on. The <code>compatibility</code> goal fails on them also without
+  strict. Best effort skips the goal instead, with
+  <code>Sanshain goal skipped (best effort): &lt;message&gt;</code>.
+</p>
+<p>
+  Strict wins over best effort (switched on by <code>-Dsanshain.bestEffort=true</code> or <code>SANSHAIN_BEST_EFFORT=true</code>; it turns failures into warnings). With <code>-Dsanshain.strict=true</code> a broken or missing
+  <code>sanshain.yaml</code> fails also with best effort. So do all the strict failures listed
+  above.
 </p>
 
 <h2 id="failure-modes">Failure modes</h2>
 <p>
-  Every failure fails the build with the message shown, unless best effort turns it into a warning.
-  Errors from the service are logged with the server's body, cut to 1000 characters, after a
-  hissing cat.
+  Every failure in the table fails the build with the message shown, unless best effort (switched on by <code>-Dsanshain.bestEffort=true</code> or <code>SANSHAIN_BEST_EFFORT=true</code>; it turns failures into warnings) is on.
+  Best effort covers every goal except <code>upgrade</code>.
+</p>
+<p>
+  When Sanshain answers with an error, the plugin logs Sanshain's response body, cut to 1000
+  characters. Before it the plugin prints a small ASCII-art cat that hisses, so the error is easy
+  to spot in the log.
 </p>
 <table>
   <thead>
@@ -1075,7 +1367,8 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         <code>No authentication token configured. Requests will be unauthenticated.</code> and calls
         anyway. A <code>401</code> or any other unexpected status fails with
         <code>Unexpected response 401: &lt;body&gt;</code> (require adds
-        <code>from /require</code> or <code>from /require-bundle</code>).</td>
+        <code>from &lt;endpoint&gt;</code>: <code>/require</code>, <code>/require/asyncapi</code>,
+        <code>/require/grpc</code> or <code>/require-bundle</code>).</td>
     </tr>
     <tr>
       <td>Network error or timeout (30 s per request)</td>
@@ -1094,8 +1387,10 @@ mvn verify                      # runs the goals bound to initialize</code></pre
         (<code>server version unknown</code> when <code>/version</code> does not answer).</td>
     </tr>
     <tr>
-      <td>Service too old for origin or annotations</td>
-      <td>Warns and repeats the call without them (see <a href="#origin">Origin</a> and
+      <td>Service too old for the origin (before 2.9.0) or annotations (before 2.13.0)</td>
+      <td><code>Sanshain Service before 2.9.0 does not take the build's origin; providing without
+        it</code>; <code>Sanshain Service before 2.13.0 does not take annotations; sending without
+        them</code>, once. The call is repeated without them (see <a href="#origin">Origin</a> and
         <a href="#annotations">Annotations</a>).</td>
     </tr>
     <tr>
@@ -1196,12 +1491,15 @@ mvn verify                      # runs the goals bound to initialize</code></pre
 
 <h2 id="settings-xml"><code>settings.xml</code></h2>
 <p>
-  The token and the URL can live in Maven's <code>settings.xml</code>, outside the repository. The
-  server whose <code>&lt;id&gt;</code> equals <code>sanshain.serverId</code> (default
-  <code>sanshain</code>) is read: <code>&lt;password&gt;</code> is the token,
-  <code>&lt;configuration&gt;&lt;url&gt;</code> or, when that is missing,
-  <code>&lt;configuration&gt;&lt;sanshainUrl&gt;</code> is the URL. <code>&lt;username&gt;</code>
-  is not read.
+  The API token and Sanshain's URL can live in Maven's <code>settings.xml</code>, outside the
+  repository. The plugin reads the <code>&lt;server&gt;</code> whose <code>&lt;id&gt;</code> equals
+  <code>sanshain.serverId</code>, by default <code>sanshain</code>.
+</p>
+<p>
+  In that server entry, <code>&lt;password&gt;</code> is the token. The URL is
+  <code>&lt;configuration&gt;&lt;url&gt;</code>, or <code>&lt;configuration&gt;&lt;sanshainUrl&gt;</code>
+  when <code>&lt;url&gt;</code> is missing. The plugin does not read
+  <code>&lt;username&gt;</code>.
 </p>
 <pre><code>&lt;settings&gt;
   &lt;servers&gt;
@@ -1215,49 +1513,79 @@ mvn verify                      # runs the goals bound to initialize</code></pre
   &lt;/servers&gt;
 &lt;/settings&gt;</code></pre>
 <p>
-  The URL from <code>settings.xml</code> beats <code>SANSHAIN_URL</code>; the token from it is
-  beaten by <code>SANSHAIN_TOKEN</code> (see <a href="#precedence">Precedence</a>).
+  The URL from <code>settings.xml</code> beats the environment variable <code>SANSHAIN_URL</code>.
+  The token from <code>settings.xml</code> loses to the environment variable
+  <code>SANSHAIN_TOKEN</code> (see <a href="#precedence">Precedence</a>).
 </p>
 
 <h2 id="combining">Combining</h2>
 <p>
-  Sanshain takes one document per provide. With combining on, the default, the plugin inlines a
-  multi-file spec before the upload:
+  Sanshain accepts one document per uploaded spec (per <code>provide</code>). The plugin
+  therefore merges a spec split over several files into one document before it uploads it. This
+  merging, called combining, is on by default.
 </p>
 <ul>
   <li>
-    OpenAPI and AsyncAPI: every <code>$ref</code> to a local file, relative to the file that
-    contains it, is replaced by that file, or by the part a fragment names
-    (<code>dto.yaml#/components/schemas/User</code>). References that start with <code>#</code>,
-    <code>http://</code> or <code>https://</code> stay as written, also inside an inlined file, where
-    a <code>#/…</code> reference then points into the combined document.
+    In OpenAPI and AsyncAPI, every <code>$ref</code> to a local file is replaced by that file's
+    content. The path is relative to the file that holds the <code>$ref</code>. A
+    <code>$ref</code> with a fragment, such as <code>dto.yaml#/components/schemas/User</code>, is
+    replaced by just that part.
   </li>
   <li>
-    Proto: every <code>import "x.proto";</code> (also <code>public</code> and <code>weak</code>) of a
-    file that exists relative to the importing file is inlined, with the imported file's
-    <code>syntax</code> and <code>package</code> lines removed. Imports that are not local files, such
-    as <code>google/protobuf/timestamp.proto</code>, stay.
+    Combining merges a spec split over several files into one document, the one the Maven plugin
+    then uploads to Sanshain: the plugin copies the content of each file a <code>$ref</code> points
+    to into that merged document. References that start with <code>#</code>, <code>http://</code>
+    or <code>https://</code> are left exactly as written: combining neither copies their target in
+    nor changes them. So a <code>#/…</code> reference written inside a referenced file is not
+    rewritten either; once that file's content sits in the merged document, the reference is
+    looked up in the merged document, not in the file it was written in.
   </li>
   <li>
-    A cycle fails with <code>Circular dependency detected: a.yaml -&gt; b.yaml -&gt; a.yaml</code>
-    (full paths); a missing file with <code>Referenced file does not exist: &lt;path&gt;</code>.
+    In proto, every <code>import "x.proto";</code> (also <code>public</code> and
+    <code>weak</code>) of a file that exists relative to the importing file is inlined. The
+    imported file's <code>syntax</code> and <code>package</code> lines are removed.
+  </li>
+  <li>
+    Proto imports that are not local files, such as
+    <code>google/protobuf/timestamp.proto</code>, stay as written.
+  </li>
+  <li>
+    A reference cycle fails with
+    <code>Circular dependency detected: a.yaml -&gt; b.yaml -&gt; a.yaml</code> (with full paths). A
+    missing file fails with <code>Referenced file does not exist: &lt;path&gt;</code>.
   </li>
 </ul>
 <p>
-  A combined OpenAPI or AsyncAPI document is written out again: a <code>.json</code> file as JSON,
-  everything else as YAML, without the original comments and layout, also when it has no
-  reference. Switching combining on or off therefore changes the uploaded bytes, and a GA version
-  only accepts its own bytes again; keep the setting fixed for a version line. Switch it per entry
-  with <code>combine</code> on a <code>provides</code> entry, or for the build with
-  <code>-Dsanshain.combine</code>, <code>SANSHAIN_COMBINE</code> or <code>combine</code> in the file.
-  Line endings are sent as LF either way.
+  Combining means the plugin merges a spec split over several files into one document before the
+  upload. The document the plugin uploads after combining is generated anew, in memory: from a
+  <code>.json</code> file as JSON, from any other as YAML. Your spec files on disk stay untouched.
+  The uploaded copy loses the original comments and layout, also when the file has no
+  <code>$ref</code> to another file.
 </p>
+<p>
+  Switching combining (the merging of a spec split over several files into one document before
+  upload) on or off therefore changes the uploaded bytes. A GA version is a released version:
+  Sanshain, the service the plugin uploads specs to, keeps its content for good and accepts an
+  upload of the same version number again only with exactly the same bytes, refusing any other. A
+  new version number is not affected. Keep the setting fixed for all
+  versions of an API.
+</p>
+<p>
+  Switch combining for one spec with <code>combine: false</code> (or <code>true</code>) on its entry
+  under <code>provides</code> in <code>sanshain.yaml</code>, the list of spec files the build
+  uploads. Switch it for the whole build with <code>-Dsanshain.combine</code>, <code>SANSHAIN_COMBINE</code> or
+  <code>combine</code> at the top of <code>sanshain.yaml</code>.
+</p>
+<p>The plugin sends line endings as LF, with combining on or off.</p>
 
 <h2 id="multi-module-and-parent-poms">Multi-module builds and parent POMs</h2>
 <p>
-  Each module reads the <code>sanshain.yaml</code> in its own directory. A company parent POM
-  can carry the plugin so that every module runs the goals, with best effort so that a module
-  without Sanshain, or a service that is down, does not stop the build:
+  In a multi-module build, each module reads the <code>sanshain.yaml</code> in its own directory.
+</p>
+<p>
+  A company parent POM can carry the plugin, so that every module runs the goals. Set best effort
+  there, so that a module without Sanshain configuration, or a Sanshain that is down, does not stop
+  the build:
 </p>
 <pre><code>&lt;build&gt;
     &lt;plugins&gt;
@@ -1283,33 +1611,53 @@ mvn verify                      # runs the goals bound to initialize</code></pre
 <ul>
   <li>
     A module without <code>sanshain.yaml</code> whose goal lacks what it needs fails without best
-    effort; with it the goal warns
+    effort. With best effort the goal warns
     <code>Sanshain goal skipped (best effort): Configuration file &lt;path&gt; not found: …</code>
-    and the build goes on. Strict mode fails it also with best effort.
+    and the build goes on. Strict mode fails it even with best effort.
   </li>
   <li>
-    <code>&lt;bestEffort&gt;</code> in the configuration is the property, so it beats
-    <code>SANSHAIN_BEST_EFFORT</code> and the file. To leave the choice to the modules, set
+    <code>&lt;bestEffort&gt;</code> in the plugin's configuration counts as the Maven property. It
+    therefore beats <code>SANSHAIN_BEST_EFFORT</code> and the module's <code>sanshain.yaml</code>.
+  </li>
+  <li>
+    To make best effort only a default that each module can change, set
     <code>&lt;sanshain.bestEffort&gt;true&lt;/sanshain.bestEffort&gt;</code> in the parent's
-    <code>&lt;properties&gt;</code> or put the configuration in
-    <code>&lt;pluginManagement&gt;</code> instead.
+    <code>&lt;properties&gt;</code>. A module then overrides it with its own
+    <code>&lt;sanshain.bestEffort&gt;</code> property; a <code>SANSHAIN_BEST_EFFORT</code> variable
+    still loses to it. Alternatively put the plugin's configuration in the parent's
+    <code>&lt;pluginManagement&gt;</code>, Maven's section for plugin settings that apply only to
+    modules that declare the plugin themselves.
   </li>
   <li>
-    A module opts out with <code>&lt;sanshain.skip&gt;true&lt;/sanshain.skip&gt;</code> in its
-    <code>&lt;properties&gt;</code>, or skips one goal with <code>sanshain.provide.skip</code> or
+    A module opts out of all goals with
+    <code>&lt;sanshain.skip&gt;true&lt;/sanshain.skip&gt;</code> in its
+    <code>&lt;properties&gt;</code>. It skips one goal with <code>sanshain.provide.skip</code> or
     <code>sanshain.require.skip</code>.
   </li>
   <li>
-    Add <code>catalog</code> to the goals only when the service is 2.4.0 or later; a module without
-    <code>catalogInfo</code> warns and skips it.
+    Add the <code>catalog</code> goal (which sends a module's Backstage file) to the parent's goals
+    only when the Sanshain server your builds talk to runs version 2.4.0 or later. Check that
+    yourself: the server answers its version at <code>GET /version</code>, and an older server fails
+    the goal. Each module's <code>sanshain.yaml</code>, the plugin's configuration file in the
+    module folder, names that module's Backstage file in its <code>catalogInfo</code> field. A module
+    without that field then warns and skips the catalog goal.
   </li>
 </ul>
 
 <h2 id="openapi-generator">Generating code with openapi-generator</h2>
 <p>
-  Require runs in <code>initialize</code>, so a generator in <code>generate-sources</code> reads its
-  output. For an AsyncAPI Producer, <code>format: openapi</code> delivers the payload schemas as
-  OpenAPI. The output file name does not change with the format; to keep both forms, list the entry
+  Require runs in <code>initialize</code>, before <code>generate-sources</code>. A code generator
+  bound to <code>generate-sources</code>, such as openapi-generator, therefore reads the downloaded
+  files.
+</p>
+<p>
+  Your project's <code>sanshain.yaml</code> lists under <code>requires</code> one entry per
+  service whose endpoints it downloads. When that service publishes AsyncAPI (events),
+  <code>format: openapi</code> on its entry delivers the message payload schemas as an OpenAPI document. OpenAPI generators can then read
+  them.
+</p>
+<p>
+  The output file name does not change with <code>format</code>. To keep both forms, list the entry
   twice with different output directories:
 </p>
 <pre><code>requires:
@@ -1371,23 +1719,53 @@ mvn verify                      # runs the goals bound to initialize</code></pre
     &lt;/plugins&gt;
 &lt;/build&gt;</code></pre>
 <p>
-  For an OpenAPI Producer point <code>inputSpec</code> at
-  <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;_bundle.yaml</code> when the entry lists two or
-  more endpoints; the bundle carries each shared schema once, so the generator emits no duplicate
-  classes. A single endpoint is
-  <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;_api_v1_users_{id}_GET.yaml</code> for
-  <code>GET /api/v1/users/{id}</code>. With <code>outputFile</code> (2.8.0) it is
-  <code>&lt;outputDirectory&gt;/&lt;outputFile&gt;</code> either way, and adding an endpoint does
-  not move it. A <code>304</code> leaves the file untouched, so the
-  generator sees the same input.
+  For an entry with two or more endpoints, point <code>inputSpec</code> at the bundle,
+  <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;_bundle.yaml</code>. The bundle holds each
+  shared schema once, so the generator creates no duplicate classes.
+</p>
+<p>
+  For a <code>requires</code> entry (one service whose endpoints you download) with a single
+  endpoint, the file lies directly in the entry's download folder, <code>outputDirectory</code>, as
+  <code>&lt;outputDirectory&gt;/&lt;serviceName&gt;_&lt;path&gt;_&lt;method&gt;.yaml</code>, where
+  serviceName is the service's name: the
+  path's slashes become underscores, the leading one is dropped, and other characters such as
+  <code>{id}</code> stay. For
+  <code>GET /api/v1/users/{id}</code> that is
+  <code>&lt;serviceName&gt;_api_v1_users_{id}_GET.yaml</code>.
+</p>
+<p>
+  In <code>sanshain.yaml</code>, the Sanshain plugin's own configuration file (not the
+  openapi-generator configuration), an item of the <code>requires</code> list (one service whose
+  endpoints the build downloads, with its download folder <code>outputDirectory</code>) can set
+  <code>outputFile</code> (Sanshain plugin 2.8.0 or later). The plugin then writes the download to
+  <code>&lt;outputDirectory&gt;/&lt;outputFile&gt;</code>, for a single endpoint and for a bundle
+  (one file holding several endpoints) alike. The file name then no longer changes when you add an
+  endpoint, so openapi-generator's <code>inputSpec</code>, the file it generates code from, needs
+  no change.
+</p>
+<p>
+  A <code>304</code> answer (unchanged) leaves the file untouched, so the generator sees the same
+  input as before.
 </p>
 
 <h2 id="ci-recipes">CI recipes</h2>
 <p>
-  One build covers a Producer and a Consumer: provide and require run in the same execution, the
-  ga switch only affects provide, and trunk records the requires' pins in the
-  <a href="../../start/glossary.html#main-graph">main graph</a>. Set the token as a secret, never in
-  the file. The plain form:
+  One build can be both Producer and Consumer: it can upload its own spec (provide) and download
+  the endpoints it calls (require) in the same Maven execution.
+</p>
+<p>
+  The GA switch (<code>SANSHAIN_GA</code>, <code>-Dsanshain.ga</code>) marks uploaded specs as
+  releases, so it affects only provide, the upload. Require, the download, ignores it.
+</p>
+<p>
+  The trunk switch (<code>SANSHAIN_TRUNK=true</code> or <code>-Dsanshain.trunk=true</code>, set
+  only on the main branch's build) also records the build's requires, with their pinned
+  versions, in the <a href="../../start/glossary.html#main-graph">main graph</a>: Sanshain's map of
+  which service uses which version of which API on the main branches.
+</p>
+<p>
+  Keep the API token in your CI's secret store, never in <code>sanshain.yaml</code>. The plain form
+  sets it as an environment variable:
 </p>
 <pre><code>export SANSHAIN_URL=https://sanshain.example.com
 export SANSHAIN_TOKEN=san_abc123...
@@ -1402,10 +1780,21 @@ mvn verify</code></pre>
     SANSHAIN_TRUNK: ${{ github.ref == 'refs/heads/main' &amp;&amp; 'true' || '' }}
     SANSHAIN_GA: ${{ github.ref == 'refs/heads/main' &amp;&amp; 'true' || '' }}</code></pre>
 <p>
-  The empty value off main matters: <code>SANSHAIN_GA=false</code> would be an explicit snapshot
-  and override <code>autoGa</code>. With <code>autoGa: true</code> in <code>sanshain.yaml</code>,
-  drop the <code>SANSHAIN_GA</code> line; the trunk switch makes the provide GA. A Consumer-only
-  project needs only the trunk line.
+  On every branch except main, the example sets <code>SANSHAIN_GA</code> to an empty value, not to
+  <code>false</code>. An empty value counts as unset, so <code>autoGa</code> in
+  <code>sanshain.yaml</code> can still decide. <code>autoGa: true</code> makes a trunk build's upload
+  a GA (released, unchangeable) version. <code>SANSHAIN_GA=false</code> would force a snapshot (work
+  in progress) and override <code>autoGa</code>.
+</p>
+<p>
+  With <code>autoGa: true</code> in <code>sanshain.yaml</code>, drop the <code>SANSHAIN_GA</code>
+  line. <code>SANSHAIN_TRUNK=true</code>, which marks the main branch's build, then makes the upload
+  GA: a released version whose content can no longer change.
+</p>
+<p>
+  A project that only downloads endpoints of other services (requires), and uploads no spec of its
+  own, needs only the <code>SANSHAIN_TRUNK</code> line. Its value is <code>true</code> on main and
+  empty elsewhere; it marks the main branch's build.
 </p>
 <p class="example-caption">GitLab CI</p>
 <pre><code>build:
@@ -1418,8 +1807,12 @@ mvn verify</code></pre>
         SANSHAIN_GA: "true"
     - when: on_success</code></pre>
 <p>
-  <code>SANSHAIN_URL</code> and <code>SANSHAIN_TOKEN</code> come from the project's CI/CD
-  variables (token masked). The build and merge request URLs are read from GitLab's own variables.
+  On GitLab, set <code>SANSHAIN_URL</code> and <code>SANSHAIN_TOKEN</code> as CI/CD variables of
+  the project, the token masked.
+</p>
+<p>
+  The plugin reads the job URL and the merge request URL for the origin from GitLab's own
+  variables; you set nothing for them.
 </p>
 <p class="example-caption">Jenkins (multibranch, declarative)</p>
 <pre><code>pipeline {
@@ -1441,12 +1834,25 @@ mvn verify</code></pre>
 }</code></pre>
 <p>
   A pull request pipeline can check a changed spec first with
-  <code>mvn -B verify -Dsanshain.dry.run=true</code>; a <code>409</code> names the version to
-  publish as. Without providing at all,
-  <code>mvn -B sanshain:compatibility -Dsanshain.ga=true</code> (2.9.0), run after the step that
-  writes the spec, prints what breaks and fails the job when a GA provide would be refused; a
-  read-only token is enough. Release and hotfix pipelines set <code>SANSHAIN_TAG=&lt;branch&gt;</code> instead of
-  the trunk switch.
+  <code>mvn -B verify -Dsanshain.dry.run=true</code>. Sanshain checks everything and stores nothing.
+  When it would refuse the version, the <code>409</code> answer names the version to publish as.
+</p>
+<p>
+  To see what breaks without uploading the spec, run the compatibility check with
+  <code>-Dsanshain.ga=true</code>, which checks the spec as a release (GA) rather than as work in
+  progress:
+  <code>mvn -B sanshain:compatibility -Dsanshain.ga=true</code> (2.9.0) after the step that writes
+  the spec. Sanshain, the server that stores your published specs, compares the spec with the
+  release it already stores below that version. The goal prints the breaking changes and fails the
+  job when Sanshain would refuse the spec as a GA, a released version that can no longer
+  change. A <code>read_only</code> token is enough.
+</p>
+<p>
+  Release and hotfix pipelines set <code>SANSHAIN_TAG=&lt;name&gt;</code>. The name is that of a
+  sanshain-branch: a named copy of Sanshain's map of which service uses which API version, kept for
+  that release. They leave <code>SANSHAIN_TRUNK</code>, the main branch's marker, unset. A build that
+  sets both still succeeds (unless strict mode is on), with a warning, but Sanshain enters it in
+  neither map.
 </p>
 
-<p class="checked">Checked against v2.24.0 and sanshain-maven-plugin 2.9.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

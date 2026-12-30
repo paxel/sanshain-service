@@ -1,55 +1,133 @@
 <!-- page: title="Deployment" track="operator" order=1 summary="The container image, Docker and Compose, Kubernetes with Kustomize or the Helm chart, SQLite or PostgreSQL, why it runs as one instance, probes, upgrades and migrations, and how to verify a release's signature and SBOM." -->
 <p class="lede">
-  <a href="../start/glossary.html#sanshain">Sanshain</a> is one binary, one database and one port.
-  This chapter is how to run it: the image, Docker and Compose for a single host, Kustomize or the
-  Helm chart for Kubernetes, the choice between SQLite and PostgreSQL, and what an upgrade does.
+  <a href="../start/glossary.html#sanshain">Sanshain</a> is a registry for API specifications: the
+  builds of your development teams upload their services' OpenAPI, AsyncAPI and gRPC specs to it
+  and download the endpoints they call from other teams' specs. To run it you deploy one container,
+  which listens on port 3000 and keeps all its data in one database, SQLite or PostgreSQL.
 </p>
 
 <h2>The image</h2>
 <p>
-  <code>ghcr.io/paxel/sanshain-service:&lt;tag&gt;</code>, built by the release workflow from the
-  repository's <code>Dockerfile.release.template</code> around the static musl binaries of the
-  release. Release tags carry a <code>v</code> (<code>v2.6.0</code>);
-  <code>latest</code> follows the newest release. The image is Alpine with <code>tini</code> as
-  PID 1 and <code>ca-certificates</code>; SQLite is compiled into the binary. The binary is
-  <code>/usr/local/bin/sanshain</code>, the working directory <code>/app</code>, the static files
-  <code>/app/static</code>. It sets one variable:
-  <code>DATABASE_URL=sqlite:/data/sanshain.db?mode=rwc</code>, so the database lives under
-  <code>/data</code>. It exposes port 3000 and declares a Docker <code>HEALTHCHECK</code> on
-  <code>GET /health</code>. It runs as the user <code>sanshain</code> (UID and GID 1000, the same
-  as the Kubernetes manifests), never as root, and <code>/data</code> belongs to that user.
+  Sanshain ships as the image <code>ghcr.io/paxel/sanshain-service</code>, tagged with each release
+  version and a leading <code>v</code>, such as <code>v2.25.3</code>, for
+  <code>linux/amd64</code> and <code>linux/arm64</code>.
 </p>
 <p>
-  On every start the service runs its SQL migrations, creates the initial admin when the user table
-  is empty (<a href="../start/getting-started.html#first-login">Getting started</a>), claims the
-  configured root names, and logs the instance id. A failed migration is fatal: the container exits
-  with <code>ERROR: Can't run SQLite migrations: …</code> (or PostgreSQL) on stderr.
+  The image tag <code>latest</code> moves with every published release, a patch of an older
+  release line (an older <code>MAJOR.MINOR</code>, such as 2.24) included: when 2.24.1 is published after 2.25.0, <code>latest</code> names 2.24.1.
+  So it does not always name the highest version. Pin an exact version tag, such as
+  <code>v2.25.3</code>.
+</p>
+<p>What the image contains:</p>
+<ul>
+  <li>
+    Alpine, with two packages added: <code>tini</code> as PID 1 and <code>ca-certificates</code>.
+    SQLite is compiled into the binary.
+  </li>
+  <li>
+    The binary <code>/usr/local/bin/sanshain</code>, the same file the GitHub release carries, and
+    the web pages under <code>/app/static</code>. The working directory is <code>/app</code>.
+  </li>
+  <li>
+    One variable, <code>DATABASE_URL=sqlite:/data/sanshain.db?mode=rwc</code>: without other
+    configuration the database is the SQLite file <code>/data/sanshain.db</code>.
+  </li>
+  <li>
+    Port 3000, and a Docker <code>HEALTHCHECK</code> that calls <code>GET /health</code> every
+    30 seconds.
+  </li>
+  <li>
+    The user <code>sanshain</code>, UID and GID 1000, never root. <code>/data</code> belongs to
+    that user.
+  </li>
+</ul>
+
+<h3>What happens at start</h3>
+<p>On every start the service runs these steps, in this order, before it accepts requests:</p>
+<ol>
+  <li>
+    It builds its trust store for outgoing TLS from the platform certificates and the ones in
+    <code>EXTRA_CA_CERTS_DIR</code>.
+  </li>
+  <li>It connects to the database and runs the SQL migrations the database does not have yet.</li>
+  <li>
+    It runs the one-time rewrite of stored spec text and the one-time re-cut of stored OpenAPI
+    snippets, when they have not run yet
+    (<a href="#upgrades-and-migrations">Upgrades and migrations</a>).
+  </li>
+  <li>
+    When the database has no user, it creates the initial admin
+    (<a href="../start/getting-started.html#first-login">Getting started</a>). Its password is
+    <code>INITIAL_ADMIN_PASSWORD</code>, or a random one written to the file
+    <code>initial-admin-password</code> beside the SQLite file (<code>/data</code> on PostgreSQL).
+  </li>
+  <li>
+    It reads <code>SANSHAIN_SECRET_KEY</code> and checks the stored secrets against it
+    (<a href="configuration.html#secret-key">The secret key</a>).
+  </li>
+  <li>
+    It logs its instance id, the name of this run: <code>INSTANCE_ID</code>, or a random id
+    chosen at each start. <code>GET /version</code> shows it too.
+  </li>
+  <li>
+    It reserves the names of the root users: <code>SANSHAIN_ROOT_USERS</code>, else
+    <code>INITIAL_ADMIN_USERNAME</code>. Each name no account holds yet gets a placeholder account with a random password nobody
+    knows, so nobody can register the name later; the first LDAP or OIDC sign-in under that name
+    becomes that account.
+  </li>
+  <li>It listens on <code>BIND_ADDRESS</code>, by default <code>0.0.0.0:3000</code>.</li>
+</ol>
+<p>
+  A failed step stops the container with exit code 1 and one line on stderr that starts with
+  <code>ERROR:</code>, such as <code>ERROR: Can't run SQLite migrations: …</code>.
+</p>
+<p>
+  Two failures do not stop the start. When cutting the stored OpenAPI snippets again fails, the
+  service only logs a warning and keeps serving the old snippets. When the secret key is missing or
+  wrong, LDAP and OIDC sign-in and webhook deliveries stop until the service starts again with
+  the right key, and the admin page says why; each waiting delivery is retried until 24 hours after its event, then given up.
 </p>
 
 <h2>Docker and Compose</h2>
-<pre><code>docker run -p 3000:3000 -v sanshain-data:/data ghcr.io/paxel/sanshain-service:v2.6.0</code></pre>
+<p>
+  On a single host, one <code>docker run</code> with a named volume on <code>/data</code> starts
+  Sanshain with its SQLite database in that volume:
+</p>
+<pre><code>docker run -p 3000:3000 -v sanshain-data:/data ghcr.io/paxel/sanshain-service:v2.25.3</code></pre>
 <p id="data-owned-by-uid-1000">
-  A new named volume takes the owner of the image's <code>/data</code>, so it starts writable. A
-  volume made by a release before 2.12.0 belongs to root, and a host directory mounted with
-  <code>-v /srv/sanshain:/data</code> belongs to whoever created it. The service then stops at
-  start with <code>ERROR: Can't connect to SQLite database: … attempt to write a readonly
-  database</code>. Hand it to UID 1000 once:
+  The service writes its data as UID 1000, so <code>/data</code> must belong to UID 1000. A new
+  named volume does: Docker gives it the owner of the image's <code>/data</code>.
 </p>
+<p>
+  Two kinds of volume belong to someone else: a volume created by a release before 2.12.0, which
+  belongs to root, and a host directory mounted with <code>-v /srv/sanshain:/data</code>, which
+  belongs to whoever created it. On such a volume the service stops at start with
+  <code>ERROR: Can't connect to SQLite database: … attempt to write a readonly database</code>.
+</p>
+<p>Hand a named volume to UID 1000 once:</p>
 <pre><code>docker run --rm -v sanshain-data:/data alpine:3.24 chown -R 1000:1000 /data</code></pre>
+<p>For a host directory, run <code>sudo chown -R 1000:1000 /srv/sanshain</code> once.</p>
 <p>
-  For a host directory, <code>sudo chown -R 1000:1000 /srv/sanshain</code> does the same.
+  For Compose, take <code>docker-compose.yaml</code> from the GitHub release of the version: it
+  names that version's image. The repository's <code>docker-compose.release.template.yaml</code>
+  is the same file with <code>__VERSION__</code> in place of the version.
 </p>
 <p>
-  <code>docker-compose.release.template.yaml</code> in the repository is the same as a Compose
-  service: the volume on <code>/data</code>, <code>init: true</code>,
-  <code>restart: unless-stopped</code>, and
-  <code>RUST_LOG=sanshain_service=info,tower_http=info</code>. Replace <code>__VERSION__</code> with
-  the tag. For PostgreSQL add <code>DATABASE_URL</code> to its <code>environment</code> and drop the
-  volume:
+  The Compose file runs the image with the named volume <code>sanshain-data</code> on
+  <code>/data</code>, <code>DATABASE_URL</code> set to the SQLite file
+  <code>/data/sanshain.db</code> on that volume, <code>init: true</code>,
+  <code>restart: unless-stopped</code> and
+  <code>RUST_LOG=sanshain_service=info,tower_http=info</code>, which logs at info level the service
+  itself (<code>sanshain_service</code>) and the HTTP requests it answers
+  (<code>tower_http</code>, its HTTP layer).
+</p>
+<p>
+  For PostgreSQL, set <code>DATABASE_URL</code> to your database. The data then lives in
+  PostgreSQL, so the service needs no volume, and the file below has none:
 </p>
 <pre><code>services:
   sanshain:
-    image: ghcr.io/paxel/sanshain-service:v2.6.0
+    image: ghcr.io/paxel/sanshain-service:v2.25.3
     ports:
       - "3000:3000"
     environment:
@@ -57,12 +135,16 @@
     init: true
     restart: unless-stopped</code></pre>
 <p>
-  Every setting is an environment variable; the complete list is
-  <a href="configuration.html">Configuration</a>.
+  Every setting the service reads at start is an environment variable;
+  <a href="configuration.html">Configuration</a> lists them all.
 </p>
 
 <h2>Kubernetes with Kustomize</h2>
-<p><code>deploy/kubernetes</code> holds base manifests for <code>kubectl apply -k</code>:</p>
+<p>
+  The directory <code>deploy/kubernetes</code> of the repository holds plain manifests for
+  <code>kubectl apply -k</code>. They run Sanshain as one pod with its SQLite database on a 1 Gi
+  volume:
+</p>
 <table>
   <thead>
     <tr>
@@ -74,29 +156,38 @@
     <tr>
       <td><code>configmap.yaml</code></td>
       <td>
-        <code>sanshain-config</code>: <code>BIND_ADDRESS</code>, <code>RUST_LOG</code>, the pool
-        sizes, cleanup interval, log buffer, <code>INITIAL_ADMIN_USERNAME</code> and friends, with a
-        commented <code>EXTRA_CA_CERTS_DIR</code>.
+        <code>sanshain-config</code>: <code>BIND_ADDRESS</code>, <code>RUST_LOG</code>,
+        <code>MAX_POSTGRES_CONNECTIONS</code>, <code>MAX_SQLITE_CONNECTIONS</code>,
+        <code>SQLITE_BUSY_TIMEOUT_MS</code>, <code>CLEANUP_INTERVAL_SECS</code>,
+        <code>CSRF_MAX_AGE_HOURS</code>, <code>LOG_BUFFER_SIZE</code>,
+        <code>SPEC_UPDATED_CHANNEL_SIZE</code>, <code>CAPTURE_LOG_FILTER</code>,
+        <code>STATIC_DIR</code>, <code>INITIAL_ADMIN_USERNAME</code>, and commented
+        <code>INITIAL_AUTH_MODE</code> and <code>EXTRA_CA_CERTS_DIR</code>.
       </td>
     </tr>
     <tr>
       <td><code>secret.yaml</code></td>
       <td>
-        <code>sanshain-secrets</code>: <code>DATABASE_URL</code> and
-        <code>INITIAL_ADMIN_PASSWORD</code>, base64-encoded, both commented out in the template. Add
-        the ones you set. A key left out, or set to an empty value, counts as unset: the image's
-        SQLite default under <code>/data</code>, and a random initial admin password in
-        <code>/data/initial-admin-password</code> on the first start.
+        <code>sanshain-secrets</code>, empty: <code>DATABASE_URL</code> and
+        <code>INITIAL_ADMIN_PASSWORD</code> stand commented out; add the ones you set,
+        base64-encoded. Left out, <code>DATABASE_URL</code> keeps the image's SQLite file under
+        <code>/data</code>, and the first start writes a random admin password to
+        <code>/data/initial-admin-password</code>. An empty <code>DATABASE_URL</code> is not the
+        same: the service then falls back to <code>sqlite:sanshain.db</code>, a file in its working
+        directory <code>/app</code>, off the volume.
       </td>
     </tr>
     <tr>
       <td><code>pvc.yaml</code></td>
-      <td>A 1 Gi <code>ReadWriteOnce</code> claim mounted at <code>/data</code> for SQLite.</td>
+      <td>
+        <code>sanshain-data</code>, a 1 Gi <code>ReadWriteOnce</code> claim, mounted at
+        <code>/data</code>.
+      </td>
     </tr>
     <tr>
       <td><code>statefulset.yaml</code></td>
       <td>
-        A StatefulSet with one replica of <code>ghcr.io/paxel/sanshain-service:v2.10.0</code>,
+        A StatefulSet with one replica of <code>ghcr.io/paxel/sanshain-service:v2.25.3</code>,
         <code>envFrom</code> the ConfigMap and the Secret, UID 1000, <code>100m</code>/<code
           >128Mi</code
         >
@@ -106,7 +197,11 @@
     </tr>
     <tr>
       <td><code>service.yaml</code>, <code>ingress.yaml</code></td>
-      <td>A ClusterIP service and an Ingress with TLS; set your host and TLS secret.</td>
+      <td>
+        A ClusterIP service on port 80 in front of container port 3000, and an nginx Ingress for
+        <code>sanshain.local</code> with TLS from the Secret <code>sanshain-tls</code> and a
+        request body limit of 10 MB. Set your host and TLS Secret.
+      </td>
     </tr>
     <tr>
       <td><code>backup-cronjob-sqlite.yaml</code>, <code>backup-cronjob-postgres.yaml</code></td>
@@ -117,27 +212,33 @@
     </tr>
   </tbody>
 </table>
+<p>
+  To install, create the namespace, put your values base64-encoded into
+  <code>secret.yaml</code>, and apply the directory:
+</p>
 <pre><code>kubectl create namespace sanshain
 echo -n "postgres://user:pass@db:5432/sanshain" | base64   # into secret.yaml
 kubectl apply -k deploy/kubernetes -n sanshain</code></pre>
 <h2>The Helm chart</h2>
 <p>
-  <code>deploy/helm/sanshain</code>, chart version 2.10.0, <code>appVersion</code> 2.10.0. The image
-  tag defaults to <code>v</code> plus the <code>appVersion</code>.
+  The chart is <code>deploy/helm/sanshain</code> in the repository. Its <code>version</code> and
+  <code>appVersion</code> are the service release, 2.25.3. It installs the same single pod:
 </p>
 <pre><code>helm install sanshain deploy/helm/sanshain -n sanshain --create-namespace</code></pre>
 <p>
-  With the default values the pod gets SQLite on the data volume and a random initial admin password
-  in <code>/data/initial-admin-password</code>
-  (<code>kubectl exec -n sanshain sanshain-0 -- cat /data/initial-admin-password</code>): the Secret renders <code>DATABASE_URL</code> and <code>INITIAL_ADMIN_PASSWORD</code>
-  only when the value is non-empty, and the service treats an empty value as unset. To choose the
-  password:
+  With the default values the pod runs on SQLite on a 1 Gi volume. Its first start writes a random
+  initial admin password to <code>/data/initial-admin-password</code>; read it with
+  <code>kubectl exec -n sanshain sanshain-0 -- cat /data/initial-admin-password</code>.
+</p>
+<p>
+  To choose the password, set it in your values before the first install. The service reads it
+  only on a start that finds no user in the database, so changing it later changes nothing:
 </p>
 <pre><code># my-values.yaml
 secrets:
   databaseUrl: "sqlite:/data/sanshain.db?mode=rwc"
   initialAdminPassword: "…"</code></pre>
-<p>With an external PostgreSQL:</p>
+<p>For an external PostgreSQL, turn the data volume off and set the database URL:</p>
 <pre><code># my-values.yaml
 persistence:
   enabled: false
@@ -158,7 +259,7 @@ secrets:
     <tr>
       <td><code>image.repository</code>, <code>image.tag</code></td>
       <td><code>ghcr.io/paxel/sanshain-service</code>, <code>""</code></td>
-      <td>An empty tag means <code>v&lt;appVersion&gt;</code>.</td>
+      <td>An empty <code>image.tag</code> means <code>v&lt;appVersion&gt;</code>.</td>
     </tr>
     <tr>
       <td><code>service.type</code>, <code>service.port</code></td>
@@ -183,19 +284,19 @@ secrets:
       </td>
       <td>
         The container's resources. Ephemeral storage is the pod's local disk: logs, and the database
-        itself when <code>persistence.enabled</code> is <code>false</code>; raise its limit for such
-        an install, since a pod past it is evicted.
+        itself when <code>persistence.enabled</code> is <code>false</code>. A pod past the limit is
+        evicted.
       </td>
     </tr>
     <tr>
       <td><code>config.*</code></td>
-      <td>the service defaults</td>
+      <td>the service's own defaults, except <code>rustLog</code></td>
       <td>
-        Rendered into the ConfigMap:
-        <code>rustLog</code> (<code>info,sanshain_service=debug</code>), <code>bindAddress</code>,
-        <code>maxPostgresConnections</code>, <code>maxSqliteConnections</code>,
-        <code>sqliteBusyTimeoutMs</code>, <code>cleanupIntervalSecs</code>,
-        <code>csrfMaxAgeHours</code>, <code>logBufferSize</code>,
+        Rendered into the ConfigMap: <code>rustLog</code> (<code>info,sanshain_service=debug</code>;
+        the service alone defaults to <code>sanshain_service=info,tower_http=warn</code>),
+        <code>bindAddress</code>, <code>maxPostgresConnections</code>,
+        <code>maxSqliteConnections</code>, <code>sqliteBusyTimeoutMs</code>,
+        <code>cleanupIntervalSecs</code>, <code>csrfMaxAgeHours</code>, <code>logBufferSize</code>,
         <code>specUpdatedChannelSize</code>, <code>captureLogFilter</code>, <code>staticDir</code>,
         <code>initialAdminUsername</code>, <code>extraCaCertsDir</code>.
       </td>
@@ -213,9 +314,10 @@ secrets:
       <td><code>config.initialAuthMode</code></td>
       <td><code>""</code></td>
       <td>
-        <code>INITIAL_AUTH_MODE</code>, rendered only when non-empty: the auth mode of the first
-        start (<code>local</code>, <code>ldap</code>, …). Empty, the instance starts in
-        <a href="authentication.html#off">Off</a> and the admin picks the mode.
+        <code>INITIAL_AUTH_MODE</code>, rendered only when non-empty: the sign-in mode of the first
+        start (<code>local</code>, <code>ldap</code>, <code>oidc</code>, …). Empty, the instance
+        starts in <a href="authentication.html#off">Off</a>, where only admins sign in and every
+        API call is refused until an admin picks the mode.
       </td>
     </tr>
     <tr>
@@ -234,16 +336,16 @@ secrets:
         <code>persistence.createPvc</code> (<code>true</code>) creates it with
         <code>persistence.size</code> (<code>1Gi</code>), <code>storageClass</code> and
         <code>accessMode</code> (<code>ReadWriteOnce</code>); with <code>createPvc: false</code> the
-        template mounts <code>persistence.existingClaim</code>, which you add yourself. Required for
-        SQLite to survive a pod restart; set <code>enabled: false</code> on PostgreSQL.
+        template mounts <code>persistence.existingClaim</code>, which you create yourself. SQLite
+        needs it to survive a pod restart; PostgreSQL does not.
       </td>
     </tr>
     <tr>
       <td><code>extraVolumes</code>, <code>extraVolumeMounts</code></td>
       <td><code>[]</code></td>
       <td>
-        Anything else to mount, typically a CA bundle for <code>config.extraCaCertsDir</code>; the
-        values file carries a commented example.
+        Anything else to mount, typically a CA certificate directory for
+        <code>config.extraCaCertsDir</code>; the values file carries a commented example.
       </td>
     </tr>
     <tr>
@@ -261,8 +363,8 @@ secrets:
       <td><code>serviceAccount.automount</code></td>
       <td><code>false</code></td>
       <td>
-        Mounts the service account's Kubernetes API token into the pod. Sanshain never calls the
-        API, so the token stays out unless a sidecar needs it.
+        <span data-no-term>Mounts the Kubernetes service account's API token into the pod.</span> Sanshain never calls the
+        Kubernetes API.
       </td>
     </tr>
     <tr>
@@ -285,19 +387,24 @@ secrets:
   </tbody>
 </table>
 <p>
-  The chart's deployment uses <code>/health</code> for both the liveness and the readiness probe;
-  the Kustomize deployment uses <code>/ready</code> for readiness. If you want traffic withheld
-  while the database is unreachable, point the chart's readiness probe at <code>/ready</code> with a
-  post-renderer or a fork of the template. <code>tests/helm_render_test.rs</code> renders the chart
-  in CI, so the values above are checked against the templates on every build.
+  The chart probes <code>/health</code> for liveness and for readiness. The Kustomize manifests
+  probe <code>/ready</code> for readiness, which fails while the database is unreachable.
 </p>
 <p>
-  The ConfigMap template renders the <code>config.*</code> keys above and the Secret the two
-  <code>secrets.*</code> keys. Every other variable the service reads (<code>PUBLIC_BASE_URL</code>,
-  <code>SANSHAIN_ROOT_USERS</code>, the <code>OTEL_*</code>, <code>MCP_*</code> and
-  <code>WEBHOOK_*</code> settings, <code>CACHE_MEMORY_MB</code>, <code>LOG_FORMAT</code>,
-  <code>LDAP_OPERATION_TIMEOUT_SECS</code>, …) goes into <code>extraEnv</code>, which is appended to
-  the container's env as given, so a <code>valueFrom</code> reference to your own Secret works too:
+  To withhold traffic from the chart's pod while the database is unreachable, point its readiness
+  probe at <code>/ready</code> with a post-renderer or a fork of the template.
+</p>
+<p>
+  The chart sets only the <code>config.*</code> and <code>secrets.*</code> variables above. Every
+  other variable the service reads goes into <code>extraEnv</code>: <code>PUBLIC_BASE_URL</code>,
+  <code>SANSHAIN_ROOT_USERS</code>, <code>SANSHAIN_SECRET_KEY</code>, the <code>OTEL_*</code>,
+  <code>MCP_*</code> and <code>WEBHOOK_*</code> settings, <code>CACHE_MEMORY_MB</code>,
+  <code>LOG_FORMAT</code>, <code>LDAP_OPERATION_TIMEOUT_SECS</code> and the others in
+  <a href="configuration.html">Configuration</a>.
+</p>
+<p>
+  The chart appends <code>extraEnv</code> to the container's env as given, so a
+  <code>valueFrom</code> reference to your own Secret works:
 </p>
 <pre><code># my-values.yaml
 extraEnv:
@@ -310,58 +417,77 @@ extraEnv:
       secretKeyRef:
         name: otel-headers
         key: headers</code></pre>
+<p>
+  <code>helm uninstall</code> deletes the data claim the chart created, and with it the SQLite
+  database, unless the storage class keeps released volumes:
+</p>
 <pre><code>helm uninstall sanshain -n sanshain</code></pre>
 
 <h2>SQLite or PostgreSQL</h2>
 <p>
-  The backend is chosen from <code>DATABASE_URL</code>: <code>postgres://</code> or
-  <code>postgresql://</code> selects PostgreSQL, anything else (or the variable unset) is SQLite.
-  Nothing else differs in configuration; both run the same migrations.
+  <code>DATABASE_URL</code> picks the database: a URL that starts with <code>postgres://</code> or
+  <code>postgresql://</code> selects PostgreSQL, anything else selects SQLite.
 </p>
+<p>Both engines take the same migrations; no other setting differs between them.</p>
 <ul>
   <li>
     <strong>SQLite</strong> opens the file in WAL mode with <code>synchronous=NORMAL</code>, a pool
-    of <code>MAX_SQLITE_CONNECTIONS</code> (5) and a busy timeout of
-    <code>SQLITE_BUSY_TIMEOUT_MS</code> (5000). Writers queue on the busy timeout. Keep the file on
-    a volume that only one process mounts.
+    of <code>MAX_SQLITE_CONNECTIONS</code> (5) connections and a busy timeout of
+    <code>SQLITE_BUSY_TIMEOUT_MS</code> (5000 ms). Writes queue behind each other for up to that
+    timeout.
   </li>
   <li>
-    <strong>PostgreSQL</strong> uses a pool of <code>MAX_POSTGRES_CONNECTIONS</code> (20). Choose it
-    for durability and for backups with the database's own tooling; it does not let Sanshain run
-    more than one instance (see <a href="#scaling">Scaling</a>).
+    <strong>PostgreSQL</strong> uses a pool of <code>MAX_POSTGRES_CONNECTIONS</code> (20)
+    connections, and is backed up with the database's own tools (<code>pg_dump</code>).
   </li>
 </ul>
 <p>
-  The admin page shows the backend and the connection URL with the password removed (<strong
-    >Database Configuration</strong
-  >); switching means changing the variable and restarting. There is no migration between the two
-  engines.
+  Neither engine lets Sanshain run more than one instance (<a href="#scaling">Scaling</a>), so the
+  SQLite file sits on a volume only that one process mounts.
+</p>
+<p>
+  The admin page shows the engine in use and the connection URL without its password, under
+  <strong>Database Configuration</strong> on the General tab.
+</p>
+<p>
+  Switching engines means changing <code>DATABASE_URL</code> and restarting. Sanshain copies no
+  data between the two: the new database starts empty.
 </p>
 
 <h2>Scaling</h2>
 <p>
   Sanshain runs as <strong>exactly one instance</strong>, on SQLite and on PostgreSQL alike. The
-  Helm chart and the Kustomize manifests render a StatefulSet with one replica; the chart refuses to
-  render when <code>replicaCount</code> or <code>autoscaling</code> is set, because both were
-  removed in 2.10.0.
+  Helm chart and the Kustomize manifests both render a StatefulSet with one replica.
 </p>
 <p>
-  The reason is in the process, not the database. Each instance keeps its own in-memory caches
-  (<code>CACHE_MEMORY_MB</code>), and a write clears only the caches of the instance that handled
-  it; a second instance would answer from its own cache for up to 10 seconds. Live updates in the
-  web UI reach only the browsers connected to the instance that took the upload, and the cleanup job
-  runs in every instance. Running several instances needs that state shared first; until then, give
-  the one pod more <code>resources</code> instead of more replicas.
+  The chart refuses to render when your values set <code>replicaCount</code> or
+  <code>autoscaling</code>; both were removed in 2.10.0.
 </p>
 <p>
-  A StatefulSet stops the old pod before it starts the new one, so on an upgrade two processes never
-  hold the data volume at once. The data claim keeps its name (<code>&lt;release&gt;-data</code>, or
-  <code>sanshain-data</code> with Kustomize), so an installation that ran as a Deployment keeps its
-  data: on the upgrade to 2.10.0 the Deployment is deleted and the StatefulSet starts on the same
-  claim, with one restart.
+  A second instance would serve stale data. Each instance keeps its own in-memory cache
+  (<code>CACHE_MEMORY_MB</code>), and a write clears only the cache of the instance that took it, so
+  another instance answers from its cache for up to 10 seconds.
+</p>
+<p>
+  The web UI's live updates reach only the browsers connected to the instance that took the
+  upload.
+</p>
+<p>The cleanup job, which expires old data on a timer, runs in every instance.</p>
+<p>To give Sanshain more capacity, raise the pod's <code>resources</code>.</p>
+<p>
+  On an upgrade the StatefulSet stops the old pod before it starts the new one, so two processes
+  never hold the data volume at once.
+</p>
+<p>
+  An installation that ran as a Deployment, before 2.10.0, keeps its data on the upgrade. The
+  Deployment is deleted and the StatefulSet starts on the same claim, with one restart: the claim
+  keeps its name, <code>sanshain-data</code> with Kustomize, and with the chart
+  <code>&lt;release&gt;-sanshain-data</code>, or <code>&lt;release&gt;-data</code> when the release
+  name contains <code>sanshain</code>.
 </p>
 
 <h2>Health, readiness and version</h2>
+<p>Three routes tell a probe or a person whether the service runs:</p>
 <table>
   <thead>
     <tr>
@@ -387,145 +513,177 @@ extraEnv:
     <tr>
       <td><code>GET /version</code></td>
       <td>
-        <code>{"version":"2.6.0","instance_id":"…"}</code>; the id is <code>INSTANCE_ID</code>.
+        <code>{"version":"2.25.3","instance_id":"…"}</code>; the id is <code>INSTANCE_ID</code>, or
+        a random one chosen at each start.
       </td>
     </tr>
   </tbody>
 </table>
-<p>All three are unauthenticated. Metrics are in <a href="observability.html">Observability</a>.</p>
+<p>
+  All three answer without sign-in. Prometheus metrics are in
+  <a href="observability.html">Observability</a>.
+</p>
 
 <h2>Upgrades and migrations</h2>
 <ol>
   <li>Take a backup (<a href="backup.html">Backup and restore</a>).</li>
   <li>
-    Read the
-    <a href="https://github.com/paxel/sanshain-service/blob/summer/CHANGELOG.md">changelog</a> for
-    the release; the "What changed" callout on each chapter of this track names what an operator
-    configures.
+    Read the release notes of every version you skip: each
+    <a href="https://github.com/paxel/sanshain-service/releases">GitHub release</a> carries its
+    changelog section. <a href="../start/whats-new.html">What's new</a> sums up the latest release.
   </li>
-  <li>
-    Change the image tag and roll. The StatefulSet stops the old pod first; migrations run on the
-    first start of the new version, before the listener binds.
-  </li>
+  <li>Change the image version (Helm: the new chart, or <code>image.tag</code>) and roll.</li>
 </ol>
 <p>
-  Migrations are forward-only: a database touched by a newer version cannot be used by an older
-  binary. Rolling back means restoring the backup from before the upgrade. Since 2.4.0 the start
-  also rewrites, once, every stored spec text whose line endings or BOM predate ADR-0008; like a
-  migration it is fatal on failure (<code>ERROR: Can't normalize stored spec text</code>); success
-  is recorded in a setting, a failed run is repeated on the next start. Environment changes need a
-  restart; certificates under <code>EXTRA_CA_CERTS_DIR</code> are read once at startup.
+  The new version runs its migrations on its first start, before it accepts requests. The
+  StatefulSet has stopped the old pod by then.
+</p>
+<p>Migrations only go forward: an older binary cannot use a database a newer version has touched.</p>
+<p>Rolling back means restoring the backup from before the upgrade.</p>
+<p>
+  Since 2.4.0 the start also rewrites, once, every stored spec text (the OpenAPI, AsyncAPI and
+  proto files Producers uploaded) that still has Windows line endings or a byte order mark; only
+  those two change. A failure stops the start like a failed migration, with
+  <code>ERROR: Can't normalize stored spec text</code>, and the rewrite runs again on the next
+  start.
+</p>
+<p>
+  Since 2.20.0 the start also cuts the stored OpenAPI snippets again, once. A failure only logs the
+  warning <code>Can't cut the stored OpenAPI snippets again</code>: the old snippets keep serving,
+  and the next start tries again.
+</p>
+<p>
+  A changed environment variable takes effect on the next start: restart the
+  container or pod, since the service has no reload. The certificates under
+  <code>EXTRA_CA_CERTS_DIR</code> are read once, at start, too.
 </p>
 
 <h2>Security</h2>
 <ul>
   <li>
-    Both deployments run the container as UID 1000 with <code>runAsNonRoot: true</code> and
-    <code>fsGroup: 1000</code> (Helm: <code>podSecurityContext</code>, <code>securityContext</code>,
-    also applied to the backup job). Neither sets <code>readOnlyRootFilesystem</code> or drops
-    capabilities; add them in your own overlay if your policy requires them, the service writes only
-    under <code>DATABASE_URL</code>'s directory.
+    Both Kubernetes deployments run the container as UID 1000 with <code>runAsNonRoot: true</code>
+    and <code>fsGroup: 1000</code> (Helm: <code>podSecurityContext</code> and
+    <code>securityContext</code>, also applied to the backup job).
   </li>
   <li>
-    TLS terminates at the Ingress: the Kustomize <code>ingress.yaml</code> references the
-    <code>sanshain-tls</code> Secret, the chart's <code>ingress.tls</code> list takes yours. The
-    service itself speaks plain HTTP on port 3000, so the session cookie and the API tokens must not
-    cross the cluster boundary unencrypted.
+    Neither sets <code>readOnlyRootFilesystem</code> or drops capabilities. Your own overlay can add
+    both: the service writes files only to <code>/data</code>, or to the directory of the SQLite
+    file when <code>DATABASE_URL</code> points elsewhere.
   </li>
   <li>
-    <code>/metrics</code>, <code>/health</code>, <code>/ready</code>, <code>/version</code> and the
-    free validator <code>POST /validate</code> are unauthenticated; restrict <code>/metrics</code>
-    at the ingress when the instance is public.
+    The service itself speaks plain HTTP on port 3000, so session cookies and
+    <a href="../start/glossary.html#api-token">API tokens</a> travel unencrypted unless TLS
+    terminates in front of it. The Kustomize <code>ingress.yaml</code> takes TLS from the Secret
+    <code>sanshain-tls</code>; the chart takes yours in <code>ingress.tls</code>.
   </li>
   <li>
-    The Secret holds the database URL with its password and the initial admin password; the database
-    holds the LDAP bind password, the OIDC client secret and the webhook secrets (<a
-      href="backup.html#what-is-in-the-database"
-      >Backup and restore</a
-    >).
+    <code>/metrics</code>, <code>/health</code>, <code>/ready</code>, <code>/version</code>, the
+    landing page's counts (<code>/api/dashboard</code>) and the free validator
+    <code>POST /validate</code> answer without sign-in. On a public instance, restrict
+    <code>/metrics</code> at the ingress.
+  </li>
+  <li>
+    The Kubernetes Secret holds the database URL with its password and the initial admin password.
+  </li>
+  <li>
+    The database holds the LDAP bind password, the OIDC client secret and the webhook secrets,
+    sealed with <code>SANSHAIN_SECRET_KEY</code> when it is set and in clear text otherwise
+    (<a href="configuration.html#secret-key">The secret key</a>,
+    <a href="backup.html#what-is-in-the-database">Backup and restore</a>).
   </li>
 </ul>
 
 <h2>Outbound TLS trust</h2>
 <p>
-  LDAPS connections, webhook deliveries and the OIDC login verify the server's certificate against
-  the platform bundle plus, when set, every certificate under <code>EXTRA_CA_CERTS_DIR</code>. Mount the corporate CA
-  (<code>extraVolumes</code>/<code>extraVolumeMounts</code> in Helm, the commented
-  <code>ca-certs</code> volume in Kustomize) and point the variable at the mount path. Details and
-  the startup failures are in
+  LDAPS connections, webhook deliveries and the OIDC login check the server's certificate against
+  the platform trust store plus every certificate under <code>EXTRA_CA_CERTS_DIR</code>, when it is
+  set.
+</p>
+<p>
+  To trust a corporate CA, mount its certificates (Helm: <code>extraVolumes</code> and
+  <code>extraVolumeMounts</code>; Kustomize: the commented <code>ca-certs</code> volume) and set
+  <code>EXTRA_CA_CERTS_DIR</code> to the mount path. The details and the start failures are in
   <a href="configuration.html#additional-ca-certificates">Configuration</a>.
 </p>
 <p>
-  The connections are built on the aws-lc-rs crypto provider and offer the post-quantum key
-  exchange X25519MLKEM768 first, then the classic groups; a server that does not know it agrees on
-  one of those.
+  These connections offer the post-quantum key exchange X25519MLKEM768 first, then the classic
+  groups; a server that does not know it agrees on a classic one. The order is fixed: no setting
+  changes it.
 </p>
 
 <h2>Verifying a release</h2>
 <p>
   The release workflow (<code>.github/workflows/release.yml</code>) produces four supply-chain
-  artifacts for every tag:
+  artifacts for every release:
 </p>
 <ul>
   <li>
-    The image is signed keyless with <a href="https://docs.sigstore.dev/cosign/">cosign</a> through
-    the workflow's GitHub OIDC identity on the public Sigstore instance; the certificate names the
-    workflow.
+    A keyless <a href="https://docs.sigstore.dev/cosign/">cosign</a> signature of the image, made
+    with the workflow's GitHub OIDC identity on the public Sigstore instance. The certificate names
+    the workflow.
   </li>
   <li>
-    A CycloneDX SBOM of the image, attached to the image as a cosign attestation and to the GitHub
-    release as <code>sanshain-service-&lt;tag&gt;.cdx.json</code>.
+    A CycloneDX SBOM of the image, attached to the image as a cosign attestation (a signed statement
+  about the image, here its SBOM) and to the GitHub
+    release as <code>sanshain-service-v&lt;version&gt;.cdx.json</code>.
   </li>
   <li>
-    A CycloneDX SBOM of the dependencies compiled into the binaries (from
-    <code>Cargo.lock</code> and <code>package-lock.json</code>), on the release as
-    <code>sanshain-service-&lt;tag&gt;-source.cdx.json</code>.
+    A CycloneDX SBOM of the dependencies compiled into the binaries (from <code>Cargo.lock</code>
+    and <code>package-lock.json</code>), on the GitHub release as
+    <code>sanshain-service-v&lt;version&gt;-source.cdx.json</code>.
   </li>
   <li>
-    From 2.14.0 on, a signed build provenance attestation for every file the workflow builds for
-    the release: the binaries <code>sanshain-linux-x86_64</code> and
-    <code>sanshain-linux-aarch64</code>, which are the ones inside the image, and the source SBOM.
-    Its Sigstore bundle is on the release as
-    <code>sanshain-service-&lt;tag&gt;-provenance.sigstore.json</code>.
+    Since 2.14.0, a signed build provenance attestation (a signed record of the
+  workflow run and commit that built them) for the binaries
+    <code>sanshain-linux-x86_64</code> and <code>sanshain-linux-aarch64</code>, the ones inside the
+    image, and for the source SBOM. Its Sigstore
+    <span data-no-term>bundle</span> is on the GitHub release as
+    <code>sanshain-service-v&lt;version&gt;-provenance.sigstore.json</code>.
   </li>
 </ul>
-<p>Verify the signature (the tag or the <code>@sha256:…</code> digest you deploy):</p>
-<pre><code>cosign verify ghcr.io/paxel/sanshain-service:v2.6.0 \
+<p>Verify the signature of the image version or <code>@sha256:…</code> digest you deploy:</p>
+<pre><code>cosign verify ghcr.io/paxel/sanshain-service:v2.25.3 \
   --certificate-identity-regexp '^https://github.com/paxel/sanshain-service/.github/workflows/release.yml@refs/tags/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com</code></pre>
 <p>
-  Verify the SBOM attestation the same way; the attested SBOM is the <code>predicate</code> of the
-  printed in-toto statement, so this also extracts it without the GitHub release:
+  Verify the SBOM attestation the same way. cosign prints the attestation as an in-toto statement,
+  a JSON envelope whose <code>predicate</code> field holds the attested SBOM, so this command also extracts the SBOM without the GitHub release:
 </p>
-<pre><code>cosign verify-attestation --type cyclonedx ghcr.io/paxel/sanshain-service:v2.6.0 \
+<pre><code>cosign verify-attestation --type cyclonedx ghcr.io/paxel/sanshain-service:v2.25.3 \
   --certificate-identity-regexp '^https://github.com/paxel/sanshain-service/.github/workflows/release.yml@refs/tags/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   | jq -r .payload | base64 -d | jq .predicate &gt; sanshain-service.cdx.json</code></pre>
 <p>
-  Verify a downloaded binary with the GitHub CLI. The attestation is signed by the shared
-  provenance workflow in <code>paxel/gates</code> that the release calls, which
-  <code>--signer-repo</code> names; <code>-R</code> is the repository the file was built from.
-  <code>--bundle</code> with the Sigstore bundle from the release checks it without asking GitHub
-  for the attestation:
+  Verify a downloaded binary with the GitHub CLI. <code>-R</code> names the repository the file was
+  built from. <code>--signer-repo</code> names <code>paxel/gates</code>, whose shared provenance
+  workflow signed the attestation for the release:
 </p>
 <pre><code>gh attestation verify sanshain-linux-x86_64 \
   -R paxel/sanshain-service --signer-repo paxel/gates</code></pre>
 <p>
-  From 2.12.0 on the signature and the attestation are written by cosign 3 in the Sigstore bundle
-  format. Verify them with cosign 3, which also verifies older releases; cosign 2.6 needs
-  <code>--new-bundle-format</code> added to both commands and otherwise reports
-  <code>no signatures found</code>.
+  To check a binary without asking GitHub for the attestation, add <code>--bundle</code> with the
+  <code>-provenance.sigstore.json</code> file from the GitHub release.
 </p>
 <p>
-  A signature whose certificate names any other identity or issuer fails, so an admission policy can
-  require exactly this one. Only a release built from a pushed tag verifies with the regexp above: a
-  run started by hand through <code>workflow_dispatch</code> is signed with
+  Releases since 2.12.0 are signed with cosign 3, which writes the signature and the attestation
+  in the Sigstore <span data-no-term>bundle</span> format: one JSON file with the signature, its
+  certificate and the transparency-log entry. Verify them with cosign 3, which also verifies older
+  releases. cosign 2.6 needs <code>--new-bundle-format</code> added to both commands, and otherwise
+  reports <code>no signatures found</code>.
+</p>
+<p>
+  A signature whose certificate names any other identity or issuer fails the check, so an admission
+  policy can demand exactly this identity.
+</p>
+<p>
+  Only a release built from a pushed git tag verifies with the regexp above. A release re-run
+  by hand through <code>workflow_dispatch</code> is signed with
   <code>@refs/heads/&lt;branch&gt;</code> instead.
 </p>
 <p>
   The weekly security workflow (<code>.github/workflows/security.yml</code>, Mondays 05:17 UTC)
   scans the latest released image with grype. It fails only on high or critical findings that have a
-  fix, and attaches two reports as workflow artifacts: the fixable findings and the full list.
+  fix, and keeps two reports as workflow artifacts: the fixable findings and the full list.
 </p>
 
-<p class="checked">Checked against v2.6.1.</p>
+<p class="checked">Checked against v2.25.3.</p>

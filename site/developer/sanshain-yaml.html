@@ -1,41 +1,28 @@
 <!-- page: title="sanshain.yaml" track="developer" order=2 summary="The one configuration file every client reads: provides, requires with exact pins, the catalog push, how stability is decided, how path and method match what Sanshain stored, and what the clients send." -->
 <p class="lede">
-  Every official client reads the same <code>sanshain.yaml</code> from the project root and turns it
-  into <a href="../start/glossary.html#provide">provide</a>,
-  <a href="../start/glossary.html#require">require</a> and
-  <a href="../start/glossary.html#catalog-push">catalog</a> calls. This chapter is the file's
-  reference. What each client adds on top (flags, properties, its own caching) is in
-  <a href="clients.html">Clients</a>.
+<code>sanshain.yaml</code> is the one file in a project that tells its Sanshain client what to do. Sanshain is a service that stores the API specifications of your services; the client is the plugin or command line in your build that talks to it (Maven, Rust, Go, JavaScript or Conan). Every client reads the same file from the project root and turns it into calls to Sanshain: <a href="../start/glossary.html#provide">provide</a> (publish the project's own specs), <a href="../start/glossary.html#require">require</a> (fetch the endpoints it uses from other services' specs) and <a href="../start/glossary.html#catalog-push">catalog</a> (send the project's <code>catalog-info.yaml</code>, the file in which Backstage, a developer portal, describes a service). This page is the file's reference. What each client adds on top (flags, properties, its own caching) is on its page under <a href="clients.html">Clients</a>.
 </p>
 
 <h2>What the file declares</h2>
 <ol>
   <li>
-    <strong>Connection</strong>: the server URL (better set in the environment) and whether to ask
-    for gzip.
-  </li>
+<strong>Connection</strong>: where to reach Sanshain, the server that stores the API specs of your services. That is its URL, best set in the environment as <code>SANSHAIN_URL</code> instead of in the file. The connection part also says whether the client compresses the bodies it sends (gzip).
+</li>
   <li>
-    <strong>Provides</strong>: the spec files this project publishes. The
-    <a href="../start/glossary.html#version">version</a> is never configured here; it lives in the
-    spec file. The <a href="../start/glossary.html#stability">stability</a> is not configured here
-    either; the build's ga switch decides it.
-  </li>
+<strong>Provides</strong>: the spec files this project publishes to Sanshain, the server that stores the API specs of all your services. To <a href="../start/glossary.html#provide">provide</a> is to send a complete spec there; a project that does is a Producer. The file names no <a href="../start/glossary.html#version">version</a>: the version is read from the spec file. Nor does the file say whether a version is final or still a draft (its <a href="../start/glossary.html#stability">stability</a>): a switch in the build decides that.
+</li>
   <li>
-    <strong>Requires</strong>: the endpoints this project depends on, each
-    <a href="../start/glossary.html#pin">pinned</a> to an exact version.
-  </li>
+<strong>Requires</strong>: the endpoints of other services this project calls. Those services have published their specs to Sanshain, the server that stores them. To <a href="../start/glossary.html#require">require</a> is to download from there, during the build, only the endpoints this project uses; a project that does is a Consumer. Each entry is <a href="../start/glossary.html#pin">pinned</a> to one exact version, such as <code>2.3.0</code>.
+</li>
   <li>
-    <strong>Catalog info</strong> (optional): the project's Backstage
-    <code>catalog-info.yaml</code>, whose <code>dependsOn</code> names its
-    <a href="../start/glossary.html#peripheral-resource">peripheral resources</a> and whose owner,
-    description and links introduce the system on its node and page.
-  </li>
+<strong>Catalog info</strong> (optional): the key <code>catalogInfo</code> in <code>sanshain.yaml</code> holds the path to the project's <code>catalog-info.yaml</code>, the file in which Backstage, a developer portal, describes a service. From its <code>dependsOn</code> list Sanshain takes the databases, queues and other resources the system uses besides APIs; Sanshain calls them <a href="../start/glossary.html#peripheral-resource">peripheral resources</a>. A system is your service as Sanshain lists it, under its <code>serviceName</code>. The owner, description and links in the file are shown on the system's box in Sanshain's dependency graph and on the system's page.
+</li>
 </ol>
 
 <h2>A complete example</h2>
 <p>
-  A gateway that provides an OpenAPI spec and a proto file, and consumes REST, messaging and gRPC
-  from three other systems:
+  A gateway that publishes an OpenAPI spec and a proto file, and calls REST, messaging and gRPC
+  endpoints of three other services:
 </p>
 <pre><code>serviceName: gateway-service
 compression: true
@@ -74,6 +61,10 @@ requires:
         path: inventory.v1.InventoryService</code></pre>
 
 <h2>Top-level fields</h2>
+<p>
+  The keys at the top of the file. Only <code>serviceName</code> must stand in the file; the URL can
+  come from the environment.
+</p>
 <table>
   <thead>
     <tr>
@@ -89,28 +80,31 @@ requires:
       <td>yes</td>
       <td>—</td>
       <td>
-        The name of this <a href="../start/glossary.html#system">system</a>: the
+        The name of this <a href="../start/glossary.html#system">system</a> in Sanshain: the
         <code>producername</code> of its provides, the <code>consumername</code> of its requires,
-        the <code>systemname</code> of its catalog push.
+        the <code>systemname</code> of its catalog push. Without it a command warns and does
+        nothing; under <code>strict</code> it fails.
       </td>
     </tr>
     <tr>
       <td><code>sanshainUrl</code></td>
-      <td>no</td>
+      <td>yes, unless <code>SANSHAIN_URL</code> is set</td>
       <td>—</td>
       <td>
-        Base URL of the instance. Prefer <code>SANSHAIN_URL</code> in the environment so the URL is
-        not committed; the environment overrides the file.
+        Base URL of your Sanshain instance. <code>SANSHAIN_URL</code> in the environment overrides
+        it, so the URL need not be committed. Without either, Maven uses its
+        <code>settings.xml</code> server entry, else <code>http://localhost:3000</code>; the other
+        clients stop with an error.
       </td>
     </tr>
     <tr>
       <td><code>compression</code></td>
       <td>no</td>
-      <td><code>false</code></td>
+      <td><code>false</code> (Maven: <code>true</code>)</td>
       <td>
-        Send the bodies of provide, bundle and catalog push gzip-compressed. Honoured by the Maven
-        (default <code>true</code> there, which also asks for compressed answers), Go and JavaScript
-        clients; the Rust and Conan clients accept the key and ignore it.
+        Send the bodies of provide, bundle and catalog push gzip-compressed. Honoured by the Maven,
+        Go and JavaScript clients; Maven also asks for compressed answers. The Rust and Conan
+        clients accept the key and ignore it.
       </td>
     </tr>
     <tr>
@@ -118,13 +112,13 @@ requires:
       <td>no</td>
       <td><code>false</code></td>
       <td>
-        Turn failed calls into warnings. Read by every client; <code>SANSHAIN_BEST_EFFORT</code>
-        and the clients' own switches turn it on too (each
+        Failed calls become warnings and the build goes on. <code>SANSHAIN_BEST_EFFORT=true</code>
+        and each client's own switch turn it on too (each
         <a href="clients.html">client's page</a> has its precedence). A missing or broken
-        <code>sanshain.yaml</code> fails the command (Maven: a missing file only when the POM
-        does not configure the goal either); the client's switch or
-        <code>SANSHAIN_BEST_EFFORT</code> (never the broken file's own <code>bestEffort</code>)
-        turns that into a warning and a clean exit without any call, unless strict mode is on
+        <code>sanshain.yaml</code> fails the command (Maven: a missing file only when the POM does
+        not configure the goal either). Only the client's switch or
+        <code>SANSHAIN_BEST_EFFORT</code>, never the broken file's own <code>bestEffort</code>,
+        turns that into a warning and a clean exit without any call, unless strict mode is set
         outside the file.
       </td>
     </tr>
@@ -132,14 +126,14 @@ requires:
       <td><code>catalogInfo</code></td>
       <td>no</td>
       <td>—</td>
-      <td>Path to the Backstage <code>catalog-info.yaml</code> the build pushes.</td>
+      <td>Path to the Backstage <code>catalog-info.yaml</code> the catalog step pushes.</td>
     </tr>
     <tr>
       <td><code>autoGa</code></td>
       <td>no</td>
       <td><code>false</code></td>
       <td>
-        Provide GA whenever the build declares a stream (trunk or tag); see
+        Publish as a final release (GA) whenever the build declares trunk or a tag; see
         <a href="#how-stability-is-decided">How stability is decided</a>.
       </td>
     </tr>
@@ -148,7 +142,7 @@ requires:
       <td>no</td>
       <td>—</td>
       <td>
-        Named entries whose values the build fills in, shown with the version or the system; see
+        Named values the build fills in, shown with the version or the system; see
         <a href="#annotations">Annotations</a>.
       </td>
     </tr>
@@ -157,29 +151,26 @@ requires:
       <td>no</td>
       <td><code>false</code></td>
       <td>
-        <a href="../start/glossary.html#strict-mode">Strict mode</a>: missing configuration and any
-        <code>Sanshain-Warning</code> fail the build instead of warning.
+        <a href="../start/glossary.html#strict-mode">Strict mode</a>: a missing setting, an unknown
+        key in the file and any <code>Sanshain-Warning</code> header the service answers fail the
+        build instead of warning.
       </td>
     </tr>
   </tbody>
 </table>
 <p>
-  Every relative path in the file (<code>file</code>, <code>outputDirectory</code>,
-  <code>catalogInfo</code>) resolves against the directory that contains
-  <code>sanshain.yaml</code> (named with <code>--config</code> on the Go, JavaScript and Conan CLIs,
-  <code>config_path</code> in the Conan helper, <code>configFile</code> in Maven), not the working
-  directory, so a build that points its client at another config file finds the same files.
+A key in <code>sanshain.yaml</code> that no Sanshain client (no build plugin or command line that reads the file) knows is named in a warning and otherwise ignored. With <code>strict: true</code> at the top of the same file it fails the command instead. Keys of Sanshain 1.x always fail the command, in every client, and the error says what replaced them: <code>branch</code> gave way to an exact <code>version</code> on each <code>requires</code> entry, and <code>timeout</code> is gone, because nothing waits any more.
 </p>
 <p>
-  The file carries no secrets. The token comes from <code>SANSHAIN_TOKEN</code> or the build tool's
-  credential store, and is sent as <code>Authorization: Bearer san_…</code>.
+Every relative path in <code>sanshain.yaml</code> starts from the folder that holds the file, not from the working directory; an absolute path stays as it is. Three keys hold paths, and only these: <code>file</code> (a spec to publish), <code>outputDirectory</code> (the folder fetched specs are written to) and <code>catalogInfo</code> (the Backstage file). The rule is the same in every client: the command lines, the Conan helper and Maven. So a build that points its client at a config file elsewhere finds the same files. The option that names the config file is <code>--config</code> on the Go, JavaScript and Conan command lines, <code>config_path</code> in the Conan helper (the class a <code>conanfile.py</code> calls) and <code>configFile</code> in Maven.
+</p>
+<p>
+The file holds no secrets. The client reads the API token, which proves to Sanshain (the server that stores the API specs) who is calling, from the environment variable <code>SANSHAIN_TOKEN</code>. Maven, when that is unset, uses the password of the <code>&lt;server&gt;</code> entry with the id <code>sanshain</code> in <code>settings.xml</code> (another id with <code>-Dsanshain.serverId</code>). The client sends the token as the header <code>Authorization: Bearer san_…</code>; Sanshain's tokens start with <code>san_</code>. A token is created on the account page of your Sanshain instance, <code>/account.html</code>.
 </p>
 
 <h2 id="annotations">Annotations</h2>
 <p>
-  <a href="../start/glossary.html#annotation">Annotations</a> are entries the project declares and
-  the build fills in: a link to the requirements of this release, the job that builds the system.
-  Sanshain shows them; it never invents or interprets them.
+<a href="../start/glossary.html#annotation">Annotations</a> are named values the project declares in <code>sanshain.yaml</code> and the build fills in, such as a link to the requirements of this release or to the CI job that builds the system. Sanshain, the server that stores the API specs, shows each one next to a published version of the spec (<code>scope: version</code>) or next to the system as a whole (<code>scope: system</code>); these are the only two scopes. Sanshain never interprets the values.
 </p>
 <pre><code>annotations:
   - scope: version
@@ -190,85 +181,51 @@ requires:
     value: "https://jenkins.corp/job/payments"</code></pre>
 <ul>
   <li>
-    <strong>Placeholders</strong> <code>{{NAME}}</code> take their value from the build: Maven
-    <code>-DNAME=value</code>, the CLIs <code>--set NAME=value</code>, every client
-    <code>SANSHAIN_SET_NAME=value</code> as the fallback; the flag wins. An entry with a placeholder
-    nobody filled is left out with a warning (strict mode fails).
-  </li>
+<strong>Placeholders</strong>: a <code>{{NAME}}</code> in a value takes its value from the build. Maven reads <code>-DNAME=value</code>, the command-line clients <code>--set NAME=value</code>, and every client (the build plugin or command line that reads <code>sanshain.yaml</code>) the environment variable <code>SANSHAIN_SET_NAME=value</code>; the flag wins over the variable. An entry with a placeholder nobody filled is left out with a warning. Under strict mode (<code>strict: true</code> in the file) the build fails instead.
+</li>
   <li>
-    <strong><code>scope: version</code></strong> entries travel on every provide and stay with that
-    version. A provide that stores new bytes replaces the names it sends and keeps the others; a
-    re-provide of identical bytes only fills names the version does not carry yet. Deleting the
-    version deletes them.
-  </li>
+<strong><code>scope: version</code></strong> annotations go with every provide, the call that publishes a version of the spec, and are stored with that version. When a provide brings new spec content, each annotation it sends replaces the stored one of the same name; annotations of other names stay. A provide of the same bytes again only adds annotations whose names the version does not have yet. Deleting the version deletes its annotations.
+</li>
   <li>
-    <strong><code>scope: system</code></strong> entries travel on every call naming the system
-    (provide, require, bundle, catalog push) and are stored once per system, the latest call winning
-    per name. They go when the system loses its last role.
-  </li>
+<strong><code>scope: system</code></strong> annotations, declared in the <code>annotations</code> list of <code>sanshain.yaml</code> like the example above, go with every call the client makes for the system: publishing a spec, fetching endpoints of other services, and sending <code>catalog-info.yaml</code>, the file in which the developer portal Backstage describes the service. Sanshain, the server, keeps one set per system. An annotation replaces the stored one of the same name; annotations of other names stay. They are deleted when the system no longer publishes or fetches any API, or when an administrator clears the system's information.
+</li>
   <li>
-    At most 20 per scope and call; a name is at most 40 letters, digits, <code>-</code> and
-    <code>_</code>; a value at most 2048 characters and not blank. Anything beyond is a
-    <code>400</code> naming the entry, and nothing of the call is stored. A dry run, a refused or a
-    failed call store nothing.
-  </li>
+<strong>Limits</strong> on the annotations one call sends: at most 20 per scope, that is 20 attached to the version and 20 attached to the system. A name is at most 40 letters, digits, <code>-</code> and <code>_</code>, and appears once per scope. A value is at most 2048 characters and not blank. A call over a limit is refused with <code>400</code> naming the entry, and nothing of the call is stored. A dry run (a provide that checks without storing), a refused or a failed call stores nothing either.
+</li>
   <li>
-    A value starting with <code>http://</code> or <code>https://</code> is shown as a link labelled
-    by the name, anything else as text: on the version row (version scope), on the graph's node
-    panel and the Producer and Consumer pages (system scope). MCP
-    <code>describe_service</code> answers both; <code>version.published</code> carries the version
-    annotations the provide sent.
-  </li>
+<strong>Where they show</strong> in Sanshain's web pages: a value starting with <code>http://</code> or <code>https://</code> is a link labelled with the annotation's name; any other value is text. Version annotations show on that version's row in the version list. System annotations show on the system's panel in the dependency graph (the map of which system uses which) and on the system's own pages, the one listing what it publishes and the one listing what it fetches. Outside the web pages, AI assistants read both through Sanshain's MCP server (Model Context Protocol) with its tool <code>describe_service</code>, and the <code>version.published</code> webhook, sent when a version is published, carries the version annotations that came with that publish.
+</li>
   <li>
-    On the wire the entries are the body field <code>annotations</code> of provide, bundle and
-    catalog push, and the query parameter <code>annotations</code> (the same JSON array) of
-    <code>GET /require</code>. A service before 2.13.0 refuses the body field with <code>422</code>
-    and the query parameter with <code>400</code>; the clients then send the call again without it
-    and warn.
-  </li>
+<strong>On the wire</strong>, for tooling of your own that calls Sanshain without one of its clients: the annotations of <code>sanshain.yaml</code> (the project's Sanshain file) travel as the body field <code>annotations</code> of <code>POST /provide</code> (publish a spec), <code>POST /require-bundle</code> (fetch several endpoints) and <code>PUT /catalog/{systemname}</code> (send the project's Backstage catalog file <code>catalog-info.yaml</code>), and as the query parameter <code>annotations</code> of <code>GET /require</code> (fetch one endpoint). Each is a JSON array of <code>{scope, name, value}</code> entries, written as in the file. A Sanshain service older than 2.13.0 refuses the body field with <code>422</code> and the query parameter with <code>400</code>; the clients then send the call again without the annotations, so the call itself still succeeds, and warn.
+</li>
 </ul>
 
 <h2 id="how-stability-is-decided">How stability is decided</h2>
 <p>
-  Sanshain never sees your git repository, and git never decides stability. The rule is binary:
+Every version a project publishes has one of two stabilities: <strong>snapshot</strong>, a draft that the same user can still overwrite, or <strong>GA</strong> (general availability), a final release that never changes. The build decides which, through the switches below; nothing in <code>sanshain.yaml</code> or in git does. The rules, in order:
 </p>
 <ul>
   <li>
-    Every provide is a <a href="../start/glossary.html#snapshot">snapshot</a> by default. A
-    developer building locally cannot release by accident.
-  </li>
+A provide, the call that publishes a version of the spec, is a snapshot unless the build says otherwise. So a developer building on a laptop cannot publish a final release by accident.
+</li>
   <li>
-    <a href="../start/glossary.html#ga">GA</a> is an explicit act: the build sets the ga switch,
-    <code>SANSHAIN_GA=true</code> in every client, <code>-Dsanshain.ga=true</code> in Maven,
-    <code>--ga</code> on a CLI. CI sets it on its protected-branch pipelines and nobody else touches
-    it. Publishing GA needs the <a href="../start/glossary.html#releaser">releaser</a> role.
-  </li>
+GA, the final release that never changes, takes an explicit switch in the build: <code>SANSHAIN_GA=true</code> in every client, <code>-Dsanshain.ga=true</code> in Maven, <code>--ga</code> on the command-line clients. Set it in CI only on the pipelines of protected branches, the branches nobody changes without review. The user the API token belongs to needs the <a href="../start/glossary.html#releaser">releaser</a> role, the permission to publish GA, which an administrator grants.
+</li>
   <li>
-    <code>autoGa: true</code> makes a provide GA whenever the build declares a
-    <a href="../start/glossary.html#stream">stream</a>:
-    <code>trunk</code> (<code>SANSHAIN_TRUNK</code>, <code>--trunk</code>,
-    <code>-Dsanshain.trunk</code>) or <code>tag</code> (<code>SANSHAIN_TAG</code>,
-    <code>--tag</code>, <code>-Dsanshain.tag</code>). Without a stream the provide stays a snapshot.
-    CI declares trunk and tag on the protected pipelines only, which is what makes them GA; there is
-    still no branch detection.
-  </li>
+<code>autoGa: true</code>, a top-level key of <code>sanshain.yaml</code>, makes a provide (the publish call) GA, the final release that never changes, whenever the build declares a stream; without it, the provide stays a snapshot, the overwritable draft. The stream says which of Sanshain's dependency graphs (its maps of which system uses which) the build belongs to: <code>trunk</code> for the main branch's CI (<code>SANSHAIN_TRUNK=true</code>, <code>--trunk</code>, <code>-Dsanshain.trunk</code>) or <code>tag</code> for a release or hotfix pipeline (<code>SANSHAIN_TAG</code>, <code>--tag</code>, <code>-Dsanshain.tag</code>). A build without a stream stays a snapshot. CI declares a stream on protected pipelines only, so only those builds become GA; Sanshain does not look at git branches.
+</li>
   <li>
-    An explicit ga switch still decides when it is set: <code>SANSHAIN_GA=false</code> (or the
-    client's flag set to false) keeps that build a snapshot despite <code>autoGa</code>. The order
-    is: the ga flag, then <code>SANSHAIN_GA</code>, then <code>autoGa</code> with a stream, then
-    snapshot.
-  </li>
+An explicit switch beats <code>autoGa</code>, the key in <code>sanshain.yaml</code> that makes a build GA when it declares a stream, that is, says it is the main branch's CI (<code>trunk</code>) or a release pipeline (<code>tag</code>): <code>SANSHAIN_GA=false</code>, <code>-Dsanshain.ga=false</code> in Maven or <code>--ga=false</code> in Go keeps the build a snapshot. The order is: the ga flag, then <code>SANSHAIN_GA</code>, then <code>autoGa</code> with a stream, then snapshot.
+</li>
   <li>
-    With <code>autoGa</code>, the CI token's user needs the releaser role, and a trunk build that
-    changes the spec without a version bump fails with <code>409 immutable_ga</code> and the
-    proposed version: bump the version in the spec file and build again.
-  </li>
+With <code>autoGa: true</code> in <code>sanshain.yaml</code>, every spec that the main branch's CI publishes becomes GA, the final release that never changes, when that CI sets <code>SANSHAIN_TRUNK=true</code>. So the user of the CI token needs the releaser role, the permission to publish GA. A main-branch build that changes the spec but keeps its version fails with <code>409 immutable_ga</code>, and the answer proposes the next version. Raise the version in the spec file and build again.
+</li>
 </ul>
 
 <h2 id="provides">The provides section</h2>
 <p>
-  A list under <code>provides</code>, or a single <code>provide</code> object. Omit it entirely when
-  the project only consumes.
+  <code>provides</code> lists the spec files this project publishes, one entry per file; a single
+  <code>provide:</code> object works too. Leave the section out when the project only fetches.
 </p>
 <table>
   <thead>
@@ -282,68 +239,54 @@ requires:
   <tbody>
     <tr>
       <td><code>file</code></td>
-      <td>yes</td>
+      <td>yes, except with <code>retired: true</code> (Rust: always)</td>
       <td>—</td>
-      <td>The specification file.</td>
+      <td>Path to the spec file.</td>
     </tr>
     <tr>
       <td><code>apiType</code></td>
       <td>no</td>
       <td><code>openapi</code></td>
-      <td><code>openapi</code>, <code>asyncapi</code> or <code>proto</code>.</td>
+      <td>
+        <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>; <code>grpc</code> is
+        read as <code>proto</code>.
+      </td>
     </tr>
     <tr>
       <td><code>retired</code></td>
       <td>no</td>
       <td><code>false</code></td>
-      <td>The project no longer provides this family; see below.</td>
+      <td>The project no longer publishes this API type; see below.</td>
     </tr>
   </tbody>
 </table>
 <p>
-  The version is read from the file: <code>MAJOR[.MINOR[.PATCH]]</code>, optionally
-  <code>v</code>-prefixed; omitted parts are zero and the stored form is always three-part. For
-  OpenAPI and AsyncAPI it is <code>info.version</code>. A proto file must carry exactly one
-  <code>// sanshain-version: MAJOR.MINOR.PATCH</code> comment; a missing, malformed or conflicting
-  marker rejects the provide with <code>400</code>. The marker travels into the split files
-  Consumers download.
+The version comes from the spec file. For OpenAPI and AsyncAPI it is <code>info.version</code>, written <code>MAJOR[.MINOR[.PATCH]]</code>, with or without a leading <code>v</code>; missing parts count as zero, so <code>v2</code> is stored as <code>2.0.0</code>. A proto file has no version field, so it carries a version marker, the comment <code>// sanshain-version: MAJOR.MINOR.PATCH</code>. A missing or malformed marker, or two markers with different versions, is refused with <code>400</code>. The marker stays in the files that Consumers, the services that fetch the spec, download.
 </p>
 
 <h3>Retire API type</h3>
 <p>
-  Sanshain cannot tell a dropped protocol from a pipeline that stopped running, so removing a
-  <code>provides</code> entry changes nothing on the server. To
-  <a href="../start/glossary.html#retire">retire an API type</a>, keep the entry and set
-  <code>retired: true</code>. The client sends a provide for that family with
-  <code>retired: true</code> and no body. Sanshain clears the family's capability tag (<code
-    >messaging</code
-  >
-  or <code>grpc</code>), closes its open trunk pins and releases its AsyncAPI
-  <a href="../start/glossary.html#message-contract">message contracts</a>, and answers what it shed:
+Deleting an entry under <code>provides</code> in <code>sanshain.yaml</code> (the list of spec files the project publishes) changes nothing on Sanshain, the server that stores the specs, because it cannot tell a dropped API type from a pipeline that stopped running. To <a href="../start/glossary.html#retire">retire an API type</a>, that is, to say the project no longer offers it, keep the entry and add <code>retired: true</code>. On its next publish run the client then tells Sanshain that the type is retired, and sends no spec file.
+</p>
+<p>
+Sanshain, the server, then removes the type from the current picture. It clears the label on the system's box in the dependency graph that says it offers the type (<code>messaging</code> for AsyncAPI, <code>grpc</code> for proto), ends the dependencies that other systems' main-branch builds recorded on this type, and frees the AsyncAPI <a href="../start/glossary.html#message-contract">message contracts</a> it held. A message contract is the claim that the first service to publish a message name holds on that name; once freed, another publishing service may claim it. The answer counts what it removed (<code>trunk_pins_closed</code> are the ended dependencies):
 </p>
 <pre><code>{ "tag_cleared": "messaging", "trunk_pins_closed": 3, "contracts_released": 2 }</code></pre>
 <p>
-  Version history stays and Consumers pinned to old versions keep resolving. A retire carries no
-  body, no <code>stability</code>, no <code>trunk</code> and no <code>tag</code>; sending any of
-  them alongside <code>retired: true</code> is refused with <code>400</code>. Retiring needs the
-  releaser role or a <a href="../start/glossary.html#maintainer">maintainer</a> grant on the
-  Producer; under <code>dry_run</code> the permission check runs and nothing is retired.
+  The version history stays, and Consumers pinned to old versions still get their files.
+</p>
+<p>
+A retire carries <code>retired: true</code> and no spec file. When anything else is sent with it (a spec, a request to publish as GA, the final release, or a stream, <code>SANSHAIN_TRUNK</code> or <code>SANSHAIN_TAG</code>, which says which kind of build ran), Sanshain refuses it with <code>400</code>. Retiring needs the releaser role or the <a href="../start/glossary.html#maintainer">maintainer</a> role for that service, which an administrator grants. A dry run (<code>dry_run</code>) checks the permission and retires nothing.
 </p>
 
 <h2 id="requires">The requires section</h2>
 <p>
-  One entry per Producer and version. An entry with several endpoints becomes one
-  <a href="../start/glossary.html#bundle"><code>POST /require-bundle</code></a
-  >; an entry with one endpoint becomes <code>GET /require</code> (or
-  <code>/require/asyncapi</code>, <code>/require/grpc</code>).
+<code>requires</code> lists what this project fetches: one entry per service it fetches a spec from (that service is the Producer) and version. An entry with several endpoints becomes one call to <a href="../start/glossary.html#bundle"><code>POST /require-bundle</code></a>, which answers one document holding all of them. An entry with one endpoint becomes <code>GET /require</code> (<code>/require/asyncapi</code> and <code>/require/grpc</code> for the other API types).
 </p>
 <p>
-  On a trunk build each of those calls is the project's whole set of endpoints on that Producer and
-  API type: dependencies the file no longer names there end with the next trunk build (<a
-    href="release-graphs.html#replaced"
-    >a trunk require replaces what it no longer names</a
-  >). So keep one <code>sanshain.yaml</code> per Consumer and one entry per Producer and API type.
+On a trunk build (a build by the main branch's CI, which sets <code>SANSHAIN_TRUNK=true</code>), each <code>requires</code> entry is the whole list of endpoints the project uses from one service whose specs it fetches, for one API type (OpenAPI, AsyncAPI or proto). From the next trunk build on, Sanshain no longer counts an endpoint the file stopped naming as one the project uses (<a href="release-graphs.html#replaced">how a trunk build replaces the old list</a>). So a project keeps one <code>sanshain.yaml</code> and one entry per fetched service and API type.
 </p>
+<p>The keys of one <code>requires</code> entry:</p>
 <table>
   <thead>
     <tr>
@@ -358,77 +301,77 @@ requires:
       <td><code>serviceName</code></td>
       <td>yes</td>
       <td>—</td>
-      <td>The Producer to require from.</td>
+      <td>The Producer to fetch from.</td>
     </tr>
     <tr>
       <td><code>version</code></td>
       <td>yes</td>
       <td>—</td>
-      <td>The exact pin, <code>MAJOR.MINOR.PATCH</code>. No ranges, no <code>latest</code>.</td>
+      <td>
+        The exact version to fetch, <code>MAJOR.MINOR.PATCH</code> such as <code>2.3.0</code>. No
+        ranges, no <code>latest</code>.
+      </td>
     </tr>
     <tr>
       <td><code>outputDirectory</code></td>
       <td>yes</td>
       <td>—</td>
-      <td>Where the answered document is written.</td>
+      <td>The folder the answer is written to.</td>
     </tr>
     <tr>
       <td><code>outputFile</code></td>
       <td>no</td>
-      <td>the client's name</td>
       <td>
-        The name of the file the answer is written to inside <code>outputDirectory</code>, used
-        exactly as written, extension included. A plain name only: a value with <code>/</code> or
-        <code>\</code>, <code>.</code>, <code>..</code> or a blank one is refused when the file is
-        read. Maven 2.8.0, Rust 4.3.0, Go 2.9.0, JavaScript 2.10.0, Conan 2.8.0.
+        <code>&lt;serviceName&gt;.yaml</code> (<code>.proto</code> for proto); see
+        <a href="#the-require-phase">The require phase</a>
+      </td>
+      <td>
+        The name of the file inside <code>outputDirectory</code>, used exactly as written,
+        extension included. A plain name only: a value with <code>/</code> or <code>\</code>,
+        <code>.</code>, <code>..</code> or a blank one is refused when the file is read. Since Maven
+        2.8.0, Rust 4.3.0, Go 2.9.0, JavaScript 2.10.0, Conan 2.8.0.
       </td>
     </tr>
     <tr>
       <td><code>endpoints</code></td>
       <td>yes</td>
       <td>—</td>
-      <td>A list of <code>method</code> and <code>path</code> pairs; see the matching table.</td>
+      <td>
+        The endpoints to fetch, each a <code>method</code> and a <code>path</code>; see
+        <a href="#how-path-and-method-match">How path and method match</a>.
+      </td>
     </tr>
     <tr>
       <td><code>apiType</code></td>
       <td>no</td>
       <td><code>openapi</code></td>
-      <td><code>openapi</code>, <code>asyncapi</code> or <code>proto</code>.</td>
+      <td>
+        <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>; <code>grpc</code> is
+        read as <code>proto</code>.
+      </td>
     </tr>
     <tr>
       <td><code>format</code></td>
       <td>no</td>
       <td>—</td>
       <td>
-        Only <code>openapi</code>, only with <code>apiType: asyncapi</code>: receive the payload
-        schemas as an OpenAPI document (below).
+        Only <code>openapi</code>, only with <code>apiType: asyncapi</code>: fetch the message
+        payload schemas as an OpenAPI document (below).
       </td>
     </tr>
   </tbody>
 </table>
 <p>
-  The pin is the whole contract: what the build downloads changes only when someone edits
-  <code>version</code>. A pin that does not exist fails with <code>404</code> (<a
-    href="../start/glossary.html#unknown"
-    >unknown</a
-  >); a pin that exists but lacks an endpoint fails with <code>410</code> (<a
-    href="../start/glossary.html#absent"
-    >absent</a
-  >), and a bundle names the missing endpoints.
+The pinned version, the exact version an entry names, decides what the build downloads. A pin on a GA version, a final release that never changes, always answers the same content; a pin on a snapshot, a version still open to change, changes when its Producer (the publishing service) overwrites the snapshot. A version that does not exist fails with <code>404</code> (<a href="../start/glossary.html#unknown">unknown</a>). A version that exists but lacks an endpoint fails with <code>410</code> (<a href="../start/glossary.html#absent">absent</a>), and for a bundle (several endpoints fetched in one call) the answer names the missing endpoints.
 </p>
 
 <h3 id="require-set-versions">Versions of the require set</h3>
 <p>
-  A Producer's versions come from its spec. A Consumer's come from this section (Sanshain Service
-  2.18.0): a require can send <code>requires_hash</code>, a hash the client computes over each
-  entry's <code>serviceName</code>, <code>version</code>, <code>apiType</code> and
-  <code>endpoints</code>, sorted (<code>outputDirectory</code>, <code>outputFile</code> and
-  <code>format</code> change files, not the set). Sanshain numbers each new hash of a Consumer 1, 2, 3, … in the order it first sees
-  them, from trunk and tag requires only; a plain dev require, a dry run or a failed require numbers
-  nothing. Nothing is written by hand, so the number changes exactly when a Pin or an endpoint
-  changes. Every client sends the hash (Maven 2.6.0, Rust 4.1.0, Go 2.7.0, the JavaScript CLI
-  2.8.0, Conan 2.6.0); a require without it numbers nothing. The
-  Consumer page shows each number with the Pins that arrived under it:
+  A Consumer's <code>requires</code> section gets version numbers too (Sanshain Service 2.18.0): 1,
+  2, 3, …, one for each different set of pins and endpoints. Nobody writes them: the client sends a
+  hash of the section as <code>requires_hash</code>, and Sanshain numbers each new hash of a
+  Consumer in the order it first sees it. So the number changes exactly when a pin or an endpoint
+  changes. The Consumer page shows each number with the pins that arrived under it, for example:
 </p>
 <pre><code># version 3 of shop's require set: orders moved from 2.3.0 to 2.5.0
 requires:
@@ -439,36 +382,33 @@ requires:
     version: 1.0.0
     endpoints: [{ method: POST, path: /invoices }]</code></pre>
 <p>
-  Every client computes the hash the same way, so a Consumer keeps its number when it changes
-  client. One line per endpoint: <code>serviceName</code>, <code>apiType</code> (in lower case,
-  <code>grpc</code> as <code>proto</code>, <code>openapi</code> when not set), <code>version</code>, <code>method</code> (upper case for <code>openapi</code>, as
-  written otherwise) and <code>path</code>, joined by a tab and ended by a newline (<code>\n</code>).
-  The lines are sorted by their UTF-8 bytes, a repeated line counts once, and the hash is the
-  SHA-256 of the lines in UTF-8, as 64 lower-case hex digits. The example above gives these lines
+A require-set number is the version number Sanshain gives each new list of endpoints a project fetches. Only the fetch calls (requires) of main-branch builds (<code>SANSHAIN_TRUNK=true</code>) and of release builds (<code>SANSHAIN_TAG</code> set) get one. A fetch from any other build, a dry run, a failed fetch or a fetch that does not carry the hash of its endpoint list numbers nothing. Every client sends the hash: Maven since 2.6.0, Rust 4.1.0, Go 2.7.0, the JavaScript CLI 2.8.0, Conan 2.6.0.
+</p>
+<p>
+  Every client computes the hash the same way, so a Consumer (the fetching project) keeps its numbers when it changes
+  client. <code>outputDirectory</code>, <code>outputFile</code> and <code>format</code> only change
+  where files land, so they stay out. One line per endpoint: <code>serviceName</code>,
+  <code>apiType</code> (in lower case, <code>grpc</code> as <code>proto</code>,
+  <code>openapi</code> when not set), <code>version</code>, <code>method</code> (upper case for
+  <code>openapi</code>, as written otherwise) and <code>path</code>, joined by a tab and ended by a
+  newline (<code>\n</code>). The lines are sorted by their UTF-8 bytes, a repeated line counts once,
+  and the hash is the SHA-256 of the lines in UTF-8, as 64 lower-case hex digits. The example above
+  gives the hash
+  <code>9ec074b7c58fcb5bf4dae1e12d285a617adf3310785b31d33ac4e0820afa35ca</code> from these lines
   (<code>→</code> is the tab):
 </p>
 <pre><code>billing→openapi→1.0.0→POST→/invoices
 orders→openapi→2.5.0→GET→/orders</code></pre>
 <p>
-  and the hash
-  <code>9ec074b7c58fcb5bf4dae1e12d285a617adf3310785b31d33ac4e0820afa35ca</code>.
-</p>
-<p>
-  The hash is at most 128 letters and digits. A service before 2.18.0 refuses the parameter
-  (<code>400</code> on <code>GET /require</code>, <code>422</code> on the bundle).
+The hash (<code>requires_hash</code>), the SHA-256 fingerprint a client computes over all the endpoints the project fetches, is at most 128 letters and digits. A service older than 2.18.0 refuses it: <code>400</code> on <code>GET /require</code> (the call that fetches one endpoint), <code>422</code> on <code>POST /require-bundle</code> (the call that fetches several endpoints in one document).
 </p>
 
 <h3>Payload schemas as OpenAPI (<code>format: openapi</code>)</h3>
 <p>
-  A Consumer whose code generator only speaks OpenAPI can ask for the message payloads of an
-  AsyncAPI requirement as an OpenAPI 3.0.3 document. The client sends <code>format=openapi</code>;
-  the answer has <code>info.title</code> <code>&lt;producername&gt; message schemas</code>,
-  <code>info.version</code> the pin, empty <code>paths</code>, and in
-  <code>components.schemas</code> only the payload schemas of the required channels' messages with
-  everything they reference. A payload given as <code>$ref: '#/components/schemas/X'</code> keeps
-  the name <code>X</code>; an inline payload is named <code>&lt;MessageKey&gt;Payload</code>. Every
-  <code>$ref</code> resolves inside the file, so <code>openapi-generator</code> with
-  <code>generateApis=false</code> produces the DTOs. AsyncAPI 2.x and 3.x both work.
+  A Consumer whose code generator speaks only OpenAPI can fetch the message payloads of an AsyncAPI
+  spec as an OpenAPI 3.0.3 document, and generate its data classes from that. The entry sets
+  <code>format: openapi</code> beside <code>apiType: asyncapi</code>; the client sends
+  <code>format=openapi</code>. AsyncAPI 2.x and 3.x both work.
 </p>
 <pre><code>requires:
   - serviceName: order-service
@@ -480,19 +420,18 @@ orders→openapi→2.5.0→GET→/orders</code></pre>
       - method: PUB
         path: orders.created</code></pre>
 <p>
-  To get both formats, list the entry twice with different <code>outputDirectory</code>s. The
-  service answers <code>400</code> when two different schemas would get the same name, a payload
-  uses a non-AsyncAPI <code>schemaFormat</code> (Avro, say), a <code>$ref</code> is external, or
-  <code>format</code> is set on another <code>apiType</code>. The ETag of the OpenAPI answer never
-  matches the AsyncAPI answer's.
+The answer is titled <code>&lt;producername&gt; message schemas</code>, where <code>producername</code> is the entry's <code>serviceName</code>, the service you fetch from. It has the version that entry under <code>requires</code> (the list in <code>sanshain.yaml</code>, the project's Sanshain configuration file, of what the project fetches) pins as <code>info.version</code> and no <code>paths</code>. Its <code>components.schemas</code> holds only the payload schemas of the messages on the channels (AsyncAPI's named topics) that entry lists under <code>endpoints</code>, and everything they reference. A payload given as <code>$ref: '#/components/schemas/X'</code> keeps the name <code>X</code>; an inline payload is named after its message's key plus <code>Payload</code>. That key is the message's component key when the channel refers to the message by <code>$ref</code>, else its <code>messageId</code>, else its <code>name</code>. Every <code>$ref</code> resolves inside the file, so <code>openapi-generator</code> with <code>generateApis=false</code> produces the data classes.
+</p>
+<p>
+Without <code>format</code> the answer is the AsyncAPI document. To get both formats, list the same entry twice under <code>requires</code> (the list in <code>sanshain.yaml</code>, the project's Sanshain configuration file, of what the project fetches), one of them with <code>format: openapi</code>, each with its own <code>outputDirectory</code>. The OpenAPI answer has an ETag of its own, never the AsyncAPI answer's.
+</p>
+<p>
+The service refuses the conversion with <code>400</code> when two different schemas would get the same name, a payload's <code>schemaFormat</code> (the field naming the language its schema is written in) names a format other than AsyncAPI's (Avro, say), a <code>$ref</code> points outside the file, or <code>format</code> is set on an entry under <code>requires</code> (the list in <code>sanshain.yaml</code>, the project's Sanshain configuration file, of what the project fetches) whose <code>apiType</code> (the kind of spec: <code>openapi</code>, <code>asyncapi</code> or <code>proto</code>) is not <code>asyncapi</code>. A payload without <code>schemaFormat</code> counts as AsyncAPI.
 </p>
 
 <h2>How path and method match</h2>
 <p>
-  On a provide Sanshain splits the document and stores each endpoint under a
-  <em>path</em> (or channel, or service) and a <em>method</em> (or operation, or rpc). A require
-  looks those up at the pinned version. When the version exists but the values do not line up, the
-  require fails <code>410</code>.
+When a project publishes (provides) a spec, Sanshain, the server that stores the specs, splits it into endpoints and stores each under a <em>path</em> and a <em>method</em>. A build fetches endpoints by naming the same two values under <code>endpoints</code> in a <code>requires</code> entry; that fetch is called a require. What the two values hold depends on the API type, as the table below shows. When the version exists but no stored endpoint has those values, the require fails with <code>410</code>.
 </p>
 <table>
   <thead>
@@ -534,17 +473,12 @@ orders→openapi→2.5.0→GET→/orders</code></pre>
   </tbody>
 </table>
 <p>
-  OpenAPI path matching is lenient: parameter names are normalised, so
-  <code>/users/{id}</code> and <code>/users/{userId}</code> match; doubled separators and a trailing
-  slash are ignored too. Two paths in one document that are the same endpoint after normalisation
-  reject the provide with <code>400</code>.
+OpenAPI paths match leniently: parameter names are ignored, so <code>/users/{id}</code> and <code>/users/{userId}</code> match, and so are doubled slashes and a trailing slash. When a project publishes (provides) a spec in which two paths are the same endpoint after this, Sanshain refuses it with <code>400</code>.
 </p>
 
 <h3>An OpenAPI example</h3>
 <p>
-  A <code>user-service</code> document with <code>GET /api/v1/users</code>,
-  <code>POST /api/v1/users</code> and <code>GET /api/v1/users/{id}</code> is stored as three
-  endpoints. To require two of them:
+Sanshain, the server, stores a <code>user-service</code> spec with <code>GET /api/v1/users</code>, <code>POST /api/v1/users</code> and <code>GET /api/v1/users/{id}</code> as three endpoints. To fetch two of them, list both under <code>endpoints</code> in one entry of the <code>requires</code> list of your <code>sanshain.yaml</code>, the file the Sanshain client in your build reads:
 </p>
 <pre><code>requires:
   - serviceName: user-service
@@ -556,34 +490,18 @@ orders→openapi→2.5.0→GET→/orders</code></pre>
       - method: POST
         path: /api/v1/users</code></pre>
 <p>
-  The client calls <code>POST /require-bundle</code> and receives one merged OpenAPI document with
-  the two operations and each shared schema once, which is why bundles exist: separate snippets
-  would give typed languages two copies of <code>CreateUserRequest</code> that are not
-  interchangeable.
+For this entry the client makes one bundle call, <code>POST /require-bundle</code> (a bundle is several endpoints fetched in one call), and receives one merged OpenAPI document with both operations and each shared schema once. That is why bundles exist: two separate answers would give a typed language two copies of <code>CreateUserRequest</code> that are not interchangeable.
 </p>
 
 <h3>AsyncAPI: the perspective convention</h3>
 <p>
-  Sanshain reads AsyncAPI 2.x <code>publish</code> and <code>subscribe</code> from the
-  <strong>application's</strong> perspective: <code>publish</code> means
-  <em>this service publishes to the channel</em>, <code>subscribe</code> means
-  <em>this service consumes it</em>. The official 2.x specification defines the keywords from the
-  client's perspective, exactly inverted. Sanshain uses the application reading because it matches
-  the unambiguous 3.x <code>send</code> / <code>receive</code> mapping. A 2.x document authored with
-  the spec-literal reading registers its
-  <a href="../start/glossary.html#message-contract">message contracts</a> and harvests its
-  subscriptions exactly backwards.
+Sanshain reads AsyncAPI 2.x <code>publish</code> and <code>subscribe</code> from the point of view of the service that owns the spec: <code>publish</code> means <em>this service publishes to the channel</em>, <code>subscribe</code> means <em>this service consumes from it</em>. The official 2.x specification defines both words from the other side, the client's, exactly reversed. Sanshain takes the service's view because it matches the unambiguous <code>send</code> / <code>receive</code> of 3.x. A 2.x spec written the official way gets its <a href="../start/glossary.html#message-contract">message contracts</a> and its <a href="../start/glossary.html#harvested-subscription">harvested subscriptions</a> (the dependencies Sanshain records from a spec's <code>subscribe</code> operations) backwards.
 </p>
 <p>
-  So a Consumer requires a channel the Producer <em>publishes</em> with <code>method: PUB</code>. A
-  Consumer's own <code>subscribe</code> operations need no require at all: they are
-  <a href="../start/glossary.html#harvested-subscription">harvested</a> from its provide (see the
-  <a href="api-lifecycle.html#subscribe-operations-become-consumer-edges">API lifecycle</a>).
+So a Consumer (a fetching project) that wants a channel the Producer (the publishing service) <em>publishes</em> lists it in an entry under <code>requires</code> (the list in <code>sanshain.yaml</code>, the project's Sanshain configuration file, of what the project fetches) with <code>method: PUB</code>, PUB for publish. A Consumer's own <code>subscribe</code> operations need no such entry: Sanshain records them as dependencies when the Consumer provides its spec (see the <a href="api-lifecycle.html#subscribe-operations-become-consumer-edges">API lifecycle</a>).
 </p>
 <p>
-  Moving from 2.x to 3.x changes the identifier: 2.x stores the channel <em>key</em>, 3.x the
-  channel <em>address</em>, the key being only a local label. Write the address in
-  <code>path</code>; when a 3.x channel has no <code>address</code>, Sanshain falls back to the key.
+A channel is the named topic AsyncAPI messages travel on. From 2.x to 3.x the name to write in <code>path</code> changes. 2.x stores the channel <em>key</em>; 3.x stores the channel's <em>address</em>, because a 3.x key is only a local label. Write the address in <code>path</code>; a 3.x channel without an <code>address</code> falls back to its key. <code>version</code> is the version of the service you fetch from, as in every entry, not the AsyncAPI version.
 </p>
 <pre><code># AsyncAPI 3.x:
 #   channels:
@@ -600,9 +518,7 @@ requires:
 
 <h3>Proto</h3>
 <p>
-  The answer to a proto require is a <code>.proto</code> file with the service, only the requested
-  rpcs, and every message they reference, transitively, with the
-  <code>// sanshain-version:</code> marker in it.
+When your build fetches gRPC endpoints through an entry under <code>requires</code> (the list in <code>sanshain.yaml</code>, the project's Sanshain configuration file, of what the project fetches) with <code>apiType: proto</code>, the answer is a <code>.proto</code> file with the service, only the requested rpcs, every message they use (also the messages those messages use) and the <code>// sanshain-version:</code> comment that carries the version, since a <code>.proto</code> file has no version field of its own.
 </p>
 <pre><code>requires:
   - serviceName: inventory-service
@@ -619,11 +535,7 @@ requires:
 
 <h3>The provide phase</h3>
 <p>
-  For each entry: read the file, decide the stability from the ga switch, and call
-  <code>POST /provide</code>, <code>/provide/asyncapi</code> or <code>/provide/grpc</code> with the
-  document, the stability and, when the build declares a
-  <a href="../start/glossary.html#stream">stream</a>, <code>trunk</code> or <code>tag</code>. Every
-  provide answers <code>202 Accepted</code>:
+For each <code>provides</code> entry the client reads the file, decides snapshot (an overwritable draft) or GA (a final release that never changes) as <a href="#how-stability-is-decided">How stability is decided</a> describes, and calls <code>POST /provide</code> (<code>/provide/asyncapi</code> and <code>/provide/grpc</code> for the other API types). The body carries the spec, the stability, the <a href="../start/glossary.html#stream">stream</a> (<code>trunk</code> for main-branch builds, <code>tag</code> for release builds) when the build declares one, the annotations (the name and value pairs from <code>sanshain.yaml</code>), and where the build ran (the <a href="ci-integration.html">Origin</a>: links to the build and the pull request, ticket ids, a note). An accepted provide answers <code>202 Accepted</code>; <code>promoted</code> is <code>true</code> when the call turned an existing snapshot of that version into GA:
 </p>
 <pre><code>{
   "version": "1.4.0",
@@ -633,26 +545,22 @@ requires:
   "promoted": false
 }</code></pre>
 <p>
-  <code>changes</code> is the endpoint diff against what that exact version stored before; a new
-  version reports its whole endpoint set as inserts, and byte-identical content reports all zero,
-  the <a href="../start/glossary.html#idempotent-no-op">idempotent no-op</a>. An AsyncAPI provide
-  adds <code>harvested_subscriptions</code>. A <code>409</code> carries
-  <code>proposed_version</code> and the <code>rule</code> that refused it: set the version in the
-  spec file and republish, there is nothing to pull or merge. What counts as breaking, and the
-  report that lists every break, is on <a href="compatibility.html">Backward compatibility</a>. A <code>400</code> means the document itself is invalid, most often a missing or non-semver
-  version.
+<code>changes</code> counts the endpoints added, changed and removed against what this exact version stored before. A new version reports all its endpoints as inserts. Sending the same bytes again reports zeros and changes nothing (an <a href="../start/glossary.html#idempotent-no-op">idempotent no-op</a>). An AsyncAPI provide also lists <code>harvested_subscriptions</code>: the channels the spec subscribes to (receives messages from), which Sanshain records as this service's dependencies.
+</p>
+<p>
+  A <code>409</code> refuses the version. The body names the <code>rule</code> that refused it and,
+  when a version rule refused it, a <code>proposed_version</code> to use instead: set that version
+  in the spec file and build again. What counts as breaking, and the report that lists every break,
+  is on <a href="compatibility.html">Backward compatibility</a>. A <code>400</code> means the spec
+  itself is invalid, most often a missing or malformed version.
 </p>
 
 <h3 id="the-catalog-phase">The catalog phase</h3>
 <p>
-  A step of its own (<code>sanshain catalog</code>, <code>sanshain:catalog</code>,
-  <code>Sanshain(self).catalog()</code>), because a pure Consumer never provides and a pure Producer
-  may never require. Once per build the client reads the file at <code>catalogInfo</code> and calls
-  <code>PUT /catalog/&lt;serviceName&gt;</code> with
-  <code>{"catalog_info_yaml": "…", "trunk": true|false, "tag": "…"}</code>; <code>trunk</code> and
-  <code>tag</code> follow the same switches as provides and requires. Without <code>catalogInfo</code> the client warns and skips, or
-  fails under strict. Sanshain reads only the <code>Component</code> whose
-  <code>metadata.name</code> equals <code>serviceName</code> (case-insensitive), and of it:
+The catalog push sends the project's Backstage <code>catalog-info.yaml</code> (the file that names its owner, its description and what it depends on, such as a database) to Sanshain. It is a step of its own, because a project that only fetches never provides, and one that only publishes may never fetch. The commands are <code>mvn sanshain:catalog</code>, <code>cargo sanshain catalog</code>, <code>sanshain-go catalog</code>, <code>npx sanshain catalog</code>, <code>sanshain-conan catalog</code>, or <code>Sanshain(self).catalog()</code> in a conanfile. <code>catalogInfo</code>, a top-level key of <code>sanshain.yaml</code>, gives the file's path; without it the step warns and skips, or fails when <code>strict: true</code> is set.
+</p>
+<p>
+Once per build the client reads the file at <code>catalogInfo</code> and calls <code>PUT /catalog/&lt;serviceName&gt;</code> with <code>{"catalog_info_yaml": "…", "trunk": true|false, "tag": "…"}</code>; <code>trunk</code> (set by main-branch builds) and <code>tag</code> (set by release builds) come from the same switches as for provides and requires. Sanshain reads only the <code>Component</code> (Backstage's entry for one service) whose <code>metadata.name</code> equals <code>serviceName</code>, ignoring case, and of it the fields in the table below. The push needs Sanshain Service 2.4.0 or later; older services answer <code>404</code>.
 </p>
 <table>
   <thead>
@@ -698,9 +606,9 @@ requires:
     <tr>
       <td><code>metadata.tags</code></td>
       <td>
-        Shown as chips with the context and answered by the MCP; <code>tag:&lt;name&gt;</code> in
-        the graph's focus box narrows the drawing to the tagged systems and their neighbours.
-        Lower-cased, at most 20.
+        Shown as chips and returned by the MCP tools; <code>tag:&lt;name&gt;</code> in the graph's
+        focus box narrows the drawing to the tagged systems and their neighbours. Lower-cased, at
+        most 20.
       </td>
     </tr>
     <tr>
@@ -721,38 +629,43 @@ requires:
   </tbody>
 </table>
 <p>
-  Everything else is ignored. Each push replaces the previous state: a resource no longer listed
-  leaves the current graph (it stays in the timeline), a file without owner or links leaves those
-  empty, and a push whose content has not changed changes nothing. A trunk push updates the main
-  graph and the dev graph; a plain push only the dev graph. Owner, description, links, tags,
-  source and the domain are the system as it is today, so only a trunk push writes them (2.20.0):
-  a fix built on an old release cannot turn its old <code>catalog-info.yaml</code> into today's.
-  A build on a Sanshain tag sends <code>"tag"</code> (2.20.0) with the push, and its periphery and
-  context land in that sanshain-branch, where the release graph shows them; an unknown tag goes
-  to the dev graph with a warning, as on provides and requires. The answer is
-  <code>{"system", "trunk", "resources": [...], "recorded": true}</code>. When Sanshain cannot read
-  the file as this system's Component (invalid YAML, no or more than one matching Component, usually
-  a <code>metadata.name</code> that is not the <code>serviceName</code>), it still answers
-  <code>200</code> with <code>"recorded": false</code>, records nothing, keeps the previous state
-  and names the reason in a <code>Sanshain-Warning</code> header. Older services answer
-  <code>404</code>; the catalog push needs Sanshain Service 2.4.0 or later.
+  Everything else in the file is ignored. Each push replaces the previous one: a resource no longer
+  listed leaves the current graph (it stays in the graph's history, the timeline), a file without
+  owner or links leaves those empty, and a push with unchanged content changes nothing.
+</p>
+<p>
+The stream a build declares decides which graph a push writes: <code>trunk</code> on the main branch's CI, <code>tag</code> on a release pipeline, none on any other build. A trunk push updates the main graph (the dependencies of the main branches) and the dev graph (all activity); a push without a stream only the dev graph. Owner, description, links, tags, source and domain describe the system as it is today, so since service 2.20.0 only a trunk push writes them. A fix built on an old release cannot turn back today's description with its old <code>catalog-info.yaml</code>.
+</p>
+<p>
+Since service 2.20.0, a build for a <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a>, Sanshain's named copy of the main graph for a release, sends the branch's name as <code>"tag"</code> with the push (<code>SANSHAIN_TAG</code>, <code>--tag</code>, <code>-Dsanshain.tag</code>). Its resources (the databases and other things it depends on) and description then land in that branch, where the branch's graph shows them. A tag that names no sanshain-branch goes to the dev graph with a warning, as on provides and requires.
+</p>
+<p>
+  The answer is <code>{"system", "trunk", "tag", "resources", "components", "recorded"}</code>;
+  <code>tag</code> only when the push carried one. When Sanshain cannot read the file as this
+  system's Component (invalid YAML, no or more than one matching Component, most often a
+  <code>metadata.name</code> that differs from <code>serviceName</code>), it still answers
+  <code>200</code>, with <code>"recorded": false</code>. It records nothing, keeps the previous
+  state and names the reason in a <code>Sanshain-Warning</code> header.
 </p>
 
 <h3>The require phase</h3>
 <p>
-  For each entry: one bundle or one single require, then the answer is written to
-  <code>outputDirectory</code> and code generation runs on it. Every require answer carries an
-  <a href="../start/glossary.html#etag">ETag</a>; the clients store it and send
-  <code>If-None-Match</code> next time, so an unchanged pin answers <code>304</code> and no file is
-  rewritten. A GA pin never changes; a snapshot pin can, and the ETag is what detects that.
+For each <code>requires</code> entry the client fetches the listed endpoints and writes the answer into <code>outputDirectory</code>, where the build's code generation picks it up. An entry with one endpoint is one call to <code>GET /require</code> (<code>/require/asyncapi</code> and <code>/require/grpc</code> for the other API types); an entry with two or more is one call to <code>POST /require-bundle</code>, which answers one merged file.
 </p>
 <p>
-  Without <code>outputFile</code> each client names the file itself (its page says how), and in
-  some clients the name changes when an entry goes from one endpoint to several. With
-  <code>outputFile</code> the name stays what the entry says. Two entries that would write the
-  same file are refused when <code>sanshain.yaml</code> is read, naming both, before any call. A
-  client never deletes a file: after a rename the old file stays in <code>outputDirectory</code>
-  until you remove it.
+The Maven, Go, JavaScript and Conan command-line clients keep each answer's <a href="../start/glossary.html#etag">ETag</a> and send it back as <code>If-None-Match</code>. An unchanged pin (the exact version an entry names) then answers <code>304</code> and no file is rewritten. A GA pin never changes; a snapshot pin can, when its publisher provides it again, and the ETag is how the client notices. The Rust client and the Conan helper in a conanfile keep no ETag and fetch the whole answer each time.
+</p>
+<p>
+  Without <code>outputFile</code> the file is <code>&lt;serviceName&gt;.yaml</code>
+  (<code>.proto</code> for proto). Maven, Go and JavaScript name it
+  <code>&lt;serviceName&gt;_bundle</code> with the same extension once the entry has two or more
+  endpoints, so adding an endpoint renames the file. With <code>outputFile</code> the name stays
+  what the entry says.
+</p>
+<p>
+  Two entries that would write the same file are refused when <code>sanshain.yaml</code> is read,
+  naming both, before any call. A client never deletes a file: after a rename the old file stays in
+  <code>outputDirectory</code> until you remove it.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

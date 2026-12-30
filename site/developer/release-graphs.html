@@ -1,94 +1,117 @@
-<!-- page: title="Release graphs" track="developer" order=6 summary="Streams: how a trunk build maintains the main graph, how a releaser cuts a sanshain-branch at any instant, how hotfix builds update it with a tag, and how the timeline and compare answer what a release is." -->
+<!-- page: title="Release graphs" track="developer" order=6 summary="How a build says where it comes from, how default-branch builds keep a graph of production, how a releaser copies that graph into a named release that hotfix builds keep up to date, and how to read any of these graphs as it was at a past date." -->
 <p class="lede">
-  The <a href="../start/glossary.html#dev-graph">dev graph</a> is everything any build ever
-  recorded. To know what production <em>is</em>, a build declares its
-  <a href="../start/glossary.html#stream">stream</a>: trunk builds maintain the
-  <a href="../start/glossary.html#main-graph">main graph</a>, and a releaser cuts named copies of
-  it, <a href="../start/glossary.html#sanshain-branch">sanshain-branches</a>, that hotfix builds
-  keep up to date.
+  Sanshain records which service calls which endpoint of which other service, at which version, and
+  draws this as a <a href="../start/glossary.html#dependency-graph">dependency graph</a>. This page
+  shows how to read two answers from it: what runs in production today, and what a release
+  contained. Each build tells Sanshain where it comes from, its
+  <a href="../start/glossary.html#stream">stream</a>. Builds of your default branch keep the
+  <a href="../start/glossary.html#main-graph">main graph</a>, the picture of production. A
+  releaser copies the main graph into a named release, a
+  <a href="../start/glossary.html#sanshain-branch">sanshain-branch</a> (a copy kept in Sanshain,
+  not a git branch), and hotfix builds keep that copy up to date. Everything else lands in the
+  <a href="../start/glossary.html#dev-graph">dev graph</a>.
 </p>
-
 
 <h2>The three streams</h2>
 <p>
-  Every provide, require and bundle may carry one stream marker; the catalog push takes only
-  <code>trunk</code>:
+  A build talks to Sanshain through a client, which sends four kinds of call. A
+  <a href="../start/glossary.html#provide">provide</a> publishes the complete API spec of a
+  <a href="../start/glossary.html#producer">Producer</a>, the service that offers the API. A
+  <a href="../start/glossary.html#require">require</a> fetches one endpoint of that spec for a
+  <a href="../start/glossary.html#consumer">Consumer</a>, the service that calls it, at one exact
+  version, its <a href="../start/glossary.html#pin">pin</a>. A
+  <a href="../start/glossary.html#bundle">bundle</a> fetches several endpoints of one Producer in
+  one call. A <a href="../start/glossary.html#catalog-push">catalog push</a> sends the system's
+  Backstage <code>catalog-info.yaml</code>.
 </p>
+<p>Each of these calls may name one stream. There are three:</p>
 <ul>
   <li>
-    <strong>none</strong>: the call records dev activity only. The dev graph is accumulated activity
-    thinned by <code>dependency_max_age_days</code> (default 30).
+    <strong>none</strong>: the call is recorded in the dev graph only. The dev graph holds
+    everything recorded in the last <code>dependency_max_age_days</code> days (default 30), feature
+    builds and snapshots included.
   </li>
   <li>
-    <strong><code>trunk: true</code></strong> (<code>trunk=true</code> on a GET): this build is your
-    default-branch CI. A trunk provide stamps the version as
-    <a href="../start/glossary.html#trunk">trunk</a>'s current version, shown as a badge on the
-    Producer page; a trunk require records the pin in the append-only trunk store, last write per
-    endpoint wins, which is what the main graph reads. Re-running an unchanged trunk build is
-    exactly what keeps trunk fresh. A trunk require or bundle is also the Consumer's whole set of
-    endpoints on that Producer and API type: every other dependency the Consumer holds there, in
-    the main graph and the dev graph, ends with it (see below).
+    <strong><code>trunk: true</code></strong> (<code>trunk=true</code> on a require, which is a
+    GET): the call comes from the CI of your default branch, the
+    <a href="../start/glossary.html#trunk">trunk</a>. A trunk provide marks the version as trunk's
+    current version, shown as a badge on the Producer page. A trunk require records its pin in the
+    main graph. For each Consumer, Producer, API type and endpoint, the newest trunk pin is the one
+    the main graph shows. A trunk require or bundle also ends the Consumer's other dependencies on
+    that Producer (<a href="#replaced">below</a>).
   </li>
   <li>
     <strong><code>tag: "&lt;branch&gt;"</code></strong
-    >: this build belongs to the named sanshain-branch, a release pipeline or a hotfix. The call
-    updates that branch's graph instead of trunk.
+    >: the call comes from a release or hotfix pipeline of the named sanshain-branch. It updates
+    that branch's graph, not the main graph.
   </li>
 </ul>
+<p>Every call is also recorded in the dev graph, whatever its stream.</p>
 <p>
-  Streams never change version rules or what a require is answered; they decide which graph records
-  the call. A GA backport provided from a release branch without <code>trunk</code> is a normal GA
-  version that trunk does not claim.
+  A stream never changes the version rules or what a require is answered. It only decides which
+  graph records the call. For example, a <a href="../start/glossary.html#ga">GA</a> version (a
+  release, whose content never changes) provided from a release branch without
+  <code>trunk</code> is an ordinary GA version. It does not become trunk's current version.
 </p>
 <p>
-  The graph never fails a build. An unknown <a href="../start/glossary.html#tag">tag</a>, or
+  A wrong stream never fails a build. An unknown <a href="../start/glossary.html#tag">tag</a>, or
   <code>trunk</code> and <code>tag</code> together, still succeeds: the spec is stored and served,
-  the dev graph records the activity, trunk and every branch stay untouched, and the response
-  carries a <a href="../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a>
-  header:
+  the call is recorded in the dev graph only, and the main graph and every branch stay untouched.
+  The answer carries a
+  <a href="../start/glossary.html#sanshain-warning"><code>Sanshain-Warning</code></a> header, the
+  header Sanshain uses for a problem that does not fail the call:
 </p>
 <pre><code>Sanshain-Warning: no sanshain-branch 'release-maribu' - this build was not recorded in a release graph
 Sanshain-Warning: trunk and tag are mutually exclusive - this build was recorded in neither</code></pre>
 <p>
-  Branches are never auto-created, so a typo cannot mint a half-empty release graph; it surfaces as
-  a printed warning, and as a failed build in
-  <a href="../start/glossary.html#strict-mode">strict mode</a>. A
-  <a href="../start/glossary.html#retire">retire</a> keeps its own rule: <code>trunk</code> or
-  <code>tag</code> alongside <code>retired: true</code> is a <code>400</code>.
+  Sanshain never creates a branch from a tag. So a mistyped tag cannot create a half-empty release
+  graph. The client prints the warning, and in
+  <a href="../start/glossary.html#strict-mode">strict mode</a>, a client setting that fails the
+  build on any warning, the build fails.
+</p>
+<p>
+  A <a href="../start/glossary.html#retire">retire</a>, the provide with <code>retired: true</code>
+  that ends one API type of a Producer, takes no stream: send it with neither <code>trunk</code>
+  nor <code>tag</code>. With either one it is refused with <code>400</code>.
 </p>
 
 <h2>Trunk data ages, visibly</h2>
 <p>
-  A Producer that was quietly scrapped, or a Consumer that keeps a require it no longer uses, is a
-  forgotten thing, and the main graph's job is to show that rather than present stale data as
-  current. Trunk provides and requires carry a last-seen timestamp with their own
-  <a href="../start/glossary.html#trunk-ttl">TTL</a>, <code>trunk_max_age_days</code> (default 90,
-  independent of the dev window). Entries past half the TTL are highlighted as stale in the main
-  view (the amber dashed edge); past the TTL they leave the current main graph. They stay in
-  history: the TTL closes an entry, it never deletes it.
+  The main graph shows an entry that no trunk build refreshes as stale, and after a while drops it.
+  This is how a Producer that was quietly switched off, or a dependency a Consumer no longer uses,
+  shows up instead of passing for current. Every trunk provide and every trunk pin keeps the time a
+  trunk build last sent it. Every trunk build that sends it again resets that time, even when
+  nothing in it changed. Its time to live is <code>trunk_max_age_days</code>, the
+  <a href="../start/glossary.html#trunk-ttl">trunk TTL</a>: default 90 days, set by an
+  administrator, independent of the dev graph's 30 days. After half of it (45 days by default)
+  the main graph draws the pin as an amber dashed edge, marked stale. After the whole TTL the
+  entry leaves the current main graph. The TTL closes an entry and never deletes it, so the
+  timeline below still shows it. <code>0</code> turns the TTL off.
 </p>
 
 <h2 id="replaced">A trunk require replaces what it no longer names</h2>
 <p>
-  A Consumer that drops an endpoint, or moves to another version, does not wait for the TTL. Each
-  trunk require or bundle to a Producer is read as the Consumer's complete set of endpoints on that
-  Producer's API type: a single require leaves only its endpoint alive, a bundle only its endpoints.
-  The Consumer's other trunk pins there are closed (the timeline keeps them) and its other dev
-  edges there, at any version, are removed. Requires without <code>trunk</code>, tagged requires,
-  failed requires and dry runs replace nothing, and other Producers and API types are untouched.
+  A trunk require or bundle ends every other dependency of the Consumer on that Producer's API
+  type, at once. Sanshain reads it as the Consumer's complete list of endpoints there: a single
+  require keeps only its endpoint, a bundle only its endpoints. So a Consumer that drops an
+  endpoint, or moves to another version, does not wait for the TTL. Its other trunk pins on that
+  Producer's API type are closed, and the timeline keeps them. Its other dev graph dependencies
+  there, at any version, are removed. Requires without <code>trunk</code>, tagged requires, failed
+  requires and <a href="../start/glossary.html#dry-run">dry runs</a> (calls that check without
+  recording) replace nothing. Other Producers and other API types stay untouched.
 </p>
 <p>
-  This reads the requires of one <code>sanshain.yaml</code>: keep one file per Consumer, and one
-  requires entry per Producer and API type. Two files under the same <code>serviceName</code>, or two
-  entries for the same Producer and API type at different versions, replace each other's
-  dependencies on every trunk build.
+  This works only with one <code>sanshain.yaml</code>, the project file a client reads, per
+  Consumer, and one <code>requires</code> entry per Producer and API type in it. Two files under
+  the same <code>serviceName</code> (the Consumer's name in the file), or two entries for the same Producer and API type at
+  different versions, end each other's dependencies on every trunk build.
 </p>
 <p>
-  A Producer the Consumer no longer requires at all gets no require that could replace its
-  dependencies. Remove them on the Consumer page: <strong>Remove</strong> on the Producer's group
-  (<code>DELETE /admin/consumers/{name}/dependencies/{producer}</code>, needs
-  <code>manage_consumers</code>) removes every dependency of the Consumer on that Producer, in both
-  graphs, and is audited. Sanshain-branch copies are not touched.
+  A Consumer that stops requiring a Producer altogether sends no require that could end its old
+  dependencies on it. Remove them on the Consumer page with <strong>Remove</strong> on the
+  Producer's group (<code>DELETE /admin/consumers/{name}/dependencies/{producer}</code>, needs the
+  <code>manage_consumers</code> permission). It removes every dependency of the Consumer on that
+  Producer, in the dev graph and the main graph, and it is audited. Sanshain-branches keep theirs.
 </p>
 
 <h2>The timeline</h2>
@@ -191,22 +214,30 @@ Sanshain-Warning: trunk and tag are mutually exclusive - this build was recorded
   </figcaption>
 </figure>
 <p>
-  Trunk and branch writes are append-only: "last write wins" is how the current graph is read, not
-  how it is stored. So the main graph and every branch can be rendered as they were at any past
-  instant, which the <a href="../start/glossary.html#timeline">timeline</a> slider on the graph page
-  does; its markers are the instants the graph changed. Pointing at a marker names what changed
-  then: one line per Consumer and Producer whose pin moved (<code>billing → payments 2.3.0 (was
-  2.2.0)</code>, <code>orders → users: closed</code>), per Producer whose current version moved and
-  per Peripheral Resource, at most ten lines and then how many more. History is unbounded by
-  default and is only ever read.
+  Sanshain keeps every change to the main graph and to each branch with its time, and never
+  rewrites it. So the graph page can show the main graph or a branch as it was at any past instant:
+  drag the <a href="../start/glossary.html#timeline">timeline</a> slider. Each marker on the slider
+  is an instant the graph changed. History has no age limit: the slider reaches back to the first
+  change. Only deleting a branch, or a Producer or Consumer, removes history.
+</p>
+<p>
+  Point at a marker to see what changed at that instant. There is one line per Consumer and
+  Producer whose pin, the version the Consumer requires, moved or ended
+  (<code>billing → payments 2.3.0 (was 2.2.0)</code>; <code>orders → users: closed</code> means
+  the dependency ended), one per Producer whose current version moved, and one per
+  <a href="../start/glossary.html#peripheral-resource">Peripheral Resource</a>, a database, bucket
+  or queue a system names in its catalog file. A marker shows at most ten lines, then how many
+  more there are.
 </p>
 
 <h2>Cutting a branch</h2>
 <p>
-  A <a href="../start/glossary.html#release-cut">release cut</a> is a copy of the main graph, or of
-  another branch, at a chosen instant. It needs the
-  <a href="../start/glossary.html#releaser">releaser</a> role; the admin page, the graph page's
-  <strong>Create branch here</strong> on the timeline, or the release pipeline does it:
+  A <a href="../start/glossary.html#release-cut">release cut</a> creates a sanshain-branch, a copy kept in Sanshain and not a git branch: a named copy of the main graph (the picture of production), or of another branch, at a chosen
+  instant. It needs the
+  <a href="../start/glossary.html#releaser">releaser</a> role (permission
+  <code>release_ga</code>), which an administrator grants. Cut a branch with
+  <strong>Create branch here</strong> on the graph page's timeline, on the admin page, or from a
+  release pipeline with <code>POST /admin/branches</code>:
 </p>
 <p class="example-caption">Request</p>
 <pre><code>curl -X POST $SANSHAIN/admin/branches \
@@ -214,29 +245,44 @@ Sanshain-Warning: trunk and tag are mutually exclusive - this build was recorded
   -d '{"name": "release-maribou"}'
 # optional: "source": "&lt;another branch&gt;", "as_of": "2026-10-01T00:00:00Z"</code></pre>
 <p>
-  <code>source</code> defaults to trunk, <code>as_of</code> to now. A past <code>as_of</code> is a
-  first-class path: releases are cut from protected branches and carry no code drift, so
-  trunk-at-cut-date is the release whenever someone gets around to naming it. The branch is complete
-  by construction, because the main graph holds every service regardless of recent build activity,
-  and it takes the periphery trunk had at that instant.
+  <code>source</code> names another branch to copy; without it the copy is of the main graph.
+  <code>as_of</code> is an RFC 3339 instant; without it, now. The copy holds the source's pins (which
+  version of each Producer each Consumer requires) and Peripheral Resources (the databases,
+  buckets and queues the systems name) as they stood at <code>as_of</code>. The same name again answers
+  <code>409</code>. An unknown <code>source</code> answers <code>404</code>, and nothing is
+  created.
 </p>
 <p>
-  Names are unique among live branches; <code>main</code>, <code>dev</code> and
-  <code>trunk</code> are reserved, because the first two name the built-in views and the third is
-  the stream a trunk build records. Renaming and deleting a branch are administrative acts: a rename
-  keeps membership, timeline and audit history (a pipeline still sending the old name gets the
-  warning above until it is reconfigured); a delete frees the name.
+  A past <code>as_of</code> repairs a forgotten release day. A release built from a protected git
+  branch contains what trunk had on the day it was cut. So the release cut can be made later, at
+  that day's instant, and still holds the release.
 </p>
 <p>
-  The <code>/admin/branches</code> routes are session-authenticated, so a pipeline cuts a branch
-  with a session token from <code>POST /auth/login</code>; an API token is refused there. Every
-  other call of a release pipeline (the tagged provides and requires) uses the API token as usual.
+  Branch names are unique. <code>main</code>, <code>dev</code> and <code>trunk</code> are refused
+  with <code>400</code>: <code>main</code> and <code>dev</code> name the built-in graphs, and
+  <code>trunk</code> is the stream of default-branch builds.
+</p>
+<p>
+  Renaming a branch (<code>PUT /admin/branches/{name}</code>) and deleting one
+  (<code>DELETE /admin/branches/{name}</code>) need the <code>manage_producers</code> permission
+  (admins), a higher bar than the releaser role that cutting one needs. A rename keeps the branch's pins, timeline and audit entries. A pipeline still sending the old name
+  gets the unknown-tag warning above until it is changed. A delete removes the branch with its
+  graph and frees the name.
+</p>
+<p>
+  The <code>/admin/branches</code> routes accept only a
+  <a href="../start/glossary.html#session">session</a>, the token a person gets from
+  <code>POST /auth/login</code>. An <a href="../start/glossary.html#api-token">API token</a>, the
+  <code>san_…</code> token a build uses, is refused there. So a pipeline that cuts a branch signs
+  in first with <code>POST /auth/login</code>, as a user who holds the releaser role, and sends the
+  session token it gets. Its tagged provides and requires use the API token as usual.
 </p>
 
 <h2>Branch membership on the Producer page</h2>
 <p>
-  A version row shows chips naming every branch that references the version, next to the trunk
-  badge:
+  On the Producer page, each version row shows a chip for every sanshain-branch (a named copy of the graph kept in Sanshain) whose graph uses the
+  version (a Consumer there pins it, or it is the Producer's current version there), next to the
+  trunk badge:
 </p>
 <figure class="screenshot">
   <img
@@ -247,11 +293,15 @@ Sanshain-Warning: trunk and tag are mutually exclusive - this build was recorded
   <figcaption>Which releases contain this version, at a glance.</figcaption>
 </figure>
 <p>
-  Branches reference versions by value, never by row id. Deleting a version leaves a visibly
-  dangling reference in every branch that pins it (the orange dotted edge), and a later re-provide
-  of that number heals it. Deleting a Producer or Consumer that a branch's recorded graph references
-  is refused with <code>409</code> naming the branches, so a release cut that already happened is
-  never silently rewritten.
+  A branch stores the version number of each pin, not a link to the stored spec. Deleting a version
+  that a branch pins leaves the pin in the branch, drawn as an orange dotted edge: a dangling
+  reference. Providing that version number again, with any content, heals it. The delete dialog names the branches
+  before you confirm.
+</p>
+<p>
+  Deleting a Producer or Consumer that a branch's graph contains is refused with
+  <code>409</code>, naming the branches. So a release cut that already happened is never silently
+  rewritten. Delete those branches first if their record is no longer needed.
 </p>
 
 <h2>Reading a branch</h2>
@@ -263,38 +313,43 @@ Sanshain-Warning: trunk and tag are mutually exclusive - this build was recorded
   />
   <figcaption>A branch's graph with a hotfixed pin and a dangling reference.</figcaption>
 </figure>
+<p>Four places show a branch's graph:</p>
 <ul>
   <li>
-    <strong>The graph page</strong>: pick the branch in the toolbar; drag the timeline for a past
-    state; open <strong>Compare</strong> for the structured diff (services added and removed, pins
-    added, removed and changed, periphery added and removed) between any two graphs at any two
-    instants. Exports are stamped with view, branch and instant.
+    <strong>The graph page</strong>: pick the branch in the toolbar, and drag the timeline for a
+    past state. <strong>Compare</strong> shows the difference between any two of the main graph
+    and the branches, each at any instant: Producers added and removed, pins added, removed and
+    changed, Peripheral Resources added and removed. Exports carry the view, the branch and the
+    instant.
   </li>
   <li>
-    <strong>Reports</strong>: <code>?scope=&lt;branch&gt;[@instant]</code> on <code>/report</code>,
-    <code>/report/markdown</code> and <code>/report/isolation</code>, and the scope selector on the
-    reports page. <code>dev</code> has no timeline, so <code>dev@instant</code> is refused.
+    <strong>Reports</strong>: <code>?scope=&lt;branch&gt;[@instant]</code>, the instant in RFC 3339
+    (<code>release-maribou@2026-10-01T00:00:00Z</code>), on
+    <code>/report</code> (JSON), <code>/report/markdown</code> and <code>/report/isolation</code> (which Consumers each Producer affects).
+    <code>main</code> takes <code>@instant</code> too. <code>dev</code> has no timeline, so
+    <code>dev@instant</code> is refused with <code>400</code>.
   </li>
   <li>
-    <strong>MCP</strong>: the same <code>scope</code> and <code>at</code> on
-    <code>list_services</code>, <code>describe_service</code> and <code>get_graph</code> (<a
-      href="mcp.html"
-      >MCP</a
-    >).
+    <strong>MCP</strong>, the interface for AI assistants: <code>scope</code> on
+    <code>list_services</code>, <code>describe_service</code> and <code>get_graph</code>, and
+    <code>at</code> for a past instant on <code>get_graph</code> (<a href="mcp.html">MCP</a>).
   </li>
   <li>
-    <strong>Audit</strong>: provide and require entries record their declared stream, and the audit
-    page filters by it, by branch identity, so a renamed branch keeps its history findable.
+    <strong>Audit</strong>: provide and require entries record their stream, and the audit page
+    filters by it. The branch filter follows the branch itself, so a renamed branch's earlier
+    entries are still found.
   </li>
 </ul>
 
 <h2>Setting it up in CI</h2>
 <p>
-  Trunk CI sets <code>SANSHAIN_TRUNK=true</code> (or the client's <code>--trunk</code>,
-  <code>-Dsanshain.trunk=true</code>); release and hotfix pipelines set
-  <code>SANSHAIN_TAG=&lt;branch&gt;</code>. Nightly re-runs of an unchanged trunk build are wanted.
-  The <a href="ci-integration.html#streams-from-the-pipeline">CI integration</a> chapter has the
-  pipeline shapes.
+  The CI of your default branch sets <code>SANSHAIN_TRUNK=true</code>, or the client's
+  <code>--trunk</code> (Maven: <code>-Dsanshain.trunk=true</code>). Release and hotfix pipelines
+  set <code>SANSHAIN_TAG=&lt;branch&gt;</code>. Let the trunk build run again, nightly for example,
+  even when nothing changed: that keeps its pins and versions inside the trunk TTL. A pin or
+  version no trunk build has sent for 90 days (the default) leaves the main graph. The
+  <a href="ci-integration.html#streams-from-the-pipeline">CI integration</a> chapter shows the
+  pipelines.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.3.</p>

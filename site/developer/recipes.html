@@ -1,18 +1,34 @@
 <!-- page: title="Developer recipes" track="developer" order=10 summary="Single tasks, one section each: mint a read-only token, validate before publishing, fix a forgotten bump, publish a major, promote a snapshot, compare versions, see who changed an endpoint, cut a branch, report for a release, push the catalog, ask over MCP. Each with the command, the recorded answer and the links." -->
 <p class="lede">
-  One task per section, each with the command, the answer a 2.6.0 instance gave, and where to read
-  more. The answers are the recordings of <a href="story.html">A team's story</a>; where a task is
-  not in the story, the answer is quoted from the
-  <a href="../reference/api.html">REST API</a> reference. Set <code>SANSHAIN</code> to your instance
-  and <code>SANSHAIN_TOKEN</code> to a token; the recordings show the address as
-  <code>https://sanshain.corp</code>.
+  Sanshain is a service that stores API specs and hands out parts of them. A Producer, the service
+  that publishes an API, uploads its whole spec. A Consumer, a service that calls the API, fetches
+  only the endpoints it uses. Each section below does one task: the command to run, the answer
+  Sanshain gave, and links to where the task is explained.
+</p>
+<p>
+  Below most commands, the page shows the answer Sanshain gave to it. These answers are recordings
+  of a real Sanshain 2.10.0, taken for the walkthrough <a href="story.html">A team's story</a>. A
+  newer Sanshain can add fields to them. Some tasks show their command
+  with no answer below it: those tasks are not part of that story.
+</p>
+<p>
+  Before you run a command, set three variables. Set <code>SANSHAIN</code> to your Sanshain's
+  address, for example <code>https://sanshain.corp</code>, the address the recordings show. Set
+  <code>SANSHAIN_TOKEN</code> to an API token, a secret starting with <code>san_</code> that you
+  create on your account page, <code>/account.html</code>. Set <code>SESSION</code> to the
+  <code>token</code> that <code>POST /auth/login</code> answers to your username and password. The
+  calls under <code>/admin/</code> and <code>POST /auth/tokens</code>, the call that creates API
+  tokens, take only <code>SESSION</code>. Every other call takes <code>SANSHAIN_TOKEN</code>.
 </p>
 
 <h2 id="mint-a-read-only-token">Mint a read-only token for an AI client</h2>
 <div class="recipe">
   <p>
-    From a session (log in first, or use the account page), with <code>"scope": "read_only"</code>;
-    <code>full</code> is the default for CI.
+    Give an AI assistant, such as Claude Code, a token that can read Sanshain but never change it.
+    Sanshain refuses a token of scope <code>read_only</code> on every call that writes. Create it
+    with your session token (<code>SESSION</code>, from <code>POST /auth/login</code>) and
+    <code>"scope": "read_only"</code>. Name the token and the days until it expires. The answer's
+    <code>token</code> is the secret to give the assistant.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/auth/tokens \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
@@ -28,7 +44,13 @@
 
 <h2 id="validate-a-spec-before-publishing">Validate a spec before publishing</h2>
 <div class="recipe">
-  <p>No token, nothing stored; the answer is always <code>200</code> with a verdict.</p>
+  <p>
+    Find out whether Sanshain can read your spec file, without publishing it. Send the spec's type
+    and its text to the validator. It needs no token and stores nothing. It always answers
+    <code>200</code>. The answer's <code>valid</code> is <code>true</code> with the version and
+    endpoints Sanshain read, or <code>false</code> with an <code>error</code>. It does not check the version
+    number against what is already published; a dry run does that (next recipe).
+  </p>
   <pre><code>curl -s -X POST $SANSHAIN/validate -H "Content-Type: application/json" \
   -d "{\"api_type\":\"openapi\",\"content\":$(jq -Rs . &lt; openapi.yaml)}"</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-11">story, step 11</a>)</p>
@@ -44,15 +66,27 @@
 </h2>
 <div class="recipe">
   <p>
-    A provide with <code>"dry_run": true</code> runs the version rules too (the validator does not)
-    and persists nothing. Expect the same answers as a real provide: <code>202</code>, or
-    <code>409</code> with <code>proposed_version</code>.
+    Find out in a pull request whether Sanshain would accept the spec's version number, without
+    publishing anything. Send the spec to <code>POST /provide</code>, the call that publishes a
+    spec, and add <code>"dry_run": true</code>. Sanshain then runs every check of a real publish
+    and stores nothing.
   </p>
-  <pre><code>curl -f -X POST $SANSHAIN/provide \
+  <p>
+    Use an API token of scope <code>full</code>, the scope that may write. In the example,
+    <code>producername</code> is the name of your service and <code>openapi_yaml</code> its spec.
+    <code>"stability": "ga"</code> checks it as a release, a version whose content never changes.
+    Checking a release needs a token whose user has the releaser role, which an administrator
+    grants.
+  </p>
+  <pre><code>curl -s -X POST $SANSHAIN/provide \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -H "Content-Type: application/json" \
   -d "{\"producername\":\"payments\",\"stability\":\"ga\",\"openapi_yaml\":$(jq -Rs . &lt; openapi.yaml),\"dry_run\":true}"</code></pre>
   <p>
-    Not in the story; the answer shapes are the two below.
+    The answer is the one a real publish would get. <code>202</code> means the spec would go
+    through. <code>409</code> means it would be refused; the answer's
+    <code>proposed_version</code> is the version number to use instead.
+  </p>
+  <p>
     <a href="ci-integration.html#dry-runs-for-pull-requests">CI integration: dry runs</a> ·
     <a href="../reference/api.html#post-provide">POST /provide</a>
   </p>
@@ -61,7 +95,9 @@
 <h2 id="fix-a-forgotten-version-bump">Fix a forgotten version bump</h2>
 <div class="recipe">
   <p>
-    The <code>409</code> names the number; set it in <code>info.version</code> and provide again.
+    Publish a changed spec that Sanshain refused because its version number is already released.
+    The refusal is a <code>409</code> whose <code>proposed_version</code> names the number to use.
+    Set that number in the spec's <code>info.version</code>. Then publish again.
   </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-4">story, step 4</a>)</p>
   <pre class="evidence" data-evidence="developer/04-forgotten-bump.http"></pre>
@@ -79,8 +115,17 @@
 <h2 id="publish-a-breaking-change">Publish a breaking change</h2>
 <div class="recipe">
   <p>
-    A removed or renamed path behind a minor bump is refused; the major the answer proposes goes
-    through. With a client, the ga switch on the release pipeline does the publish.
+    Publish a change that breaks callers, such as a removed or renamed path, under a new major
+    version. Sanshain compares the spec with the last release and finds such breaks itself. It refuses
+    a break under a minor version with a <code>409</code> whose <code>proposed_version</code> is the
+    next major, for example <code>2.0.0</code>.
+  </p>
+  <p>
+    Set the proposed major in the spec's <code>info.version</code>. Publish it from your release
+    pipeline with a Sanshain client, a command-line tool whose <code>provide</code> command publishes
+    the spec. Publish it as GA, short for general availability: a release whose content Sanshain
+    never lets change. Set <code>SANSHAIN_GA=true</code>, or pass <code>--ga</code> to the Rust
+    client. The <code>trunk</code> flag marks the build as one from your main branch.
   </p>
   <pre><code>SANSHAIN_GA=true sanshain-go -trunk provide     # or: cargo sanshain provide --ga --trunk</code></pre>
   <p class="evidence-label">
@@ -97,8 +142,10 @@
 <h2 id="promote-a-snapshot-to-ga">Promote a snapshot to GA</h2>
 <div class="recipe">
   <p>
-    Provide the same content with <code>"stability": "ga"</code>; the answer says
-    <code>promoted: true</code>.
+    Turn a snapshot, a published version that can still be overwritten, into a GA version, a release
+    that never changes. Publish the same spec again with <code>"stability": "ga"</code>. Use a token
+    whose user has the releaser role, a role an administrator grants. The answer says
+    <code>"promoted": true</code>.
   </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-7">story, step 7</a>)</p>
   <pre class="evidence" data-evidence="developer/07-promote.http"></pre>
@@ -111,11 +158,22 @@
 <h2 id="require-one-endpoint-by-hand">Require one endpoint by hand</h2>
 <div class="recipe">
   <p>
-    The exact pin and one endpoint; the snippet comes back as YAML with the
-    <code>x-sanshain-*</code> headers.
+    Fetch the spec of one endpoint your service calls, without a client tool. This call is a
+    require: the calling service (the Consumer) asks for an endpoint of the publishing service (the
+    Producer). Name both services, the exact version you depend on, and the endpoint's path and
+    method. <code>trunk=true</code> marks the call as one from your main branch's build. Sanshain
+    then keeps this version as the one your main branch uses of that service, in place of any
+    earlier one.
   </p>
   <pre><code>curl -g -s "$SANSHAIN/require?consumername=orders&amp;producername=payments&amp;version=1.0.0&amp;path=/payments&amp;method=POST&amp;trunk=true" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN"</code></pre>
+  <p>
+    The answer is an OpenAPI document with only that endpoint. Sanshain also records that your
+    Consumer, the calling service named in <code>consumername</code>, uses it. The header
+    <code>x-sanshain-version</code> names the version that served it. The header
+    <code>x-sanshain-stability</code> says whether that version is <code>ga</code>, a release that
+    never changes, or <code>snapshot</code>, one that can still be overwritten.
+  </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-3">story, step 3</a>)</p>
   <pre class="evidence" data-evidence="developer/03-require.http"></pre>
   <p>
@@ -127,7 +185,10 @@
 <h2 id="compare-two-versions">Compare two versions</h2>
 <div class="recipe">
   <p>
-    A session call; add <code>path</code> and <code>method</code> to diff one endpoint's snippet.
+    See line by line what changed between two versions of a published spec. Name the Producer, the
+    service that published the spec, in the path, then the spec type and the two versions. Send your
+    session token; an API token is refused here. Add <code>path</code> and <code>method</code> to
+    compare one endpoint only.
   </p>
   <pre><code>curl -s "$SANSHAIN/admin/producers/payments/diff?api_type=openapi&amp;from=1.0.0&amp;to=2.0.0" \
   -H "Authorization: Bearer $SESSION"</code></pre>
@@ -143,7 +204,14 @@
 
 <h2 id="see-who-changed-an-endpoint">See who changed an endpoint</h2>
 <div class="recipe">
-  <p>The trail of one endpoint across the version line; an API token suffices.</p>
+  <p>
+    Find which version changed one endpoint, and who published that version. Name the publishing
+    service, the spec type (<code>openapi</code>, <code>asyncapi</code> or <code>proto</code>), the
+    endpoint's path and its method; an API token is enough. The answer lists every version, oldest
+    first. Each entry has <code>provided_by</code>, the user who published that version, and
+    <code>changed</code>, whether the endpoint differs from the version before. The endpoint's text
+    in that version is in <code>yaml_content</code>.
+  </p>
   <pre><code>curl -s "$SANSHAIN/endpoint-versions?service=payments&amp;api_type=openapi&amp;path=/payments&amp;method=POST" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN"</code></pre>
   <p class="evidence-label">Recorded (<a href="story.html#step-8">story, step 8</a>)</p>
@@ -152,19 +220,30 @@
     <a href="../reference/maintenance.html#get-admin-endpoint-versions"
       >GET /admin/endpoint-versions</a
     >
-    (the session twin)
+    (the same with a session token)
   </p>
 </div>
 
 <h2 id="cut-a-release-branch">Cut a release branch</h2>
 <div class="recipe">
   <p>
-    Needs the releaser role and a session; <code>source</code> and <code>as_of</code> are optional
-    (trunk, now).
+    Keep a named copy of today's dependency graph, Sanshain's record of which service uses which
+    version of which API, so you can report on a release later. Sanshain calls this copy a
+    sanshain-branch. It lives in Sanshain, not in git. After the cut it changes only when a build
+    passes its name as a tag (see <a href="#build-on-a-release-branch">Build on a release
+    branch</a>). Create it with your session token; your user needs the releaser role, a role an
+    administrator grants. Only <code>name</code> is required.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/branches \
   -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
   -d '{"name":"release-2026.10"}'</code></pre>
+  <p>
+    Two fields are optional. <code>source</code> names another sanshain-branch, a named copy of the dependency graph (Sanshain's record of which service
+    uses which version of which API), to copy;
+    without it, Sanshain copies the main graph, the one your main branch's builds keep.
+    <code>as_of</code> is an RFC 3339 instant in the past to copy from; without it, the copy is of
+    now. The copy does not follow later changes to its source.
+  </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-9">story, step 9</a>)</p>
   <pre class="evidence" data-evidence="developer/09-branch-cut.http"></pre>
   <p>
@@ -176,11 +255,19 @@
 <h2 id="get-the-report-for-a-release">Get the report for a release</h2>
 <div class="recipe">
   <p>
-    <code>scope</code> is <code>dev</code>, <code>main</code> or a branch name, the latter two
-    optionally <code>@&lt;RFC 3339 instant&gt;</code>; <code>/report/markdown</code> and
-    <code>/report/isolation</code> take the same parameter.
+    Get, as JSON, which service uses which endpoint at which version in a release. Pass the release's
+    sanshain-branch as the <code>scope</code> query parameter. A sanshain-branch lives in Sanshain,
+    not in git: it is the release's named copy of the dependency graph, made as in
+    <a href="#cut-a-release-branch">Cut a release branch</a>. Other scopes are <code>main</code>
+    (what your main branch's builds recorded) and <code>dev</code> (every build, the default).
   </p>
   <pre><code>curl -s "$SANSHAIN/report?scope=release-2026.10" -H "Authorization: Bearer $SANSHAIN_TOKEN"</code></pre>
+  <p>
+    For a past state, add <code>@</code> and an RFC 3339 instant to the <code>scope</code> query
+    parameter, after <code>main</code> or a branch name:
+    <code>?scope=main@2026-10-01T00:00:00Z</code>. The same <code>scope</code> parameter works on
+    <code>/report/markdown</code>, the report as Markdown for a wiki page or release note.
+  </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-9">story, step 9</a>)</p>
   <pre class="evidence" data-evidence="developer/09-scoped-report.http"></pre>
   <p>
@@ -194,10 +281,21 @@
 <h2 id="build-on-a-release-branch">Build on a release branch</h2>
 <div class="recipe">
   <p>
-    A hotfix pipeline tags its provides and requires with the branch; unknown tags do not fail the
-    build but land in the dev graph with a <code>Sanshain-Warning</code>.
+    Record a hotfix build's calls in its release's sanshain-branch instead of the main graph. That
+    branch is the release's named copy of the dependency graph (Sanshain's record of which service
+    uses which version of which API), made as in <a href="#cut-a-release-branch">Cut a release
+    branch</a>. Tag the build with the branch's name:
+    <code>--tag &lt;name&gt;</code> on the command-line clients, <code>-Dsanshain.tag=&lt;name&gt;</code>
+    with Maven, or <code>SANSHAIN_TAG</code> in the CI environment.
   </p>
-  <pre><code>sanshain-conan --tag release-2026.10 require     # also: --tag on every client, SANSHAIN_TAG in CI</code></pre>
+  <pre><code>sanshain-conan --tag release-2026.10 require     # Maven: -Dsanshain.tag=release-2026.10; any client: SANSHAIN_TAG</code></pre>
+  <p>
+    A tag that names no sanshain-branch Sanshain holds does not fail the build. (A sanshain-branch
+    is a release's named copy of the dependency graph, Sanshain's record of which service uses which
+    version of which API; it is kept in Sanshain, not in git.) Sanshain then records the build's
+    publish and fetch calls only in the dev graph, its record of every build from every branch. The
+    answer carries a <code>Sanshain-Warning</code> header that says so.
+  </p>
   <p class="evidence-label">Recorded (<a href="story.html#step-9">story, step 9</a>)</p>
   <pre class="evidence" data-evidence="developer/09-branch-require.txt"></pre>
   <p>
@@ -209,8 +307,25 @@
 <h2 id="push-the-catalog">Push the catalog</h2>
 <div class="recipe">
   <p>
-    With <code>catalogInfo</code> in <code>sanshain.yaml</code> every client pushes on each build;
-    by hand it is one <code>PUT</code>.
+    Show in Sanshain who owns a service and what it uses outside Sanshain, such as databases and
+    queues. Sanshain reads both from the service's <code>catalog-info.yaml</code>, the file that
+    describes a service for Backstage, a developer portal. Name that file under
+    <code>catalogInfo</code> in <code>sanshain.yaml</code>, the project file of the Sanshain
+    clients, the command-line tools and Maven plugin your build runs to talk to Sanshain. Then run
+    the client's <code>catalog</code> command (with Maven, the <code>catalog</code> goal) in the
+    build. It sends the file to Sanshain with the same address and token as the client's other
+    commands.
+  </p>
+  <p>
+    By hand, it is one <code>PUT</code> with the file's text in <code>catalog_info_yaml</code>.
+    The name in the path is the service; Sanshain reads the Component (Backstage's entry for one
+    service) of that name in the file, ignoring case. When the file holds no such Component, the push
+    still answers <code>200</code>, with <code>"recorded": false</code> and a warning, and
+    Sanshain keeps what the service pushed before.
+    <code>"trunk": true</code> marks the push as one from your main branch's build: Sanshain then
+    also updates the main graph, the record of what your main branches' builds use. Without it, the
+    push lands only in the dev graph, the record of every build. Sanshain takes the flag as sent, so
+    set it only in the main branch's build.
   </p>
   <pre><code>curl -s -X PUT $SANSHAIN/catalog/payments \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -H "Content-Type: application/json" \
@@ -228,8 +343,11 @@
 <h2 id="ask-the-catalog-over-mcp">Ask the catalog over MCP</h2>
 <div class="recipe">
   <p>
-    What a client sends; in practice the assistant does this for you once the endpoint is
-    configured.
+    See what an AI assistant sends when it asks Sanshain about a service. The assistant talks MCP,
+    the Model Context Protocol, the common way for AI assistants to call outside tools. It calls
+    Sanshain's <code>/mcp</code> address with a read-only token. Once you configure it, it sends
+    calls like this one itself. This call asks the tool <code>describe_service</code> for the
+    service's endpoints and the services that call it.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/mcp \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -H "Content-Type: application/json" \
@@ -246,13 +364,15 @@
 <h2 id="send-the-git-branch">Send the git branch of a build</h2>
 <div class="recipe">
   <p>
-    The clients fill it from the runner; a raw <code>curl</code> pipeline sends it itself, with the
-    pull request target when there is one.
+    Show on each published version which git branch built it, when your pipeline calls Sanshain with
+    <code>curl</code>. The clients fill the branch in themselves. With <code>curl</code>, add
+    <code>git_branch</code> to the publish call. In a pull request build, also add
+    <code>git_target_branch</code>, the branch the pull request merges into.
   </p>
   <pre><code>curl -X POST $SANSHAIN/provide -H "Authorization: Bearer $SANSHAIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"producername\": \"orders\", \"stability\": \"snapshot\", \"openapi_yaml\": $(jq -Rs . &lt; openapi.yaml),
-       \"git_branch\": \"$GITHUB_HEAD_REF\", \"git_target_branch\": \"$GITHUB_BASE_REF\"}"</code></pre>
+       \"git_branch\": \"${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}\", \"git_target_branch\": \"$GITHUB_BASE_REF\"}"</code></pre>
   <p>
     Story <a href="story.html#step-13">step 13</a> ·
     <a href="ci-integration.html">CI integration</a> ·
@@ -263,12 +383,28 @@
 <h2 id="get-a-patch-proposal-on-a-release-branch">Get a patch proposal on a release branch</h2>
 <div class="recipe">
   <p>
-    Build the hotfix on <code>release/2.6</code> (or <code>hotfix/…</code>, or with a stream tag); a
-    refused provide then proposes the next patch of <code>2.6</code>. Check what Sanshain makes of a
-    branch name before relying on it:
+    Get a patch number proposed, such as <code>2.6.1</code>, when Sanshain refuses a hotfix of
+    <code>2.6.0</code>, instead of a new minor such as <code>2.23.0</code>. Sanshain proposes a patch
+    for a maintenance build, a build that fixes an older release. A build counts as one in either
+    of two cases. It passes a Sanshain tag: the name of a release's sanshain-branch, the release's named copy of
+    the dependency graph kept in Sanshain (cut as in <a href="#cut-a-release-branch">Cut a release
+    branch</a>), given with <code>--tag</code> (see
+    <a href="#build-on-a-release-branch">Build on a release branch</a>). A git tag does not count. Or it sends its git branch, and the administrator's branch naming rules read that
+    branch's kind as <code>release</code>, <code>bugfix</code> or <code>hotfix</code>.
+  </p>
+  <p>
+    Check what naming rules read from a branch name before you rely on them. Send the rules'
+    patterns and a branch name to the rule test, with your session token. Your user needs the
+    <code>manage_settings</code> permission. The test stores nothing. In the answer,
+    <code>kind</code> is what the pattern's <code>kind</code> group matched, and
+    <code>target</code> what its <code>target</code> group matched (the branch it merges into;
+    <code>null</code> when the pattern has no such group). Here <code>"maintenance": true</code> comes from the kind <code>release</code>; by default the kinds
+    <code>bugfix</code> and <code>hotfix</code> set it too. It means a build on that branch gets patch proposals: when Sanshain refuses a version the build
+    publishes from that branch, the version it proposes instead is the next patch (2.6.1 after
+    2.6.0), not the next minor; a breaking change still gets a new major. <code>target</code> does not change it.
   </p>
   <pre><code>curl -s -X POST $SANSHAIN/admin/settings/branch-rules/test \
-  -H "Authorization: Bearer $SESSION" -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
   -d '{"patterns": ["^(?&lt;kind&gt;release)/"], "branch": "release/2.6"}'
 {"reading": {"kind": "release", "target": null}, "maintenance": true}</code></pre>
   <p>
@@ -279,7 +415,14 @@
 
 <h2 id="find-a-free-move">Find a free move for a Consumer</h2>
 <div class="recipe">
-  <p>Every require names it, when there is one:</p>
+  <p>
+    Find out whether your service can move to a newer version of an API it calls without changing
+    its code. Every require, the call that fetches an endpoint, answers that version in the header
+    <code>X-Sanshain-Upgrade</code>. It is the newest version in which no endpoint breaks that your
+    service has fetched from its current version, across all its requires, not only this one.
+    Without such a version, the header is missing. To move, change the <code>version</code> of
+    that require in <code>sanshain.yaml</code>.
+  </p>
   <pre><code>curl -si "$SANSHAIN/require?consumername=shop&amp;producername=orders&amp;version=1.5.0&amp;path=/orders&amp;method=GET" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" | grep -i x-sanshain-upgrade
 x-sanshain-upgrade: 1.11.0</code></pre>
@@ -292,9 +435,28 @@ x-sanshain-upgrade: 1.11.0</code></pre>
 <h2 id="push-a-product-release">Push a Product release from the Helm pipeline</h2>
 <div class="recipe">
   <p>
-    After the umbrella chart is published, with a full token of a Product Maintainer; name the
-    Sanshain tag of the release, which the snapshot reads live, and the version CI calculated when the
-    committed chart carries a placeholder.
+    Record which API versions a product release contains, from the Helm pipeline of its umbrella
+    chart. In Sanshain, a Product is a named group of services; the umbrella
+    <code>Chart.yaml</code> lists them. After the chart is published, push the chart and the
+    release's values file. Use a <code>full</code> API token of a <span data-no-term>maintainer</span> of the Product (a
+    user or group named responsible for that Product), or of a
+    user with the <code>manage_producers</code> permission (an administrator grants it). When the chart's version is the Product's highest by semantic versioning, the push also sets the
+    Product's members from the chart: <code>added</code> and <code>removed</code> list the changes,
+    and <code>skipped</code> lists chart dependencies that name no service Sanshain knows. A push of
+    a lower version records its release and leaves the members as they are.
+  </p>
+  <p>
+    Name the release's sanshain-branch in the <code>tag</code> query parameter of the push. A
+    sanshain-branch is the release's named copy of the dependency graph, kept in Sanshain, not in
+    git (see <a href="#cut-a-release-branch">Cut a release branch</a>). The pushed release then
+    reads its API versions from that copy, including builds tagged with its name later. The
+    sanshain-branch must exist before the push; an unknown name is refused with 404. Without
+    <code>tag</code>, the release keeps the versions of the moment of the push.
+  </p>
+  <p>
+    Pass the chart version your CI calculated in the <code>version</code> query parameter of the
+    push. It wins over the <code>version</code> in <code>Chart.yaml</code>, for a committed chart
+    that carries a placeholder.
   </p>
   <pre><code>curl -X PUT "$SANSHAIN/products/shop/chart?tag=release-2026.10&amp;version=1.3.0" \
   -H "Authorization: Bearer $SANSHAIN_TOKEN" -F chart=@Chart.yaml -F values=@values.yaml
@@ -305,4 +467,7 @@ x-sanshain-upgrade: 1.11.0</code></pre>
   </p>
 </div>
 
-<p class="checked">Recorded against v2.6.0.</p>
+<p class="checked">
+  Checked against v2.25.3. Answers recorded against v2.10.0; the commands after the story's step 12
+  written for v2.18.0.
+</p>
