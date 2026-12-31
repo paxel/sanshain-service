@@ -1,101 +1,122 @@
-<!-- page: title="Reference" track="reference" order=0 summary="The Reference track: the REST and Maintenance contracts generated from api.yaml and maintenance.yaml, the prose around them, the arc42 architecture, the benchmarks, corporate best practices, and where the configuration and permission tables live." -->
+<!-- page: title="Reference" track="reference" order=0 summary="The Reference track: how to call the API, the REST and Maintenance references generated from api.yaml and maintenance.yaml, the arc42 architecture, the benchmarks for contributors, corporate best practices, and the tables a test keeps in step with the code." -->
 <p class="lede">
-  Lookups, not reading: every route and schema of the two contracts, the architecture box by box,
-  the benchmarks and the practices that scale. Two of these pages are generated from the contracts
-  at every build and cannot drift from them; the rest carry the version they were checked against.
+  Sanshain stores the API specs your services publish and gives each service that calls an API
+  only the endpoints it uses, at the exact version it names. These six chapters are for looking
+  things up rather than reading through: how to call Sanshain's HTTP API, every route it offers,
+  how it is built inside, how fast it turns a stored spec into one small document per endpoint (the piece a calling service downloads) and compares two versions of a spec, and the decisions to make when many
+  teams use it. New to Sanshain? Read <a href="../start/concepts.html">Concepts</a> first.
 </p>
 
 <ul class="cards">
   <li>
+    <a class="card" href="api-usage.html">
+      <p class="eyebrow">Chapter 1</p>
+      <p class="card-title">Using the API</p>
+      <p>
+        What you need before the first call from a build or a script: which credential to send (a sign-in session or an API token), what a
+        read-only token is refused, the error bodies and status codes, the headers the answers carry, and the limits. For the developer who writes the call.
+      </p>
+    </a>
+  </li>
+  <li>
     <a class="card" href="api.html">
-      <p class="eyebrow">Generated</p>
+      <p class="eyebrow">Chapter 2</p>
       <p class="card-title">REST API</p>
       <p>
-        Every Producer and Consumer endpoint of <code>api.yaml</code>: parameters, bodies,
-        responses, authentication.
+        Every route that builds and scripts call, with its parameters, bodies, answers and the
+        credential it takes. Built from <code>api.yaml</code> at every site build, so it always
+        matches the contract. For the developer who needs one route's exact shape.
       </p>
     </a>
   </li>
   <li>
     <a class="card" href="maintenance.html">
-      <p class="eyebrow">Generated</p>
+      <p class="eyebrow">Chapter 3</p>
       <p class="card-title">Maintenance API</p>
       <p>
-        Every <code>/admin/*</code> route of <code>maintenance.yaml</code> with the permission and
-        scope it requires.
-      </p>
-    </a>
-  </li>
-  <li>
-    <a class="card" href="api-usage.html">
-      <p class="eyebrow">Prose</p>
-      <p class="card-title">Using the API</p>
-      <p>
-        Sessions versus API tokens, the two scopes and where a read-only token is refused, error
-        shapes, limits, caching.
+        Every <code>/admin/*</code> route behind the admin pages, with the permission each needs and
+        whom else it lets in, such as the account put in charge of one service (its maintainer), which may then call that service's routes. Built from
+        <code>maintenance.yaml</code> at every site build. For whoever scripts administration
+        instead of clicking it.
       </p>
     </a>
   </li>
   <li>
     <a class="card" href="architecture.html">
-      <p class="eyebrow">Generated</p>
+      <p class="eyebrow">Chapter 4</p>
       <p class="card-title">Architecture</p>
       <p>
-        The arc42 building-block view: the context, then every whitebox with its blocks, lines and
-        the ADRs behind them.
+        How Sanshain, the registry of API specs, is built inside, laid out by arc42, a common template for describing a software architecture: first Sanshain among the systems around it, then each of its building blocks opened up into its parts, with the connections between them and the decision records (short notes of why a design was chosen) behind them. Built from the architecture model kept in the repository under <code>docs/arc42</code>. For the
+        architect who evaluates Sanshain and the developer who changes it.
       </p>
     </a>
   </li>
   <li>
     <a class="card" href="benchmarking.html">
-      <p class="eyebrow">Contributors</p>
+      <p class="eyebrow">Chapter 5</p>
       <p class="card-title">Benchmarking</p>
       <p>
-        The Criterion micro-benchmarks of the spec-processing path, the last measured results, and
-        how to compare before and after a change.
+        The benchmarks, written with Criterion, the usual Rust library for measuring how long code takes, of the code that splits a stored API spec into its endpoints, merges endpoints back into one document and compares two versions of a spec: the work Sanshain, the registry of API specs, does each time a build stores a spec or fetches endpoints. With their last measured times and how to compare before and after a
+        change. For the contributor who changes that code.
       </p>
     </a>
   </li>
   <li>
     <a class="card" href="corporate-best-practices.html">
-      <p class="eyebrow">At scale</p>
+      <p class="eyebrow">Chapter 6</p>
       <p class="card-title">Corporate best practices</p>
       <p>
-        Configuration from the environment, tokens with a scope and an expiry, releases gated by
-        pipeline and role, ownership from the catalog, webhooks on an allow-list.
+        The decisions to make once when many teams use Sanshain, the registry of their API specs: where URL and token come from, who
+        may release, how breaking changes are caught in the pull request, what each version records about the build that made it (build link, pull request, tickets), who owns what, and what the team that runs it must supply. For the architect who sets
+        Sanshain up for an organisation.
       </p>
     </a>
   </li>
 </ul>
 
-<h2>The two tables</h2>
+<h2>The tables a test keeps in step</h2>
 <p>
-  The tables an operator looks up most live in the Operator track, next to the prose that explains
-  them, and each is held in step with the code by a test:
+  Four tables in the other chapters are checked by a test of the service's build, which fails when
+  the table and the code disagree. The tests compare the names in the first column only; the
+  description beside each name is checked by hand, as on every page.
 </p>
 <ul>
   <li>
-    <a href="../operator/configuration.html#environment-variables">Environment variables</a>: every
-    variable the service reads, with its default and effect. A cargo test fails when the service
-    reads a variable the table does not list, or the table lists one the service does not read.
+    <a href="../operator/configuration.html#environment-variables">Environment variables</a>:
+    every variable the service reads, including those of the libraries it uses to send traces, with its default and effect. The
+    test fails when a variable is read but not listed, or listed but not read.
   </li>
   <li>
     <a href="../operator/roles.html#permissions">Permissions</a>: the eleven permissions, what each
-    allows and which roles hold it. A cargo test fails when the table and the
-    <code>Permission</code> enum disagree.
+    allows and which roles hold it. The test fails when the list of names differs from the
+    permissions the service knows.
+  </li>
+  <li>
+    <a href="../developer/clients.html">Clients</a>: the five build clients (the tools a build uses to call Sanshain) with their versions
+    and install lines, compared with the client list the service itself serves.
+  </li>
+  <li>
+    <a href="../developer/compatibility.html#breaking">What counts as breaking</a>: every kind of breaking change that the check Sanshain runs on every stored spec reports.
   </li>
 </ul>
 
-<h2>The contracts themselves</h2>
+<h2>The sources</h2>
 <p>
-  The sources of the generated pages are
-  <a href="https://github.com/paxel/sanshain-service/blob/summer/api.yaml">api.yaml</a> and
+  The REST API chapter (the routes builds call) and the Maintenance API chapter (the routes the admin pages call) are generated from
+  <a href="https://github.com/paxel/sanshain-service/blob/summer/api.yaml"><code>api.yaml</code></a>
+  and
   <a href="https://github.com/paxel/sanshain-service/blob/summer/maintenance.yaml"
-    >maintenance.yaml</a
+    ><code>maintenance.yaml</code></a
   >
-  on GitHub, both OpenAPI 3.0.3 documents that a code generator can consume. The architecture
-  decision records are in
-  <a href="https://github.com/paxel/sanshain-service/tree/summer/docs/adr">docs/adr</a>.
+  on GitHub, two OpenAPI 3.0.3 documents a code generator can read. A test of the service's build
+  fails when a route of the service is missing from them, so these two chapters cannot drift from
+  the code. The Architecture chapter is generated from the architecture model in <code>docs/arc42</code> (arc42 is a common template for describing a software architecture), but no test compares the model with the code. The architecture decision records are in
+  <a href="https://github.com/paxel/sanshain-service/tree/summer/docs/adr"><code>docs/adr</code></a
+  >.
 </p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p>
+  Connecting a build to Sanshain is in the <a href="../developer/index.html">Developer chapter</a>; running Sanshain itself, its installation and administration, is in the <a href="../operator/index.html">Operator chapter</a>, for whoever operates the service.
+</p>
+
+<p class="checked">Checked against v2.25.4.</p>
