@@ -16,28 +16,22 @@
     <ul>
       <li>
         <a href="../reference/api-usage.html">Using the API</a> now says which credential every kind
-        of route takes, what each <code>rule</code> of a <code>409</code> asks a build to do, and
+        of route takes, what each <code>rule</code> of a <code>409</code> (the field naming the version rule that refused a provide) asks a build to do, and
         what a <code>read_only</code> token may not do: it is refused with <code>403</code> on
-        provide, on require (a require records a dependency) and on catalog push, so a build that
-        downloads endpoints needs a <code>full</code> token.
+        provide, on require (a require records a dependency) and on catalog push, so a build that downloads endpoints needs a <code>full</code> token, the scope that may also provide and push.
       </li>
       <li>
         <a href="../reference/corporate-best-practices.html">Corporate best practices</a> covers six
-        more decisions: service-account tokens for pipelines, the compatibility check in the pull
-        request build, the origin of every version, Products from a Helm umbrella chart, retiring a
-        system or an API type instead of deleting it, and what operations must supply (the secret
-        key, the first start, a verified image).
+        more decisions: tokens owned by a service account (an account for a pipeline, not a person), the compatibility check (the report of every change that would break the version below) in the pull request build, the origin of every version, Products from a Helm umbrella chart, retiring a
+        system or an API type instead of deleting it, and what operations must supply (the secret key that encrypts the stored passwords and secrets, the sign-in mode of the first start, an image whose signature the deployment checks).
       </li>
       <li>
-        <a href="../reference/benchmarking.html">Benchmarking</a> was measured again. The old page
-        said splitting a spec stays below a millisecond; on 2.25.4, splitting the service's own
-        <code>api.yaml</code> (now about 114 KiB, 23 KiB in 1.4.0) takes about 18 ms, and the
-        compatibility check about 27 ms.
+        <a href="../reference/benchmarking.html">Benchmarking</a> was measured again. The old page said splitting a spec (cutting it into one small document per endpoint) stays below a millisecond; on 2.25.4, splitting the service's own
+        <code>api.yaml</code> (now about 114 KiB, 23 KiB in 1.4.0) takes about 18 ms, and the compatibility check (the check of a new version against the version below) about 27 ms. The new times come from a container on a developer laptop and the old ones from a different machine, so the difference is no exact measure of a slowdown.
       </li>
       <li>
         The <a href="../reference/index.html">chapter's start page</a> names four tables that a test
-        keeps in step with the code (environment variables, permissions, clients, breaking-change
-        kinds), not two, and says the tests compare only the names in their first column: a
+        keeps in step with the code (environment variables, permissions, Sanshain's five build clients (the Maven plugin and the Rust, Go, JavaScript and Python tools a build calls Sanshain with), the kinds of change Sanshain counts as breaking), where the old page named two, and says the tests compare only the names in their first column: a
         description in those tables can still be out of date.
       </li>
     </ul>
