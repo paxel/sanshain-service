@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The Reference chapter's start page says what Sanshain is, lists its six chapters in reading order with what each holds and who reads it, and now says what the code already does: three of the pages are generated, not two, only the REST API and Maintenance API pages are checked against the code by a test, and the tests behind the configuration, permissions, clients and breaking-change tables compare only the names in the first column ([san-1128](https://github.com/paxel/sanshain-service/issues/279)).
+- The Benchmarking page is written for contributors and measured again on 2.25.4: it says what each of the seven benchmarks measures and on what input, that the OpenAPI ones run on the growing `api.yaml` and now take tens of milliseconds, which parts (AsyncAPI 3.x, the AsyncAPI and proto compatibility checks, the viewer's diff) are not measured, and how to compare a change against a saved baseline ([san-1127](https://github.com/paxel/sanshain-service/issues/278)).
+
 ---
 
 Historical changes have been moved to [OLDER_CHANGES.md](OLDER_CHANGES.md).
