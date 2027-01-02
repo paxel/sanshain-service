@@ -1,145 +1,169 @@
-<!-- page: title="Benchmarking" track="reference" order=6 summary="The Criterion micro-benchmarks of the spec-processing hot path: how to run them, what each one measures, the last measured results, and how to compare before and after a change." -->
+<!-- page: title="Benchmarking" track="reference" order=6 summary="For contributors: the Criterion benchmarks of the spec-processing code, how to run them, what each one measures, the times measured on 2.25.4, and how to compare before and after a change." -->
 <p class="lede">
-  The parts of the service that run on every
-  <a href="../start/glossary.html#provide">provide</a> and
-  <a href="../start/glossary.html#require">require</a>, splitting a spec, merging
-  <a href="../start/glossary.html#snippet">snippets</a> into a
-  <a href="../start/glossary.html#bundle">bundle</a>, checking compatibility, are micro-benchmarked
-  with <a href="https://github.com/bheisler/criterion.rs">Criterion.rs</a>. This page is for a
-  contributor touching that code; an operator sizing an instance needs the
-  <a href="../operator/deployment.html#scaling">Scaling</a> section instead.
+  Every time a build stores a spec in Sanshain (a
+  <a href="../start/glossary.html#provide">provide</a>) or fetches endpoints from one (a
+  <a href="../start/glossary.html#require">require</a>), the service splits specs into one
+  <a href="../start/glossary.html#snippet">snippet</a> per endpoint, merges snippets into a
+  <a href="../start/glossary.html#bundle">bundle</a> or compares two versions. That code has
+  benchmarks written with <a href="https://github.com/bheisler/criterion.rs">Criterion.rs</a>.
+  This page is for the contributor who changes it: how to run the benchmarks, what each one
+  measures, the last measured times, and how to compare a change against them.
 </p>
 
 <h2>Running the benchmarks</h2>
-<pre><code class="language-bash">cargo bench</code></pre>
+<pre><code class="language-bash">cargo bench --bench openapi_bench</code></pre>
 <p>
-  This compiles the project in release mode and runs every benchmark in
-  <code>benches/openapi_bench.rs</code>. Criterion prints the statistics to the terminal and writes
-  an HTML report to <code>target/criterion/report/index.html</code>. One bench binary exists, so
-  <code>cargo bench --bench openapi_bench</code> is the same run by name.
+  This builds the crate in release mode and runs every benchmark in
+  <code>benches/openapi_bench.rs</code>, the only bench target registered by a <code>[[bench]]</code> entry in <code>Cargo.toml</code>, so a plain <code>cargo bench</code> runs the same ones. Criterion, the Rust benchmark library the bench file uses, prints each result to the terminal and writes an HTML report to
+  <code>target/criterion/report/index.html</code>. Run it from the repository root: the OpenAPI
+  benchmarks read <code>api.yaml</code> from the working directory.
 </p>
 
 <h2>What is measured</h2>
 <p>
-  The OpenAPI benchmarks take the service's own <code>api.yaml</code> as their input, so the size of
-  the document grows with the contract; the AsyncAPI and proto benchmarks use small inline fixtures.
+  The OpenAPI benchmarks take the service's own <code>api.yaml</code> as input, 24 operations in
+  about 114 KiB in 2.25.4, so their input grows with the contract and their times are only
+  comparable at the same version. The AsyncAPI and proto benchmarks use small example documents written into the bench file.
 </p>
-<table>
-  <thead>
-    <tr>
-      <th>Benchmark</th>
-      <th>Function</th>
-      <th>Input</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>split_openapi</code></td>
-      <td>Splitting an OpenAPI document into one snippet per endpoint.</td>
-      <td><code>api.yaml</code></td>
-    </tr>
-    <tr>
-      <td><code>merge_endpoint_yamls</code></td>
-      <td>
-        Merging endpoint snippets back into one document with shared components, what a bundle
-        require answers.
-      </td>
-      <td>The snippets of <code>api.yaml</code></td>
-    </tr>
-    <tr>
-      <td><code>split_asyncapi</code></td>
-      <td>Splitting an AsyncAPI document into one snippet per channel.</td>
-      <td>Inline fixture</td>
-    </tr>
-    <tr>
-      <td><code>split_proto</code></td>
-      <td>Splitting a proto file into one snippet per method.</td>
-      <td>Inline fixture</td>
-    </tr>
-    <tr>
-      <td><code>normalize_path</code></td>
-      <td>
-        Normalising four endpoint paths (collapsing slashes, unifying path variables), the step that
-        makes <code>sanshain.yaml</code> paths match the spec.
-      </td>
-      <td>Four inline paths</td>
-    </tr>
-    <tr>
-      <td><code>generate_diff</code></td>
-      <td>A unified diff between two endpoint snippets, what the spec viewer shows.</td>
-      <td>Two snippets of <code>api.yaml</code></td>
-    </tr>
-    <tr>
-      <td><code>check_backward_compatibility</code></td>
-      <td>
-        The compatibility check between two OpenAPI documents that decides whether a GA needs a
-        major bump.
-      </td>
-      <td><code>api.yaml</code> against itself</td>
-    </tr>
-  </tbody>
-</table>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Benchmark</th>
+        <th>Function</th>
+        <th>Input</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>split_openapi</code></td>
+        <td>Splitting an OpenAPI document into one snippet per operation, as every provide does.</td>
+        <td><code>api.yaml</code></td>
+      </tr>
+      <tr>
+        <td><code>merge_endpoint_yamls</code></td>
+        <td>
+          Merging snippets back into one document with each shared schema once, the answer of a
+          bundle require.
+        </td>
+        <td>Every snippet of <code>api.yaml</code></td>
+      </tr>
+      <tr>
+        <td><code>split_asyncapi</code></td>
+        <td>
+          Splitting an AsyncAPI 2.x document (the spec of an event-driven API: channels, the topics or queues, and the messages sent and received on them) into one snippet per channel operation (a publish and a
+          subscribe on one channel are two). The 3.x path is not measured.
+        </td>
+        <td>Example in <code>benches/openapi_bench.rs</code>: 3 channels, 5 operations</td>
+      </tr>
+      <tr>
+        <td><code>split_proto</code></td>
+        <td>Splitting a proto file (a gRPC service definition) into one snippet per rpc, a remote call of a service.</td>
+        <td>Example in <code>benches/openapi_bench.rs</code>: 2 services, 5 rpcs</td>
+      </tr>
+      <tr>
+        <td><code>normalize_path</code></td>
+        <td>
+          Normalising four endpoint paths (collapsing slashes, unifying path parameters), the step
+          that lets a path in <code>sanshain.yaml</code> match the spec.
+        </td>
+        <td>Four paths written into <code>benches/openapi_bench.rs</code></td>
+      </tr>
+      <tr>
+        <td><code>generate_diff</code></td>
+        <td>
+          <code>openapi::generate_diff</code>, a unified diff of two snippets. Only this benchmark
+          and the tests call it; the spec viewer's diff is made by
+          <code>src/application/text_diff.rs</code>, which is not benchmarked.
+        </td>
+        <td>The first two snippets of <code>api.yaml</code></td>
+      </tr>
+      <tr>
+        <td><code>check_backward_compatibility</code></td>
+        <td>
+          The OpenAPI compatibility check, which decides whether a new version breaks the one below
+          it. The AsyncAPI and proto checks are not benchmarked.
+        </td>
+        <td><code>api.yaml</code> against itself</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 
-<h2>Last measured results</h2>
+<h2>Last measured times</h2>
 <p>
-  Measured on 24 June 2026 against version 1.4.0 of the service on a developer laptop. The seven
-  benchmarks still exist in 2.6.0 (verified on 18 October 2026; the bench file changed once since
-  1.4.0, for its error handling, not for what it measures), but the numbers were not re-measured and
-  <code>api.yaml</code> has grown since, so treat them as an order of magnitude: the whole
-  spec-processing path stays below a millisecond.
+  Measured on 31 December 2026 against version 2.25.4, with its <code>api.yaml</code> as the input of the OpenAPI benchmarks, in a container on a developer laptop (Intel
+  Core i7-9750H, 12 threads), with the build limited to two jobs at the lowest scheduling
+  priority. The time is Criterion's estimate, the middle value of its confidence interval. Treat
+  the numbers as an order of magnitude and compare only runs on the same machine.
 </p>
-<table>
-  <thead>
-    <tr>
-      <th>Benchmark</th>
-      <th>Time</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>split_openapi</code></td>
-      <td>~900 µs</td>
-    </tr>
-    <tr>
-      <td><code>merge_endpoint_yamls</code></td>
-      <td>~850 µs</td>
-    </tr>
-    <tr>
-      <td><code>split_asyncapi</code></td>
-      <td>~119 µs</td>
-    </tr>
-    <tr>
-      <td><code>split_proto</code></td>
-      <td>~8 µs</td>
-    </tr>
-    <tr>
-      <td><code>normalize_path</code></td>
-      <td>~2.5 µs</td>
-    </tr>
-    <tr>
-      <td><code>generate_diff</code></td>
-      <td>~22 µs</td>
-    </tr>
-    <tr>
-      <td><code>check_backward_compatibility</code></td>
-      <td>~913 µs</td>
-    </tr>
-  </tbody>
-</table>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Benchmark</th>
+        <th>Input</th>
+        <th>Time</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>check_backward_compatibility</code></td>
+        <td><code>api.yaml</code> against itself</td>
+        <td>27.4 ms</td>
+      </tr>
+      <tr>
+        <td><code>merge_endpoint_yamls</code></td>
+        <td>Every snippet of <code>api.yaml</code></td>
+        <td>22.4 ms</td>
+      </tr>
+      <tr>
+        <td><code>split_openapi</code></td>
+        <td><code>api.yaml</code></td>
+        <td>17.9 ms</td>
+      </tr>
+      <tr>
+        <td><code>generate_diff</code></td>
+        <td>Two snippets of <code>api.yaml</code></td>
+        <td>513 µs</td>
+      </tr>
+      <tr>
+        <td><code>split_asyncapi</code></td>
+        <td>AsyncAPI example</td>
+        <td>496 µs</td>
+      </tr>
+      <tr>
+        <td><code>split_proto</code></td>
+        <td>Proto example</td>
+        <td>19.8 µs</td>
+      </tr>
+      <tr>
+        <td><code>normalize_path</code></td>
+        <td>Four paths</td>
+        <td>1.07 µs</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 <p>
-  Sub-millisecond processing means the version rules and the compatibility check never dominate a
-  provide; the round trip to the database and the network do.
+  The three OpenAPI benchmarks on <code>api.yaml</code> take tens of milliseconds each, about
+  twenty times what the same benchmarks measured on version 1.4.0 in June 2026, on a different machine and against an <code>api.yaml</code> of 23 KiB, a fifth of today's. A provide of a spec the size of
+  <code>api.yaml</code> therefore spends a few tens of milliseconds in splitting it into snippets and checking it against the previous version of the same API. The
+  two runs were made on different machines, so the factor says nothing exact about a slowdown in
+  the code.
 </p>
 
 <h2>Comparing before and after a change</h2>
 <p>
-  Run the benchmarks once before touching the code, so Criterion stores a baseline, and again after.
-  The second run reports the change of every benchmark against the stored baseline as a percentage
-  with its confidence interval, and names it an improvement or a regression when the difference is
-  significant.
+  Run the benchmarks once before you change the code: Criterion, the benchmark library, stores the result as the baseline
+  in <code>target/criterion</code>. Run them again after the change. The second run reports each
+  benchmark's change against the baseline as a percentage with its confidence interval, and calls it an improvement or a regression when the difference is significant. Each run replaces the stored result, so a third run compares against the second, not the first.
 </p>
 <pre><code class="language-bash">cargo bench --bench openapi_bench   # baseline
 # … change the code …
 cargo bench --bench openapi_bench   # compared against the baseline</code></pre>
+<p>
+  To keep a baseline across several attempts, name it: add <code>-- --save-baseline before</code> to the first <code>cargo bench --bench openapi_bench</code>, and <code>-- --baseline before</code> to every later one.
+</p>
 
-<p class="checked">Checked against v2.6.0.</p>
+<p class="checked">Checked against v2.25.4.</p>

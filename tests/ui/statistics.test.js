@@ -36,13 +36,15 @@ test("the page carries its tab and range in the URL", async ({ page }) => {
   const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
   expect(days).toBe(30);
 
-  // A custom range is kept as it is, and a reload shows the same.
-  await page.fill("#statistics-from", "2026-01-01");
+  // A custom range is kept as it is, and a reload shows the same. It is 45 days long, a length
+  // no preset has, so the page can never read it as one.
+  const custom = new Date(Date.parse(to) - 44 * 86400000).toISOString().slice(0, 10);
+  await page.fill("#statistics-from", custom);
   await page.locator("#statistics-from").dispatchEvent("change");
-  await expect(page).toHaveURL(/from=2026-01-01/);
+  await expect(page).toHaveURL(new RegExp(`from=${custom}`));
   await page.reload();
   await expect(page.locator("#statistics-preset")).toHaveValue("custom");
-  await expect(page.locator("#statistics-from")).toHaveValue("2026-01-01");
+  await expect(page.locator("#statistics-from")).toHaveValue(custom);
   await expect(page.locator("#statistics-tab-activity")).toHaveAttribute("aria-selected", "true");
 });
 

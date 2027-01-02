@@ -9,14 +9,14 @@
 <h2>The image</h2>
 <p>
   Sanshain ships as the image <code>ghcr.io/paxel/sanshain-service</code>, tagged with each release
-  version and a leading <code>v</code>, such as <code>v2.25.3</code>, for
+  version and a leading <code>v</code>, such as <code>v2.25.4</code>, for
   <code>linux/amd64</code> and <code>linux/arm64</code>.
 </p>
 <p>
   The image tag <code>latest</code> moves with every published release, a patch of an older
   release line (an older <code>MAJOR.MINOR</code>, such as 2.24) included: when 2.24.1 is published after 2.25.0, <code>latest</code> names 2.24.1.
   So it does not always name the highest version. Pin an exact version tag, such as
-  <code>v2.25.3</code>.
+  <code>v2.25.4</code>.
 </p>
 <p>What the image contains:</p>
 <ul>
@@ -93,7 +93,7 @@
   On a single host, one <code>docker run</code> with a named volume on <code>/data</code> starts
   Sanshain with its SQLite database in that volume:
 </p>
-<pre><code>docker run -p 3000:3000 -v sanshain-data:/data ghcr.io/paxel/sanshain-service:v2.25.3</code></pre>
+<pre><code>docker run -p 3000:3000 -v sanshain-data:/data ghcr.io/paxel/sanshain-service:v2.25.4</code></pre>
 <p id="data-owned-by-uid-1000">
   The service writes its data as UID 1000, so <code>/data</code> must belong to UID 1000. A new
   named volume does: Docker gives it the owner of the image's <code>/data</code>.
@@ -127,7 +127,7 @@
 </p>
 <pre><code>services:
   sanshain:
-    image: ghcr.io/paxel/sanshain-service:v2.25.3
+    image: ghcr.io/paxel/sanshain-service:v2.25.4
     ports:
       - "3000:3000"
     environment:
@@ -187,7 +187,7 @@
     <tr>
       <td><code>statefulset.yaml</code></td>
       <td>
-        A StatefulSet with one replica of <code>ghcr.io/paxel/sanshain-service:v2.25.3</code>,
+        A StatefulSet with one replica of <code>ghcr.io/paxel/sanshain-service:v2.25.4</code>,
         <code>envFrom</code> the ConfigMap and the Secret, UID 1000, <code>100m</code>/<code
           >128Mi</code
         >
@@ -222,7 +222,7 @@ kubectl apply -k deploy/kubernetes -n sanshain</code></pre>
 <h2>The Helm chart</h2>
 <p>
   The chart is <code>deploy/helm/sanshain</code> in the repository. Its <code>version</code> and
-  <code>appVersion</code> are the service release, 2.25.3. It installs the same single pod:
+  <code>appVersion</code> are the service release, 2.25.4. It installs the same single pod:
 </p>
 <pre><code>helm install sanshain deploy/helm/sanshain -n sanshain --create-namespace</code></pre>
 <p>
@@ -513,7 +513,7 @@ extraEnv:
     <tr>
       <td><code>GET /version</code></td>
       <td>
-        <code>{"version":"2.25.3","instance_id":"…"}</code>; the id is <code>INSTANCE_ID</code>, or
+        <code>{"version":"2.25.4","instance_id":"…"}</code>; the id is <code>INSTANCE_ID</code>, or
         a random one chosen at each start.
       </td>
     </tr>
@@ -642,14 +642,14 @@ extraEnv:
   </li>
 </ul>
 <p>Verify the signature of the image version or <code>@sha256:…</code> digest you deploy:</p>
-<pre><code>cosign verify ghcr.io/paxel/sanshain-service:v2.25.3 \
+<pre><code>cosign verify ghcr.io/paxel/sanshain-service:v2.25.4 \
   --certificate-identity-regexp '^https://github.com/paxel/sanshain-service/.github/workflows/release.yml@refs/tags/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com</code></pre>
 <p>
   Verify the SBOM attestation the same way. cosign prints the attestation as an in-toto statement,
   a JSON envelope whose <code>predicate</code> field holds the attested SBOM, so this command also extracts the SBOM without the GitHub release:
 </p>
-<pre><code>cosign verify-attestation --type cyclonedx ghcr.io/paxel/sanshain-service:v2.25.3 \
+<pre><code>cosign verify-attestation --type cyclonedx ghcr.io/paxel/sanshain-service:v2.25.4 \
   --certificate-identity-regexp '^https://github.com/paxel/sanshain-service/.github/workflows/release.yml@refs/tags/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   | jq -r .payload | base64 -d | jq .predicate &gt; sanshain-service.cdx.json</code></pre>
